@@ -49,6 +49,6 @@ export interface RestauranteSeed {
   intermedios: IntermedioSeed[];
   platos: PlatoSeed[];
   modelosRa?: readonly ModeloRaSeed[];
-  // Precio de hoy del plato, sobre el de seed-deploy.ts.
+  // Precio de hoy del plato, sobre el de la carta base.
   ajustePrecio: (plato: PlatoSeed) => number;
 }

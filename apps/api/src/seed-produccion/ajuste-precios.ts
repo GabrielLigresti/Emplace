@@ -9,7 +9,7 @@ export function aplicarAjuste(precioBase: number, factor: number): number {
   return redondearCentena(precioBase * factor);
 }
 
-// Factor de la carta de hoy sobre el precio de seed-deploy.ts.
+// Factor de la carta de hoy sobre el precio de la carta base.
 export function factorPlato(restaurante: string, categoria: string): number {
   if (categoria === CATEGORIA_BEBIDAS) return 1.25;
   if (restaurante === PARRILLA) return 1.6;
@@ -33,7 +33,7 @@ export function factorInsumo(
   return 1.25;
 }
 
-// costoCatalogo es el costo base del insumo en el catálogo de seed-deploy.ts.
+// costoCatalogo es el costo base del insumo en el catálogo base.
 export function costoInsumoHoy(
   restaurante: string,
   insumo: string,

@@ -1,6 +1,5 @@
-// Datos fijos de los seis restaurantes (cartas, recetas, salones y modelos RA), tomados de
-// seed-deploy.ts sin el personal ni la demo. Los precios son los de seed-deploy.ts;
-// ajustePrecio da el de hoy.
+// Datos fijos de los seis restaurantes (cartas, recetas, salones y modelos RA). Los precios
+// son los de la carta base; ajustePrecio da el de hoy.
 import type { UnidadBase } from '@pgim/shared';
 import { aplicarAjuste, factorPlato } from '../../src/seed-produccion/ajuste-precios';
 import type { LineaSeed, RecetaSeed, SalonSeed } from '../seed-comun';

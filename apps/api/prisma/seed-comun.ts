@@ -1,4 +1,4 @@
-// Funciones comunes de las seeds (seed.ts y seed-deploy.ts). Este archivo no corre
+// Funciones comunes de las seeds (seed.ts y seed-produccion.ts). Este archivo no corre
 // nada al importarse: lo que cambia entre una seed y otra llega por parámetro.
 import {
   PERMISOS,
