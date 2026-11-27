@@ -3,7 +3,7 @@
 // resultado es el que armaría la app.
 import type { Franja } from '@pgim/shared';
 import { CONFIGURACION_APERTURA_POR_DEFECTO } from '@pgim/shared';
-import { capacidadDeFranja, horasDeFranja } from '../domain/capacidad/capacidad';
+import { horasDeFranja } from '../domain/capacidad/capacidad';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
 import { servicioDeReserva } from '../domain/pronostico/pronostico';
 import {
@@ -47,7 +47,6 @@ export interface EntradaTurnos {
   // Clave `AAAA-MM-DD|FRANJA` (ver `cubiertosPorDiaFranja`).
   cubiertosPorDiaFranja: Map<string, number>;
   horarios: HorarioServicioDatos[];
-  capacidadMesas: number[];
   uso?: UsoEmpleados;
 }
 
@@ -89,13 +88,7 @@ const porId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const techo = (n: number): number => Math.ceil(n - 1e-9);
 
 export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos {
-  const {
-    sucursalId,
-    semanas,
-    cubiertosPorDiaFranja: cubiertos,
-    horarios,
-    capacidadMesas,
-  } = entrada;
+  const { sucursalId, semanas, cubiertosPorDiaFranja: cubiertos, horarios } = entrada;
   const uso = entrada.uso ?? crearUsoEmpleados();
   const config = CONFIGURACION_APERTURA_POR_DEFECTO;
   const horas = new Map<Franja, number>(horarios.map((h) => [h.franja, horasDeFranja(h)]));
@@ -104,13 +97,15 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
     .filter((e) => e.arquetipo === 'MOZO' || e.arquetipo === 'COCINERO')
     .sort((a, b) => porId(a.id, b.id));
 
-  // Cuántas alertas se quieren por mes y en qué semana (la del lunes) cae cada una.
+  // Cuántas alertas de personal faltante se quieren por mes y en qué semana (la del lunes) cae
+  // cada una. No hay alertas de capacidad de mesas: con el volumen de la seed, la demanda nunca
+  // supera el salón, así que la app no las generaría.
   const meses = new Map<string, string[]>();
   for (const lunes of semanas) {
     const mes = lunes.slice(0, 7);
     meses.set(mes, [...(meses.get(mes) ?? []), lunes]);
   }
-  const inyecciones = new Map<string, ('FALTANTE' | 'CAPACIDAD')[]>();
+  const inyecciones = new Map<string, number>();
   for (const [, lunes] of meses) {
     const cuantas = azar.ponderado<number>([
       [0, 20],
@@ -120,11 +115,7 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
     ]);
     for (let i = 0; i < cuantas; i++) {
       const semana = azar.elegir(lunes);
-      const tipo = azar.ponderado<'FALTANTE' | 'CAPACIDAD'>([
-        ['FALTANTE', 65],
-        ['CAPACIDAD', 35],
-      ]);
-      inyecciones.set(semana, [...(inyecciones.get(semana) ?? []), tipo]);
+      inyecciones.set(semana, (inyecciones.get(semana) ?? 0) + 1);
     }
   }
 
@@ -193,35 +184,16 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
       (a, b) => b.cubiertos - a.cubiertos || porId(a.fecha, b.fecha) || porId(a.franja, b.franja),
     );
     const mozoDe = new Set(asignables.filter((e) => e.arquetipo === 'MOZO').map((e) => e.id));
-    const extras: Prisma.AlertaCreateManyInput[] = [];
     let siguientePico = 0;
     const mes = lunes.slice(0, 7);
-    for (const tipo of inyecciones.get(lunes) ?? []) {
+    for (let k = 0; k < (inyecciones.get(lunes) ?? 0); k++) {
       const slot = picos[siguientePico++];
       if (!slot) break;
-      if (tipo === 'FALTANTE') {
-        // Un mozo que no se pudo cubrir en el pico: se lo saca del turno y `faltantes` lo detecta.
-        const idx = turnos.findIndex(
-          (t) => t.fecha === slot.fecha && t.franja === slot.franja && mozoDe.has(t.empleadoId),
-        );
-        if (idx >= 0) turnos = turnos.filter((_, i) => i !== idx);
-      } else {
-        const capacidad = capacidadDeFranja(capacidadMesas, horas.get(slot.franja) ?? 0);
-        const exceso = azar.entero(1, 6);
-        extras.push({
-          id: uuidDesde(azar),
-          sucursalId,
-          planificacionId,
-          tipo: 'CAPACIDAD_MESAS',
-          severidad: 'ADVERTENCIA',
-          descripcion: `El ${momentoLegible(slot.fecha, slot.franja)} se esperan ${capacidad + exceso} cubiertos y las mesas activas alcanzan para ${capacidad}: ${exceso} quedarían sin lugar.`,
-          fechaServicio: new Date(`${slot.fecha}T00:00:00Z`),
-          franja: slot.franja,
-          cantidad: exceso,
-          creadaEn: generadaEn,
-          resuelta: false,
-        });
-      }
+      // Un mozo que no se pudo cubrir en el pico: se lo saca del turno y `faltantes` lo detecta.
+      const idx = turnos.findIndex(
+        (t) => t.fecha === slot.fecha && t.franja === slot.franja && mozoDe.has(t.empleadoId),
+      );
+      if (idx >= 0) turnos = turnos.filter((_, i) => i !== idx);
     }
     const delaSemana = [
       ...faltantes(dotacion, turnos, empleados).map<Prisma.AlertaCreateManyInput>((a) => ({
@@ -238,7 +210,6 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
         creadaEn: generadaEn,
         resuelta: false,
       })),
-      ...extras,
     ];
     for (const a of delaSemana) {
       const usadas = alertasDelMes.get(mes) ?? 0;

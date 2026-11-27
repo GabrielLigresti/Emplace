@@ -16,7 +16,6 @@ const HORARIOS = [
   { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
   { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
 ] as const;
-const CAPACIDADES = [2, 2, 4, 4, 4, 6, 6, 8, 2, 4];
 
 // 26 lunes seguidos, el último dentro del historial.
 const SEMANAS = Array.from({ length: 26 }, (_, i) => sumarDias('2026-06-01', i * 7));
@@ -54,7 +53,6 @@ function entrada(azar: ReturnType<typeof crearAzar>, extra: Partial<EntradaTurno
     empleados: plantel(azar, 7, 4),
     cubiertosPorDiaFranja: cubiertos(azar),
     horarios: [...HORARIOS],
-    capacidadMesas: CAPACIDADES,
     ...extra,
   } satisfies EntradaTurnos;
 }
@@ -146,7 +144,7 @@ describe('generarTurnos', () => {
       const porMes = new Map<string, number>();
       for (const a of alertas) {
         tipos.add(a.tipo);
-        expect(['FALTANTE_PERSONAL', 'CAPACIDAD_MESAS']).toContain(a.tipo);
+        expect(a.tipo).toBe('FALTANTE_PERSONAL');
         expect((a.fechaServicio as Date).toISOString().slice(0, 10) < HOY).toBe(true);
         const mes = lunesDe.get(a.planificacionId as string)!;
         porMes.set(mes, (porMes.get(mes) ?? 0) + 1);
@@ -155,7 +153,7 @@ describe('generarTurnos', () => {
       }
       for (const n of porMes.values()) expect(n).toBeLessThanOrEqual(3);
     }
-    expect(tipos.size).toBe(2);
+    expect(tipos).toEqual(new Set(['FALTANTE_PERSONAL']));
     expect(total).toBeGreaterThan(20);
     expect(resueltas / total).toBeGreaterThan(0.8);
     expect(resueltas / total).toBeLessThan(0.98);

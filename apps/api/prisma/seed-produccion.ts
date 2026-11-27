@@ -507,7 +507,6 @@ function generar(
         empleados: s.empleados,
         cubiertosPorDiaFranja: cubiertos,
         horarios: s.estructura.horarios,
-        capacidadMesas: s.estructura.mesas.map((m) => m.capacidad),
         uso,
       });
       turnos.planificaciones.push(...t.planificaciones);
