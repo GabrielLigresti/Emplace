@@ -526,6 +526,7 @@ export function generarOperativa(
       restaurante: sucursal.restaurante,
       sucursalId: sucursal.id,
       cerradaEn,
+      pagoEn: fechaPago,
       total,
       pagoAprobadoId: pagoId,
       lineasEntregadas,

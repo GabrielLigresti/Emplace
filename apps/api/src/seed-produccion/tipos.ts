@@ -39,6 +39,8 @@ export interface CuentaCerrada {
   restaurante: string;
   sucursalId: string;
   cerradaEn: Date;
+  // Cuándo se aprobó el pago (siempre antes de cerradaEn).
+  pagoEn: Date;
   total: number;
   pagoAprobadoId: string;
   // Solo los pedidos que no se cancelaron: son los que consumen stock.
