@@ -202,6 +202,18 @@ describe('generarOperativa', () => {
     expect(resueltas).toBeLessThan(1.0001);
   });
 
+  it('las inasistencias sin resolver son las más recientes', () => {
+    const edad = (a: { creadaEn?: unknown }): number => ms(a.creadaEn as Date);
+    const abiertas = F.alerta.filter((a) => !a.resuelta);
+    const resueltas = F.alerta.filter((a) => a.resuelta);
+    expect(abiertas.length).toBeGreaterThan(0);
+    const media = (xs: typeof F.alerta): number => xs.reduce((t, a) => t + edad(a), 0) / xs.length;
+    expect(media(abiertas)).toBeGreaterThan(media(resueltas));
+    const ultima = Math.max(...F.alerta.map(edad));
+    // Ninguna abierta tiene más de ~6 semanas de antigüedad.
+    for (const a of abiertas) expect(ultima - edad(a)).toBeLessThan(42 * 24 * 60 * MIN);
+  });
+
   it('toda FINALIZADA tiene cuenta CERRADA y un pago APROBADO; las otras no tienen cuenta', () => {
     const cuentaPorReserva = new Map(F.cuenta.map((c) => [c.reservaId, c]));
     expect(cuentaPorReserva.size).toBe(F.cuenta.length);

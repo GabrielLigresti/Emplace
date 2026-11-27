@@ -77,6 +77,8 @@ interface PlanTanda {
   empleado: string;
 }
 
+const SEMANA_FINAL = 7;
+
 export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
   const { dias, componentes, escasos } = entrada;
   const n = dias.length;
@@ -301,6 +303,9 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
     const dia = dias[d]!;
     const enVentana = d >= inicioVentana;
     const ultimo = d === n - 1;
+    // La reposición final se reparte en la última semana: cada día se exige una fracción
+    // creciente de la cobertura que se busca al cierre, y no una tanda enorme el último día.
+    const avance = d >= n - SEMANA_FINAL ? (d - (n - SEMANA_FINAL) + 1) / SEMANA_FINAL : 0;
     const base = new Date(
       Math.min(instanteBA(dia, '08:00').getTime(), primeraLinea[d]! - 4 * 60 * MIN_MS),
     );
@@ -324,11 +329,13 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
       const s = saldo.get(id)!;
       let objetivo = 0;
       if (s - rt < 2 * m || s < rt) objetivo = rt + p.produccion * m - s;
-      if (ultimo) {
+      if (avance > 0) {
         const fin = s - rt;
         const piso = escasos.has(id) ? 3.2 : 10.3;
         const mr = medioReal(id);
-        if (fin < piso * mr) objetivo = Math.max(objetivo, rt + p.final * mr - s);
+        if (fin < piso * mr * avance) {
+          objetivo = Math.max(objetivo, rt + p.final * mr * avance - s);
+        }
       }
       if (objetivo <= 0) continue;
       const esperada = Math.ceil(objetivo / 0.955) + 2;
@@ -376,11 +383,15 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
         compra = rc + p.objetivo * m - s;
         adelantada = true;
       }
-      if (ultimo) {
+      if (avance > 0) {
         const fin = s + compra - rc;
         const piso = escasos.has(id) ? 3.2 : 10.3;
         const mr = medioReal(id);
-        if (fin < piso * mr) compra = Math.max(compra, rc + p.final * mr - s);
+        if (fin < piso * mr * avance) compra = Math.max(compra, rc + p.final * mr * avance - s);
+      }
+      if (ultimo) {
+        const fin = s + compra - rc;
+        const mr = medioReal(id);
         if (!ingresoEnVentana.has(id) && compra <= 0) {
           // Todo insumo tiene un ingreso en la última semana, también los escasos (poco).
           const minimo = Math.max(1000, 0.05 * mr);

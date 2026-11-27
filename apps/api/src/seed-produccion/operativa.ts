@@ -104,6 +104,21 @@ function marcarExactos(azar: Azar, n: number, fraccion: number): boolean[] {
   );
 }
 
+// Cuáles de las alertas quedan sin resolver: exactamente round(n × (1 − fracción)), pero con una
+// probabilidad que decae con la antigüedad (media de 10 días, nunca más allá de ~6 semanas).
+// Muestreo ponderado sin reposición (Efraimidis-Spirakis).
+function elegirAbiertas(azar: Azar, creadas: number[], fraccionResuelta: number): Set<number> {
+  const abiertas = creadas.length - Math.round(creadas.length * fraccionResuelta);
+  const ref = Math.max(...creadas);
+  const claves = creadas.map((ms, i) => {
+    const edad = (ref - ms) / (24 * 60 * MIN);
+    const peso = edad > 42 ? 1e-9 : Math.exp(-edad / 10);
+    return { i, clave: Math.log(azar() || Number.MIN_VALUE) / peso };
+  });
+  claves.sort((a, b) => b.clave - a.clave);
+  return new Set(claves.slice(0, abiertas).map((c) => c.i));
+}
+
 function horasDe(horario: { horaInicio: string; horaFin: string }): number[] {
   const ini = Number(horario.horaInicio.split(':')[0]);
   let fin = Number(horario.horaFin.split(':')[0]);
@@ -299,8 +314,6 @@ export function generarOperativa(
   const cancelados = new Set(
     mezclar(azar, cancelables).slice(0, Math.round(totalPedidos * FRACCION_PEDIDO_CANCELADO)),
   );
-  const vencidas = n - cuantasFin - cuantasCan;
-  const resueltas = marcarExactos(azar, vencidas, FRACCION_ALERTA_RESUELTA);
 
   const filas: Filas = {
     reserva: [],
@@ -378,7 +391,6 @@ export function generarOperativa(
   };
 
   let cuentaN = 0;
-  let alertaN = 0;
   turnos.forEach((t, idx) => {
     const sucursal = sucursales[t.suc]!;
     const comensal = comensales[comensalDe[idx]!]!;
@@ -411,7 +423,7 @@ export function generarOperativa(
         creadaEn: new Date(
           inicioMs + (TOLERANCIA_NO_SHOW_MIN + azar.entero(0, 4)) * MIN + segundos(),
         ),
-        resuelta: resueltas[alertaN++]!,
+        resuelta: true,
       });
       return;
     }
@@ -547,6 +559,15 @@ export function generarOperativa(
       .forEach(({ fila }, i) => {
         fila.numero = formatearComprobante(i + 1);
       });
+  });
+
+  const abiertas = elegirAbiertas(
+    azar,
+    filas.alerta.map((a) => (a.creadaEn as Date).getTime()),
+    FRACCION_ALERTA_RESUELTA,
+  );
+  filas.alerta.forEach((a, i) => {
+    a.resuelta = !abiertas.has(i);
   });
 
   return { filas, cuentasCerradas };

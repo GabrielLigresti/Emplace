@@ -257,6 +257,20 @@ describe('generarStock', () => {
     }
   });
 
+  it('ninguna tanda de la última semana supera a la mayor de las anteriores', () => {
+    const corte = FIN - 7 * 24 * 3600_000;
+    const porIntermedio = new Map<string, { antes: number; ultima: number }>();
+    for (const t of s.tandas) {
+      const x = porIntermedio.get(t.intermedioId) ?? { antes: 0, ultima: 0 };
+      const cant = Number(t.cantidadObtenida);
+      if ((t.fecha as Date).getTime() < corte) x.antes = Math.max(x.antes, cant);
+      else x.ultima = Math.max(x.ultima, cant);
+      porIntermedio.set(t.intermedioId, x);
+    }
+    expect(porIntermedio.size).toBeGreaterThan(0);
+    for (const x of porIntermedio.values()) expect(x.ultima).toBeLessThanOrEqual(x.antes);
+  });
+
   it('las compras adelantadas dejan una alerta STOCK_INSUFICIENTE resuelta, con un máximo de 2 por mes', () => {
     expect(s.alertas.length).toBeGreaterThanOrEqual(1);
     const porMes = new Map<string, number>();
