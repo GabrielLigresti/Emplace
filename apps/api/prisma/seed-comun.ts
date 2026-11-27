@@ -506,8 +506,12 @@ export async function seedProduccionDemo(
 const CANTIDAD_COMENSALES_HISTORIAL = 20;
 const LOTE = 2000;
 
-export async function insertarPorLotes<T>(filas: T[], insertar: (lote: T[]) => Promise<unknown>) {
-  for (let i = 0; i < filas.length; i += LOTE) await insertar(filas.slice(i, i + LOTE));
+export async function insertarPorLotes<T>(
+  filas: T[],
+  insertar: (lote: T[]) => Promise<unknown>,
+  tamano = LOTE,
+) {
+  for (let i = 0; i < filas.length; i += tamano) await insertar(filas.slice(i, i + tamano));
 }
 
 export async function seedHistorialVentas(
