@@ -14,6 +14,7 @@ import {
   type RectanguloMesa,
 } from '@pgim/shared';
 import { prisma } from '../src/lib/prisma';
+import { aperturaService } from '../src/services/apertura/apertura.service';
 import { hashPassword } from '../src/lib/password';
 import type { Prisma } from '../src/generated/prisma/client';
 import { crearRolesPredeterminados, upsertRol } from '../src/repositories/roles-predeterminados';
@@ -34,7 +35,7 @@ import { generarOperativa } from '../src/seed-produccion/operativa';
 import { armarComensales, armarPlantel } from '../src/seed-produccion/personas';
 import type { ComensalGenerado, EmpleadoGenerado } from '../src/seed-produccion/personas';
 import { crearEscalonesCarta, type Escalon } from '../src/seed-produccion/precios';
-import { diasDelHistorial, fechaAMs, sumarDias } from '../src/seed-produccion/reloj';
+import { diasDelHistorial, fechaAMs, instanteBA, sumarDias } from '../src/seed-produccion/reloj';
 import { generarReservasFuturas } from '../src/seed-produccion/futuro';
 import {
   generarStock,
@@ -1083,6 +1084,23 @@ async function main(): Promise<void> {
   // Fuera de la transacción porque escribe archivos.
   for (const r of restaurantes) {
     if (r.seed.modelosRa) await seedModelosRa(r.id, r.seed.modelosRa);
+  }
+  // Pronósticos y planificación en borrador de la semana siguiente, como los crea la app al abrir
+  // el asistente de apertura. Va fuera de la transacción: el servicio abre las suyas.
+  const ahora = instanteBA(hoy, '12:00');
+  let sinPronostico = 0;
+  for (const r of restaurantes) {
+    for (const s of r.sucursales) {
+      const asistente = await aperturaService.obtenerAsistente(
+        { restauranteId: r.id, sucursalId: s.id },
+        ahora,
+      );
+      if (asistente.pronosticos.length === 0 || !asistente.planificacion) sinPronostico++;
+    }
+  }
+  if (sinPronostico > 0) {
+    console.error(`El asistente de apertura no generó pronósticos en ${sinPronostico} sucursales.`);
+    process.exitCode = 1;
   }
 
   const erroresBase = await verificar(prisma, hoy);
