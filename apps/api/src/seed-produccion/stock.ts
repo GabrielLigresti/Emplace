@@ -252,7 +252,11 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
   const PRIMER_DIA_MERMA = 2;
   for (const g of entrada.mermas) {
     if (g.presupuesto <= 0) continue;
-    const pool = candidatos.filter((id) => !g.componentes || g.componentes.has(id));
+    // Un grupo con componentes propios los pierde aunque estén escasos al final: las mermas
+    // entran en la necesidad del día y la compra se adelanta.
+    const pool = g.componentes
+      ? ids.filter((id) => g.componentes!.has(id) && medio.get(id)! > 0)
+      : candidatos;
     if (pool.length === 0) throw new Error('Un grupo de mermas no tiene componentes candidatos');
     const pesos: [number, number][] = [];
     for (let d = PRIMER_DIA_MERMA; d < n; d++) {
