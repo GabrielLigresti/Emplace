@@ -28,7 +28,7 @@ import type {
 
 // Única fuente de etiqueta, tono e ícono de cada estado. Ninguna pantalla
 // elige colores de estado por su cuenta.
-//   acento = en curso ahora · ok = bien · warn = en riesgo · bad = faltante o error
+//   acento = en curso ahora · ok = bien · warn = en riesgo · bad = faltante, error o cancelado
 
 export type Tono = 'neutro' | 'acento' | 'ok' | 'warn' | 'bad';
 export type Publico = 'personal' | 'comensal';
@@ -44,10 +44,10 @@ export interface InfoEstado {
 export const ESTADOS = {
   reserva: {
     PENDIENTE: { etiqueta: 'Reservada', tono: 'neutro', icono: Clock },
-    ACTIVA: { etiqueta: 'En curso', tono: 'acento', icono: Armchair },
-    FINALIZADA: { etiqueta: 'Finalizada', tono: 'neutro', icono: Check },
-    CANCELADA: { etiqueta: 'Cancelada', tono: 'neutro', icono: X },
-    VENCIDA: { etiqueta: 'Inasistencia', tono: 'warn', icono: TriangleAlert },
+    ACTIVA: { etiqueta: 'En mesa', tono: 'acento', icono: Armchair },
+    FINALIZADA: { etiqueta: 'Finalizada', tono: 'ok', icono: Check },
+    CANCELADA: { etiqueta: 'Cancelada', tono: 'bad', icono: X },
+    VENCIDA: { etiqueta: 'No asistió', tono: 'warn', icono: TriangleAlert },
   } satisfies Record<EstadoReserva, InfoEstado>,
   pedido: {
     CONFIRMADO: { etiqueta: 'Nuevo', tono: 'neutro', icono: Circle },
@@ -113,9 +113,7 @@ export const ESTADOS = {
 export type EntidadConEstado = keyof typeof ESTADOS;
 
 // Al comensal, la inasistencia se le muestra sin tono de reproche: naranja de aviso, no rojo.
-const NO_ASISTIO: InfoEstado = { etiqueta: 'No asististe', tono: 'warn', icono: X };
-// En el comensal la reserva finalizada va en tono "ok", para distinguirla de la cancelada.
-const RESERVA_FINALIZADA: InfoEstado = { etiqueta: 'Finalizada', tono: 'ok', icono: Check };
+const NO_ASISTIO: InfoEstado = { etiqueta: 'No asististe', tono: 'warn', icono: TriangleAlert };
 
 export function infoEstado(
   entidad: EntidadConEstado,
@@ -123,9 +121,6 @@ export function infoEstado(
   publico: Publico = 'personal',
 ): InfoEstado {
   if (entidad === 'reserva' && valor === 'VENCIDA' && publico === 'comensal') return NO_ASISTIO;
-  if (entidad === 'reserva' && valor === 'FINALIZADA' && publico === 'comensal') {
-    return RESERVA_FINALIZADA;
-  }
   const tabla: Record<string, InfoEstado> = ESTADOS[entidad];
   // Un valor nuevo de la API que todavía no está mapeado no rompe la pantalla.
   return tabla[valor] ?? { etiqueta: valor, tono: 'neutro', icono: Circle };
