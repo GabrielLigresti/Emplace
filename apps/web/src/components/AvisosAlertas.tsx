@@ -56,6 +56,8 @@ const CLASE_ICONO: Record<TonoAviso, string> = {
 
 const MAXIMO_ESCRITORIO = 3;
 
+const esModelo = (aviso: Aviso) => aviso.clave.startsWith('escaneo:');
+
 function avisoDeAlerta(alerta: AlertaPanel): Aviso {
   const textos = TEXTOS_ALERTA[alerta.tipo];
   return {
@@ -151,11 +153,14 @@ function AvisosConSocket({ veAlertas, veModelos }: { veAlertas: boolean; veModel
   );
 
   const cerrar = (clave: string) => setAvisos((a) => a.filter((x) => x.clave !== clave));
-  const cerrarTodos = () => setAvisos([]);
+  // Solo se agrupan las alertas: un modelo 3D no figura en la lista de alertas y se perdería.
+  const cerrarAlertas = () => setAvisos((a) => a.filter(esModelo));
 
   if (avisos.length === 0) return null;
 
-  const agrupado = escritorio && avisos.length > MAXIMO_ESCRITORIO;
+  const modelos = avisos.filter(esModelo);
+  const alertas = avisos.filter((a) => !esModelo(a));
+  const agrupado = escritorio && avisos.length > MAXIMO_ESCRITORIO && alertas.length > 1;
   const visibles = escritorio ? avisos.slice(0, MAXIMO_ESCRITORIO) : avisos.slice(0, 1);
   const detras = escritorio ? 0 : Math.min(avisos.length - 1, 2);
 
@@ -178,7 +183,17 @@ function AvisosConSocket({ veAlertas, veModelos }: { veAlertas: boolean; veModel
           />
         )}
         {agrupado ? (
-          <TarjetaAgrupada total={avisos.length} onCerrar={cerrarTodos} />
+          <div className="flex flex-col gap-3">
+            {modelos.slice(0, MAXIMO_ESCRITORIO - 1).map((aviso) => (
+              <Tarjeta
+                key={aviso.clave}
+                aviso={aviso}
+                ahora={ahora}
+                onCerrar={() => cerrar(aviso.clave)}
+              />
+            ))}
+            <TarjetaAgrupada total={alertas.length} onCerrar={cerrarAlertas} />
+          </div>
         ) : (
           <div className="flex flex-col gap-3">
             {visibles.map((aviso) => (
