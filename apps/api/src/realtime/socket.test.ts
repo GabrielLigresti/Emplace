@@ -50,8 +50,16 @@ describe('salasDeSesion', () => {
   });
 
   it('el personal con pedido.ver o stock.registrar entra a la sala del personal', () => {
-    expect(salasDeSesion(personal(['pedido.ver']))).toEqual(['empleado:U', 'sucursal:S', 'personal:S']);
-    expect(salasDeSesion(personal(['stock.registrar']))).toEqual(['empleado:U', 'sucursal:S', 'personal:S']);
+    expect(salasDeSesion(personal(['pedido.ver']))).toEqual([
+      'empleado:U',
+      'sucursal:S',
+      'personal:S',
+    ]);
+    expect(salasDeSesion(personal(['stock.registrar']))).toEqual([
+      'empleado:U',
+      'sucursal:S',
+      'personal:S',
+    ]);
   });
 
   it('el personal sin esos permisos no entra a la sala del personal', () => {
