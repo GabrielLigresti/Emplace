@@ -282,8 +282,8 @@ Papel gris cálido, tinta y un dorado para la acción, con tres tonos de estado 
 
 ### Estados
 - **Azul Listo** (#1d5fb4) sobre **#eaf1fb**: OK, Listo, Aprobado, Confirmada, mesa libre, reserva finalizada, guardado con éxito.
-- **Naranja Aviso** (#a24f00) sobre **#fff1e0**: en riesgo, demorado, inasistencia. Se parece al dorado y al rojo en luminancia, así que nunca va solo: siempre con ícono y texto (en Cocina, "Demorado" y "Muy demorado" se leen escritos). La inasistencia del comensal va en este tono, sin rojo, para no reprochar.
-- **Rojo Falta** (#b91c1c) sobre **#fef2f2**: faltante, error, cancelado, rechazado.
+- **Naranja Aviso** (#a24f00) sobre **#fff1e0**: en riesgo, demorado, reserva «No asistió». Se parece al dorado y al rojo en luminancia, así que nunca va solo: siempre con ícono y texto (en Cocina, "Demorado" y "Muy demorado" se leen escritos). La inasistencia del comensal va en este tono, sin rojo, para no reprochar.
+- **Rojo Falta** (#b91c1c) sobre **#fef2f2**: faltante, error, reserva cancelada, rechazado.
 
 ### Categoría de rol
 - **Colores de categoría de rol** (Mozo #2f6f8f, Cocinero #9b3d2b, Otro #6b5b95): punto de 12 px junto al nombre del rol; nunca texto, fondo de botón ni estado. No cambian con el tema.
@@ -404,7 +404,7 @@ Etiqueta en píldora con ícono, texto y tono; la única fuente es `lib/estados.
 - **Do** usar el Dorado Hondo solo en acciones, navegación activa, foco y estados en curso.
 - **Do** usar los tokens semánticos (`accent`, `panel`, `meta`…) en las pantallas de la app y los Clásicos (`dorado-700`, `papel`…) solo en la landing, la carta y la ficha del plato.
 - **Do** acompañar cada estado con ícono y texto, y usar Azul Listo (#1d5fb4) para OK.
-- **Do** escribir la acción siguiente en el restaurante ("Marcar listo", "Activar mesa") en lugar de dejar un ícono solo.
+- **Do** escribir la acción siguiente en el restaurante ("Marcar listo", "Marcar llegada") en lugar de dejar un ícono solo.
 - **Do** apoyar las tarjetas blancas sobre el papel o el Papel Hondo.
 - **Do** respetar las alturas por densidad: 36, 44 y 48 px.
 

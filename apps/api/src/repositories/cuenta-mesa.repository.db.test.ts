@@ -301,7 +301,7 @@ describe('reservaRepository.activar', () => {
   it('sin otra mesa abierta, se activa y abre la cuenta', async () => {
     await prisma.cuentaMesa.update({ where: { id: e.cuentaMesaId }, data: { estado: 'CERRADA' } });
     const norte = await reservaEnOtraSucursal();
-    expect(await activar(norte)).toEqual({ resultado: 'ACTIVADA' });
+    expect(await activar(norte)).toMatchObject({ resultado: 'ACTIVADA' });
     expect(await prisma.cuentaMesa.count({ where: { estado: 'ABIERTA' } })).toBe(1);
   });
 
@@ -328,7 +328,7 @@ describe('reservaRepository.activar', () => {
 
   it('una ACTIVA en otra mesa de la sucursal no impide activar', async () => {
     const pendiente = await reservaEn(await mesaNueva(5), enPunto(1));
-    expect(await activar(pendiente)).toEqual({ resultado: 'ACTIVADA' });
+    expect(await activar(pendiente)).toMatchObject({ resultado: 'ACTIVADA' });
   });
 
   it('una PENDIENTE anterior dentro de su tolerancia bloquea; pasada, no', async () => {
@@ -343,7 +343,7 @@ describe('reservaRepository.activar', () => {
       inicio: inicioAnterior,
     });
     expect(await estadoDe(pendiente)).toBe('PENDIENTE');
-    expect(await activar(pendiente, new Date(limite.getTime() + 1))).toEqual({
+    expect(await activar(pendiente, new Date(limite.getTime() + 1))).toMatchObject({
       resultado: 'ACTIVADA',
     });
   });
@@ -355,7 +355,7 @@ describe('reservaRepository.activar', () => {
     await reservaEn(mesaId, new Date(base.getTime() + HORA));
     const pendiente = await reservaEn(mesaId, base);
 
-    expect(await activar(pendiente, new Date(base.getTime() - 30 * 60_000))).toEqual({
+    expect(await activar(pendiente, new Date(base.getTime() - 30 * 60_000))).toMatchObject({
       resultado: 'ACTIVADA',
     });
   });

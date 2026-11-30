@@ -1,7 +1,7 @@
 import type {
   ConsultaReservasPanel,
   EstadoReserva,
-  Pagina,
+  PaginaReservasPanel,
   ReservaPanel,
   FranjaDisponible,
   MapaDeFranja,
@@ -249,8 +249,8 @@ export function createReservaService(
     async listado(
       restauranteId: string,
       sucursalId: string,
-      { pagina, desde, hasta }: ConsultaReservasPanel,
-    ): Promise<Pagina<ReservaPanel>> {
+      { pagina, desde, hasta, estado }: ConsultaReservasPanel,
+    ): Promise<PaginaReservasPanel> {
       const hoy = fechaDe(ahora());
       const inicioDe = (fecha: string) => iniciosDelDia(fecha, '00:00', '00:00')[0]!;
       const resultado = await repo.listarPanel(restauranteId, sucursalId, {
@@ -258,6 +258,7 @@ export function createReservaService(
         // Solo de hoy en adelante: el filtro acota, no abre el historial.
         desde: inicioDe(desde && desde > hoy ? desde : hoy),
         hasta: hasta ? inicioDe(sumarDias(hasta, 1)) : undefined,
+        estado,
       });
       return { ...resultado, filas: resultado.filas.map(aReservaPanel) };
     },
@@ -291,7 +292,7 @@ export function createReservaService(
       if (activacion.resultado === 'MESA_OCUPADA') {
         throw new AppError(
           409,
-          `La mesa ${fila.mesaNumero} está ocupada. Cerrala antes de activar esta reserva.`,
+          `La mesa ${fila.mesaNumero} está ocupada. Cerrala antes de marcar la llegada de esta reserva.`,
         );
       }
       if (activacion.resultado === 'RESERVA_ANTERIOR') {
@@ -303,14 +304,14 @@ export function createReservaService(
       if (activacion.resultado === 'OTRA_MESA_ABIERTA') {
         throw new AppError(
           409,
-          'El comensal tiene otra mesa abierta. Cerrala antes de activar esta.',
+          'El comensal tiene otra mesa abierta. Cerrala antes de marcar la llegada de esta reserva.',
         );
       }
       if (activacion.resultado === 'CAMBIO') {
         throw new AppError(409, 'La reserva cambió de estado; recargá la pantalla');
       }
       publicar('RESERVA_ACTIVADA', fila, hacia);
-      return aReservaPanel({ ...fila, estado: hacia });
+      return aReservaPanel({ ...fila, estado: hacia, llegadaEn: activacion.abiertaEn });
     },
 
     // CU-18 Cerrar mesa: sin pedidos sin entregar y, si queda saldo, con

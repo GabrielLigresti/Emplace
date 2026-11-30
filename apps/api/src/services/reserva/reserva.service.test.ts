@@ -13,6 +13,8 @@ const C = 'comensal';
 
 // 20:30 del 30/10 en Argentina.
 const AHORA = new Date('2026-10-30T23:30:00.000Z');
+// Hora de apertura de la cuenta que devuelve el repositorio al activar.
+const DENTRO_LLEGADA = new Date('2026-10-30T22:40:01.000Z');
 // 21:00 del 30/10 en Argentina.
 const A_LAS_21 = '2026-10-31T00:00:00.000Z';
 
@@ -59,11 +61,19 @@ function filaPanel(cambios: Partial<FilaReservaPanel> = {}): FilaReservaPanel {
     comensalNombre: 'Carlos',
     comensalTelefono: null,
     pagoEnCurso: false,
+    llegadaEn: null,
     ...cambios,
   };
 }
 
-const paginaDe = <T>(filas: T[]) => ({ filas, total: filas.length, pagina: 1, porPagina: 25 });
+const CONTEOS = { PENDIENTE: 1, ACTIVA: 0, FINALIZADA: 0, CANCELADA: 0, VENCIDA: 0 };
+const paginaDe = <T>(filas: T[]) => ({
+  filas,
+  total: filas.length,
+  pagina: 1,
+  porPagina: 25,
+  conteos: CONTEOS,
+});
 
 function repoFalso(cambios: Partial<ReservaRepository> = {}): jest.Mocked<ReservaRepository> {
   return {
@@ -77,7 +87,7 @@ function repoFalso(cambios: Partial<ReservaRepository> = {}): jest.Mocked<Reserv
     cambiarEstado: jest.fn().mockResolvedValue(true),
     listarPanel: jest.fn().mockResolvedValue(paginaDe([filaPanel()])),
     buscarEnSucursal: jest.fn().mockResolvedValue(filaPanel()),
-    activar: jest.fn().mockResolvedValue({ resultado: 'ACTIVADA' }),
+    activar: jest.fn().mockResolvedValue({ resultado: 'ACTIVADA', abiertaEn: DENTRO_LLEGADA }),
     cerrar: jest
       .fn()
       .mockResolvedValue({ resultado: 'CERRADA', cuentaMesaId: 'CM', comensalId: C }),
@@ -372,7 +382,11 @@ describe('activación (CU-12)', () => {
       tipo: 'RESERVA_ACTIVADA',
       reserva: expect.objectContaining({ id: 'R', estado: 'ACTIVA' }),
     });
-    expect(activada).toMatchObject({ estado: 'ACTIVA', activable: false });
+    expect(activada).toMatchObject({
+      estado: 'ACTIVA',
+      activable: false,
+      llegadaEn: DENTRO_LLEGADA.toISOString(),
+    });
   });
 
   it('antes de los 30 minutos previos responde 409', async () => {
@@ -416,7 +430,7 @@ describe('activación (CU-12)', () => {
 
     await expect(service.activar(R, S, 'R')).rejects.toMatchObject({
       status: 409,
-      message: 'La mesa 2 está ocupada. Cerrala antes de activar esta reserva.',
+      message: 'La mesa 2 está ocupada. Cerrala antes de marcar la llegada de esta reserva.',
     });
     expect(bus.publicar).not.toHaveBeenCalled();
   });
@@ -470,7 +484,8 @@ describe('activación (CU-12)', () => {
 
     await expect(service.activar(R, S, 'R')).rejects.toMatchObject({
       status: 409,
-      message: 'El comensal tiene otra mesa abierta. Cerrala antes de activar esta.',
+      message:
+        'El comensal tiene otra mesa abierta. Cerrala antes de marcar la llegada de esta reserva.',
     });
     expect(bus.publicar).not.toHaveBeenCalled();
   });
@@ -494,6 +509,31 @@ describe('activación (CU-12)', () => {
     ]);
   });
 
+  it('pasa el estado al repositorio y devuelve los conteos y la llegada', async () => {
+    const repo = repoFalso({
+      listarPanel: jest.fn().mockResolvedValue(
+        paginaDe([
+          filaPanel({
+            id: 'a',
+            estado: 'ACTIVA',
+            llegadaEn: new Date('2026-10-30T23:05:00.000Z'),
+          }),
+          filaPanel({ id: 'p' }),
+        ]),
+      ),
+    });
+    const { service } = servicio(repo, undefined, DENTRO);
+
+    const pagina = await service.listado(R, S, { pagina: 1, estado: 'ACTIVA' });
+
+    expect((repo.listarPanel as jest.Mock).mock.calls[0][2]).toMatchObject({ estado: 'ACTIVA' });
+    expect(pagina.conteos).toEqual(CONTEOS);
+    expect(pagina.filas.map((r) => [r.id, r.llegadaEn])).toEqual([
+      ['a', '2026-10-30T23:05:00.000Z'],
+      ['p', null],
+    ]);
+  });
+
   describe('rango del listado', () => {
     const rango = async (consulta: { desde?: string; hasta?: string }) => {
       const repo = repoFalso();
@@ -506,6 +546,7 @@ describe('activación (CU-12)', () => {
         pagina: 1,
         desde: new Date('2026-10-30T03:00:00.000Z'),
         hasta: undefined,
+        estado: undefined,
       });
     });
 

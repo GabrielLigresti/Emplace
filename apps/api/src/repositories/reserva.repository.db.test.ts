@@ -79,6 +79,117 @@ describe('reservaRepository.listarPanel', () => {
     expect(pagina.filas).toHaveLength(1);
   });
 
+  describe('filtro por estado y conteos', () => {
+    const listar = (filtro: { estado?: EstadoReserva; pagina?: number } = {}) =>
+      reservaRepository.listarPanel(e.restauranteId, e.sucursalId, {
+        desde: HOY,
+        pagina: 1,
+        ...filtro,
+      });
+
+    it('filtra la lista por estado y deja los conteos de todos los estados', async () => {
+      const pendiente = await reservar('PENDIENTE', '2030-01-02T23:00:00.000Z');
+      await reservar('PENDIENTE', '2030-01-03T23:00:00.000Z');
+      await reservar('CANCELADA', '2030-01-04T23:00:00.000Z');
+
+      const todas = await listar();
+      const soloUna = await listar({ estado: 'PENDIENTE' });
+      const ninguna = await listar({ estado: 'VENCIDA' });
+
+      expect(soloUna.filas.map((r) => r.estado)).toEqual(['PENDIENTE', 'PENDIENTE']);
+      expect(soloUna.filas[0]!.id).toBe(pendiente);
+      expect(soloUna.total).toBe(2);
+      expect(ninguna.filas).toEqual([]);
+      const esperados = { PENDIENTE: 2, ACTIVA: 0, FINALIZADA: 0, CANCELADA: 1, VENCIDA: 0 };
+      expect(todas.conteos).toEqual(esperados);
+      expect(soloUna.conteos).toEqual(esperados);
+      expect(ninguna.conteos).toEqual(esperados);
+    });
+
+    it('los conteos no dependen de la página y respetan el rango', async () => {
+      for (let dia = 0; dia < 26; dia++) {
+        await reservar('CANCELADA', new Date(HOY.getTime() + dia * 86_400_000).toISOString());
+      }
+      await reservar('PENDIENTE', '2030-01-01T23:00:00.000Z'); // antes de desde
+
+      const pagina2 = await listar({ pagina: 2 });
+
+      expect(pagina2.filas).toHaveLength(1);
+      expect(pagina2.conteos).toMatchObject({ CANCELADA: 26, PENDIENTE: 0 });
+    });
+
+    it('los conteos no incluyen otra sucursal', async () => {
+      const otra = await crearOtraSucursal();
+      await reservar('PENDIENTE', '2030-01-02T23:00:00.000Z', otra.id);
+
+      expect((await listar()).conteos.PENDIENTE).toBe(0);
+    });
+
+    it('los conteos no incluyen reservas de otro restaurante', async () => {
+      const ajeno = await prisma.restaurante.create({
+        data: { nombre: 'Restaurante ajeno', cuit: `30-${Date.now()}-1` },
+      });
+      const sucursalAjena = await prisma.sucursal.create({
+        data: {
+          restauranteId: ajeno.id,
+          nombre: 'Centro',
+          direccion: 'Calle Falsa 789',
+          barrio: 'SAN_NICOLAS',
+          horarioApertura: new Date('1970-01-01T12:00:00Z'),
+          horarioCierre: new Date('1970-01-01T00:00:00Z'),
+          toleranciaNoShowMin: 15,
+          mesas: { create: { numero: 1, capacidad: 4, posX: 10, posY: 10 } },
+        },
+        include: { mesas: true },
+      });
+      await prisma.reserva.create({
+        data: {
+          sucursalId: sucursalAjena.id,
+          mesaId: sucursalAjena.mesas[0]!.id,
+          comensalId: e.comensalId,
+          inicio: new Date('2030-01-02T23:00:00.000Z'),
+          cantidadPersonas: 2,
+          modoAsignacion: 'MANUAL',
+          estado: 'PENDIENTE',
+        },
+      });
+
+      expect((await listar()).conteos.PENDIENTE).toBe(0);
+      // Aunque se pida la sucursal ajena, bajo el restaurante propio no suma.
+      const cruzado = await reservaRepository.listarPanel(e.restauranteId, sucursalAjena.id, {
+        desde: HOY,
+        pagina: 1,
+      });
+      expect(cruzado.conteos.PENDIENTE).toBe(0);
+      expect(cruzado.filas).toEqual([]);
+    });
+
+    it('trae la hora de llegada de la cuenta de mesa, o null sin ella', async () => {
+      const activa = await reservar('ACTIVA', '2030-01-02T23:00:00.000Z');
+      const pendiente = await reservar('PENDIENTE', '2030-01-03T23:00:00.000Z');
+      const { abiertaEn } = await prisma.cuentaMesa.create({ data: { reservaId: activa } });
+
+      const filas = (await listar()).filas;
+
+      expect(filas.find((r) => r.id === activa)!.llegadaEn).toEqual(abiertaEn);
+      expect(filas.find((r) => r.id === pendiente)!.llegadaEn).toBeNull();
+    });
+  });
+
+  const crearOtraSucursal = () =>
+    prisma.sucursal.create({
+      data: {
+        restauranteId: e.restauranteId,
+        nombre: 'Norte',
+        direccion: 'Calle Falsa 456',
+        barrio: 'SAN_NICOLAS',
+        horarioApertura: new Date('1970-01-01T12:00:00Z'),
+        horarioCierre: new Date('1970-01-01T00:00:00Z'),
+        toleranciaNoShowMin: 15,
+        mesas: { create: { numero: 1, capacidad: 4, posX: 10, posY: 10 } },
+      },
+    });
+
   it('no trae reservas de otra sucursal', async () => {
     const otra = await prisma.sucursal.create({
       data: {
