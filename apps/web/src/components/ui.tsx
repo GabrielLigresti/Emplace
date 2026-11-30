@@ -393,16 +393,24 @@ export function Chip({
 
 // Panel modal para los formularios de alta y edición. En el celular ocupa toda
 // la pantalla; en la PC queda centrado.
+//
+// Con `lateral`, desde sm se abre como panel a la derecha, a toda la altura, para
+// formularios largos que conviene editar sin perder de vista la página. `pie` queda
+// fijo abajo, fuera del scroll y dentro de la trampa de foco.
 export function Modal({
   titulo,
   onCerrar,
   children,
   ancho = 'max-w-lg',
+  lateral = false,
+  pie,
 }: {
   titulo: string;
   onCerrar(): void;
   children: ReactNode;
   ancho?: string;
+  lateral?: boolean;
+  pie?: ReactNode;
 }) {
   const dialogo = useRef<HTMLDivElement>(null);
   // onCerrar suele llegar como función nueva en cada render: se guarda en un
@@ -462,17 +470,41 @@ export function Modal({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-stretch justify-center bg-ink/40 sm:items-center sm:p-4">
+    <div
+      className={
+        lateral
+          ? 'fixed inset-0 z-30 flex items-stretch justify-end bg-ink/40'
+          : 'fixed inset-0 z-30 flex items-stretch justify-center bg-ink/40 sm:items-center sm:p-4'
+      }
+    >
       <div
         ref={dialogo}
         role="dialog"
         aria-modal="true"
         aria-label={titulo}
         tabIndex={-1}
-        className={`flex max-h-full w-full flex-col bg-surface shadow-flotante outline-none sm:rounded-panel ${ancho}`}
+        className={
+          lateral
+            ? 'flex h-full w-full flex-col bg-surface shadow-flotante outline-none sm:max-w-[560px]'
+            : `flex max-h-full w-full flex-col bg-surface shadow-flotante outline-none sm:rounded-panel ${ancho}`
+        }
       >
-        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
-          <h2 className="min-w-0 text-lg font-semibold text-ink">{titulo}</h2>
+        <div
+          className={
+            lateral
+              ? 'flex items-center justify-between gap-3 border-b border-line py-2 pl-4 pr-2 sm:py-3 sm:pl-6 sm:pr-3'
+              : 'flex items-center justify-between gap-3 border-b border-line px-4 py-2'
+          }
+        >
+          <h2
+            className={
+              lateral
+                ? 'min-w-0 truncate text-lg font-semibold text-ink sm:text-[22px] sm:leading-7 sm:tracking-[-0.025em]'
+                : 'min-w-0 text-lg font-semibold text-ink'
+            }
+          >
+            {titulo}
+          </h2>
           <button
             type="button"
             onClick={onCerrar}
@@ -482,7 +514,14 @@ export function Modal({
             <X aria-hidden className="size-5" />
           </button>
         </div>
-        <div className="overflow-y-auto p-4">{children}</div>
+        <div className={lateral ? 'flex-1 overflow-y-auto p-4 sm:p-6' : 'overflow-y-auto p-4'}>
+          {children}
+        </div>
+        {pie && (
+          <div className="shrink-0 border-t border-line bg-surface px-4 pb-4 pt-3 sm:px-6 sm:pb-3">
+            {pie}
+          </div>
+        )}
       </div>
     </div>
   );

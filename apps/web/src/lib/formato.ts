@@ -132,3 +132,8 @@ export function formatoPrecioCarta(monto: number): string {
     maximumFractionDigits: decimales,
   })}`;
 }
+
+// Texto para buscar sin distinguir acentos ni mayúsculas: "Tiramisú" → "tiramisu".
+export function sinAcentos(texto: string): string {
+  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
