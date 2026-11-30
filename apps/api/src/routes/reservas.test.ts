@@ -18,7 +18,9 @@ jest.mock('../repositories/reserva.repository', () => ({
     buscarDelComensal: jest.fn(),
     listarDelComensal: jest.fn().mockResolvedValue([]),
     cambiarEstado: jest.fn(),
-    listarPanel: jest.fn().mockResolvedValue({ filas: [], total: 0, pagina: 1, porPagina: 25 }),
+    listarPanel: jest
+      .fn()
+      .mockResolvedValue({ filas: [], total: 0, pagina: 1, porPagina: 25, conteos: {} }),
     buscarEnSucursal: jest.fn(),
     activar: jest.fn().mockResolvedValue({ resultado: 'ACTIVADA' }),
     cerrar: jest.fn(),
@@ -143,6 +145,19 @@ describe('/api/reservas (panel)', () => {
       IDS.centro,
       expect.objectContaining({ pagina: 2 }),
     );
+  });
+
+  it('filtra por estado y rechaza un estado inválido', async () => {
+    const cookie = cookieConPermisos(['reserva.ver']);
+    const ok = await request(app).get('/api/reservas?estado=ACTIVA').set('Cookie', cookie);
+    expect(ok.status).toBe(200);
+    expect(reservaRepository.listarPanel).toHaveBeenLastCalledWith(
+      IDS.restaurante,
+      IDS.centro,
+      expect.objectContaining({ estado: 'ACTIVA' }),
+    );
+    const mal = await request(app).get('/api/reservas?estado=EN_CURSO').set('Cookie', cookie);
+    expect(mal.status).toBe(400);
   });
 
   it('valida el rango de fechas', async () => {

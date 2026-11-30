@@ -59,11 +59,19 @@ function filaPanel(cambios: Partial<FilaReservaPanel> = {}): FilaReservaPanel {
     comensalNombre: 'Carlos',
     comensalTelefono: null,
     pagoEnCurso: false,
+    llegadaEn: null,
     ...cambios,
   };
 }
 
-const paginaDe = <T>(filas: T[]) => ({ filas, total: filas.length, pagina: 1, porPagina: 25 });
+const CONTEOS = { PENDIENTE: 1, ACTIVA: 0, FINALIZADA: 0, CANCELADA: 0, VENCIDA: 0 };
+const paginaDe = <T>(filas: T[]) => ({
+  filas,
+  total: filas.length,
+  pagina: 1,
+  porPagina: 25,
+  conteos: CONTEOS,
+});
 
 function repoFalso(cambios: Partial<ReservaRepository> = {}): jest.Mocked<ReservaRepository> {
   return {
@@ -494,6 +502,33 @@ describe('activación (CU-12)', () => {
     ]);
   });
 
+  it('pasa el estado al repositorio y devuelve los conteos y la llegada', async () => {
+    const repo = repoFalso({
+      listarPanel: jest
+        .fn()
+        .mockResolvedValue(
+          paginaDe([
+            filaPanel({
+              id: 'a',
+              estado: 'ACTIVA',
+              llegadaEn: new Date('2026-10-30T23:05:00.000Z'),
+            }),
+            filaPanel({ id: 'p' }),
+          ]),
+        ),
+    });
+    const { service } = servicio(repo, undefined, DENTRO);
+
+    const pagina = await service.listado(R, S, { pagina: 1, estado: 'ACTIVA' });
+
+    expect((repo.listarPanel as jest.Mock).mock.calls[0][2]).toMatchObject({ estado: 'ACTIVA' });
+    expect(pagina.conteos).toEqual(CONTEOS);
+    expect(pagina.filas.map((r) => [r.id, r.llegadaEn])).toEqual([
+      ['a', '2026-10-30T23:05:00.000Z'],
+      ['p', null],
+    ]);
+  });
+
   describe('rango del listado', () => {
     const rango = async (consulta: { desde?: string; hasta?: string }) => {
       const repo = repoFalso();
@@ -506,6 +541,7 @@ describe('activación (CU-12)', () => {
         pagina: 1,
         desde: new Date('2026-10-30T03:00:00.000Z'),
         hasta: undefined,
+        estado: undefined,
       });
     });
 

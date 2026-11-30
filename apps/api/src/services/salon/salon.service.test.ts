@@ -33,6 +33,7 @@ function reserva(cambios: Partial<FilaReservaPanel> = {}): FilaReservaPanel {
     comensalNombre: 'Ana',
     comensalTelefono: null,
     pagoEnCurso: false,
+    llegadaEn: null,
     ...cambios,
   };
 }

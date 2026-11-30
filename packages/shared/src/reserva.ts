@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fechaSchema, paginaSchema, type Referencia } from './comun';
+import { fechaSchema, paginaSchema, type Pagina, type Referencia } from './comun';
 
 // CU-03, CU-12 y CU-21: reservas de mesa por franja de 1 h.
 
@@ -149,6 +149,7 @@ export const consultaReservasPanelSchema = z.object({
   pagina: paginaSchema,
   desde: fechaSchema.optional(),
   hasta: fechaSchema.optional(),
+  estado: z.enum(ESTADOS_RESERVA).optional(),
 });
 
 export type ConsultaReservasPanel = z.infer<typeof consultaReservasPanelSchema>;
@@ -168,4 +169,11 @@ export interface ReservaPanel {
   pagoEnCurso: boolean;
   // PENDIENTE y todavía dentro de la tolerancia: el staff la puede cancelar.
   cancelable: boolean;
+  // ISO de la apertura de la cuenta de mesa; null si la reserva nunca se activó.
+  llegadaEn: string | null;
+}
+
+// Cantidad de reservas por estado en el rango pedido, sin filtrar por estado.
+export interface PaginaReservasPanel extends Pagina<ReservaPanel> {
+  conteos: Record<EstadoReserva, number>;
 }

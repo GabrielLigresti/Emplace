@@ -1,7 +1,7 @@
 import type {
   ConsultaReservasPanel,
   EstadoReserva,
-  Pagina,
+  PaginaReservasPanel,
   ReservaPanel,
   FranjaDisponible,
   MapaDeFranja,
@@ -249,8 +249,8 @@ export function createReservaService(
     async listado(
       restauranteId: string,
       sucursalId: string,
-      { pagina, desde, hasta }: ConsultaReservasPanel,
-    ): Promise<Pagina<ReservaPanel>> {
+      { pagina, desde, hasta, estado }: ConsultaReservasPanel,
+    ): Promise<PaginaReservasPanel> {
       const hoy = fechaDe(ahora());
       const inicioDe = (fecha: string) => iniciosDelDia(fecha, '00:00', '00:00')[0]!;
       const resultado = await repo.listarPanel(restauranteId, sucursalId, {
@@ -258,6 +258,7 @@ export function createReservaService(
         // Solo de hoy en adelante: el filtro acota, no abre el historial.
         desde: inicioDe(desde && desde > hoy ? desde : hoy),
         hasta: hasta ? inicioDe(sumarDias(hasta, 1)) : undefined,
+        estado,
       });
       return { ...resultado, filas: resultado.filas.map(aReservaPanel) };
     },
