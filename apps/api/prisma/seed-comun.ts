@@ -1,4 +1,4 @@
-// Funciones comunes de las seeds (seed.ts y seed-deploy.ts). Este archivo no corre
+// Funciones comunes de las seeds (seed.ts y seed-produccion.ts). Este archivo no corre
 // nada al importarse: lo que cambia entre una seed y otra llega por parámetro.
 import {
   PERMISOS,
@@ -506,8 +506,12 @@ export async function seedProduccionDemo(
 const CANTIDAD_COMENSALES_HISTORIAL = 20;
 const LOTE = 2000;
 
-export async function insertarPorLotes<T>(filas: T[], insertar: (lote: T[]) => Promise<unknown>) {
-  for (let i = 0; i < filas.length; i += LOTE) await insertar(filas.slice(i, i + LOTE));
+export async function insertarPorLotes<T>(
+  filas: T[],
+  insertar: (lote: T[]) => Promise<unknown>,
+  tamano = LOTE,
+) {
+  for (let i = 0; i < filas.length; i += tamano) await insertar(filas.slice(i, i + tamano));
 }
 
 export async function seedHistorialVentas(

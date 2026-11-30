@@ -1,64 +1,17 @@
-// Datos ficticios para el deploy: seis restaurantes operativos de dos sucursales cada
-// uno, con carta y fotos. Es idempotente (npm run db:seed:deploy -w @pgim/api) y no
-// choca con seed.ts: CUIT y emails propios, salvo las dos cuentas de comensal de la
-// demo, que se comparten (el nombre que queda es el de la última seed que
-// corrió). Solo la parrilla lleva historial, producción y simulador; los modelos RA son de
-// la parrilla y la hamburguesería.
-import { CONFIGURACION_APERTURA_POR_DEFECTO, type Barrio, type UnidadBase } from '@pgim/shared';
-import { prisma } from '../src/lib/prisma';
-import { hashPassword } from '../src/lib/password';
-import type { Prisma } from '../src/generated/prisma/client';
-import { crearRolesPredeterminados, upsertRol } from '../src/repositories/roles-predeterminados';
-import {
-  ROLES_STAFF,
-  costoTeoricoDeSeed,
-  hora,
-  redondearCosto,
-  seedComponente,
-  seedFaltantesSimulador,
-  seedHistorialVentas,
-  seedMenus,
-  seedModelosRa,
-  seedPermisos,
-  seedProduccionDemo,
-  seedReceta,
-  seedSalon,
-  type InsumoSeed,
-  type LineaSeed,
-  type MenuSeed,
-  type ModeloRaSeed,
-  type RecetaSeed,
-  type SalonSeed,
-} from './seed-comun';
-
-const PASSWORD_DEMO = 'demo1234';
-
-const COMENSALES = [
-  { email: 'comensal@demo.pgim.test', nombre: 'Carlos Ibáñez' },
-  { email: 'comensal2@demo.pgim.test', nombre: 'Lucía Ferreyra' },
-];
-
-const HORARIOS_SERVICIO = [
-  { franja: 'ALMUERZO', horaInicio: hora('12:00'), horaFin: hora('16:00') },
-  { franja: 'CENA', horaInicio: hora('20:00'), horaFin: hora('00:00') },
-] as const;
+// Datos fijos de los seis restaurantes (cartas, recetas, salones y modelos RA). Los precios
+// son los de la carta base; ajustePrecio da el de hoy.
+import type { UnidadBase } from '@pgim/shared';
+import { aplicarAjuste, factorPlato } from '../../src/seed-produccion/ajuste-precios';
+import type { LineaSeed, RecetaSeed, SalonSeed } from '../seed-comun';
+import type { CategoriaSeed, PlatoSeed, RestauranteSeed } from './tipos';
 
 // Salón grande para la primera sucursal y chico para la segunda.
-const SALON_GRANDE: SalonSeed = { capacidades: [2, 2, 4, 4, 4, 6, 6, 8, 2, 4] };
-const SALON_CHICO: SalonSeed = { capacidades: [2, 4, 4, 6, 2, 8] };
-
-const MENUS: readonly MenuSeed[] = [
-  {
-    nombre: 'Carta principal',
-    descripcion: 'La carta de todo el año.',
-    vigenciaDesde: '2026-10-01',
-    vigenciaHasta: null,
-  },
-];
+export const SALON_GRANDE: SalonSeed = { capacidades: [2, 2, 4, 4, 4, 6, 6, 8, 2, 4] };
+export const SALON_CHICO: SalonSeed = { capacidades: [2, 4, 4, 6, 2, 8] };
 
 // Catálogo común de insumos: costo ficticio por unidad base. Cada restaurante carga
 // los que usan sus recetas, con el stock inicial según la unidad.
-const CATALOGO: Record<string, [UnidadBase, number]> = {
+export const CATALOGO: Record<string, [UnidadBase, number]> = {
   // Carnes, pescados y fiambres
   'Bife de chorizo': ['GRAMO', 22],
   'Ojo de bife': ['GRAMO', 26],
@@ -157,7 +110,11 @@ const CATALOGO: Record<string, [UnidadBase, number]> = {
   'Cerveza rubia (pinta)': ['UNIDAD', 900],
 };
 
-const STOCK_INICIAL: Record<UnidadBase, number> = { GRAMO: 20000, MILILITRO: 10000, UNIDAD: 200 };
+export const STOCK_INICIAL: Record<UnidadBase, number> = {
+  GRAMO: 20000,
+  MILILITRO: 10000,
+  UNIDAD: 200,
+};
 
 const receta = (rendimiento: number, instrucciones: string, lineas: LineaSeed[]): RecetaSeed => ({
   rendimiento,
@@ -165,11 +122,6 @@ const receta = (rendimiento: number, instrucciones: string, lineas: LineaSeed[])
   lineas,
 });
 
-interface CategoriaSeed {
-  nombre: string;
-  requiereReceta: boolean;
-  admiteObservaciones: boolean;
-}
 const categoria = (nombre: string, conReceta = true): CategoriaSeed => ({
   nombre,
   requiereReceta: conReceta,
@@ -177,20 +129,6 @@ const categoria = (nombre: string, conReceta = true): CategoriaSeed => ({
 });
 // Las bebidas no llevan receta ni aclaración.
 const BEBIDAS = categoria('Bebidas', false);
-
-interface PlatoSeed {
-  nombre: string;
-  categoria: string;
-  precio: number;
-  descripcion: string;
-  // Ruta de la foto dentro de apps/web/public/fotos-deploy.
-  foto: string;
-  // Diámetro del plato en que se sirve, para escanearlo; las bebidas no llevan.
-  diametroCm?: number;
-  receta?: RecetaSeed;
-  // Insumo que se revende como viene (sin receta).
-  reventa?: string;
-}
 
 const BEBIDA_AGUA: PlatoSeed = {
   nombre: 'Agua mineral 500 ml',
@@ -224,82 +162,6 @@ const BEBIDA_CERVEZA: PlatoSeed = {
   foto: 'hamburgueseria/cerveza.webp',
   reventa: 'Cerveza rubia (pinta)',
 };
-
-interface IntermedioSeed {
-  nombre: string;
-  receta: RecetaSeed;
-  // Con stock arranca en el costo teórico de su receta; sin stock se explota en cada pedido.
-  llevaStock?: boolean;
-}
-
-interface SucursalSeed {
-  nombre: string;
-  direccion: string;
-  barrio: Barrio;
-  // Archivo dentro de apps/web/public/fotos-deploy/sucursales.
-  foto: string;
-  salon: SalonSeed;
-}
-
-interface EmpleadoSeed {
-  // Parte local del email: <usuario>@<carpeta>.pgim.test.
-  usuario: string;
-  nombreCompleto: string;
-  rol: string;
-  // Índices de SucursalSeed.
-  sucursales: number[];
-}
-
-// Extras de la parrilla: producción, historial y simulador.
-interface DemoSeed {
-  // Empleado de cocina de cada sucursal (por nombre).
-  cocinaDe: Record<string, string>;
-  semanasHistorial: Record<string, number>;
-  prefijoEmailHistorial: string;
-  emailReservas: string;
-  insumoEscaso: { nombre: string; stock: number };
-}
-
-interface RestauranteSeed {
-  nombre: string;
-  cuit: string;
-  carpeta: string;
-  sucursales: [SucursalSeed, SucursalSeed];
-  categorias: CategoriaSeed[];
-  intermedios: IntermedioSeed[];
-  platos: PlatoSeed[];
-  empleados: EmpleadoSeed[];
-  modelosRa?: readonly ModeloRaSeed[];
-  demo?: DemoSeed;
-}
-
-// Plantel de los restaurantes chicos: administrador (las dos sucursales), gerente y
-// jefe de cocina de la primera, dos mozos y un cocinero por sucursal.
-function plantelBasico(nombres: string[]): EmpleadoSeed[] {
-  const [admin, gerente, jefe, m1, m2, m3, m4, c1, c2] = nombres as [
-    string,
-    string,
-    string,
-    string,
-    string,
-    string,
-    string,
-    string,
-    string,
-  ];
-  return [
-    { usuario: 'admin', nombreCompleto: admin, rol: 'Administrador', sucursales: [0, 1] },
-    { usuario: 'gerente', nombreCompleto: gerente, rol: 'Gerente de sucursal', sucursales: [0] },
-    { usuario: 'cocina', nombreCompleto: jefe, rol: 'Jefe de cocina', sucursales: [0] },
-    { usuario: 'mozo', nombreCompleto: m1, rol: 'Mozo', sucursales: [0] },
-    { usuario: 'mozo2', nombreCompleto: m2, rol: 'Mozo', sucursales: [0] },
-    { usuario: 'mozo3', nombreCompleto: m3, rol: 'Mozo', sucursales: [1] },
-    { usuario: 'mozo4', nombreCompleto: m4, rol: 'Mozo', sucursales: [1] },
-    { usuario: 'cocinero', nombreCompleto: c1, rol: 'Cocinero', sucursales: [0] },
-    { usuario: 'cocinero2', nombreCompleto: c2, rol: 'Cocinero', sucursales: [1] },
-  ];
-}
-
 const SALSA_CRIOLLA = receta(
   1000,
   'Picar las verduras chico y mezclar con el aceite, el vinagre y la sal.',
@@ -321,12 +183,17 @@ const pizza = (cobertura: LineaSeed[]) =>
     ...cobertura,
   ]);
 
-const RESTAURANTES: RestauranteSeed[] = [
+const ajustePrecioDe = (restaurante: string) => (plato: PlatoSeed) =>
+  aplicarAjuste(plato.precio, factorPlato(restaurante, plato.categoria));
+
+export const RESTAURANTES: readonly RestauranteSeed[] = [
   // ───────────────────────────── Pastas ─────────────────────────────
   {
     nombre: 'Nonna Ermelinda',
     cuit: '30000001011',
     carpeta: 'pastas',
+    dominio: 'nonnaermelinda.com.ar',
+    ajustePrecio: ajustePrecioDe('Nonna Ermelinda'),
     sucursales: [
       {
         nombre: 'Caballito',
@@ -556,17 +423,6 @@ const RESTAURANTES: RestauranteSeed[] = [
       BEBIDA_MALBEC,
       BEBIDA_AGUA,
     ],
-    empleados: plantelBasico([
-      'Emilia Ferrari',
-      'Gustavo Bianchi',
-      'Rosa Ricci',
-      'Dante Moretti',
-      'Elena Greco',
-      'Bruno Conti',
-      'Marcela Esposito',
-      'Lorenzo Gallo',
-      'Pía Romano',
-    ]),
   },
 
   // ───────────────────────────── Parrilla ─────────────────────────────
@@ -574,6 +430,8 @@ const RESTAURANTES: RestauranteSeed[] = [
     nombre: 'Fuego de Quebracho',
     cuit: '30000001038',
     carpeta: 'parrilla',
+    dominio: 'fuegoquebracho.com.ar',
+    ajustePrecio: ajustePrecioDe('Fuego de Quebracho'),
     sucursales: [
       {
         nombre: 'Palermo',
@@ -749,54 +607,10 @@ const RESTAURANTES: RestauranteSeed[] = [
       BEBIDA_AGUA,
       BEBIDA_GASEOSA,
     ],
-    empleados: [
-      {
-        usuario: 'admin',
-        nombreCompleto: 'Facundo Quiroga',
-        rol: 'Administrador',
-        sucursales: [0, 1],
-      },
-      {
-        usuario: 'gerente',
-        nombreCompleto: 'Mónica Ledesma',
-        rol: 'Gerente de sucursal',
-        sucursales: [0],
-      },
-      {
-        usuario: 'cocina',
-        nombreCompleto: 'Ramona Ibarra',
-        rol: 'Jefe de cocina',
-        sucursales: [0],
-      },
-      // Plantel de la primera sucursal para la demo del simulador: cinco mozos y dos
-      // cocineros (con la jefa de cocina), lo justo para que falte gente en los picos.
-      { usuario: 'mozo', nombreCompleto: 'Tomás Peralta', rol: 'Mozo', sucursales: [0] },
-      { usuario: 'mozo2', nombreCompleto: 'Valeria Soria', rol: 'Mozo', sucursales: [0] },
-      { usuario: 'mozo3', nombreCompleto: 'Ezequiel Maidana', rol: 'Mozo', sucursales: [0] },
-      { usuario: 'mozo4', nombreCompleto: 'Noelia Cabrera', rol: 'Mozo', sucursales: [0] },
-      { usuario: 'mozo5', nombreCompleto: 'Hugo Barrios', rol: 'Mozo', sucursales: [0] },
-      { usuario: 'cocinero', nombreCompleto: 'Celeste Ocampo', rol: 'Cocinero', sucursales: [0] },
-      { usuario: 'cocinero2', nombreCompleto: 'Ariel Duarte', rol: 'Cocinero', sucursales: [0] },
-      { usuario: 'mozo6', nombreCompleto: 'Brenda Acuña', rol: 'Mozo', sucursales: [1] },
-      { usuario: 'mozo7', nombreCompleto: 'Joaquín Villalba', rol: 'Mozo', sucursales: [1] },
-      { usuario: 'cocinero3', nombreCompleto: 'Ivana Sosa', rol: 'Cocinero', sucursales: [1] },
-    ],
     modelosRa: [
       { plato: 'Flan casero', archivo: 'flan.glb', porcionGramos: 120 },
       { plato: 'Bife de chorizo con papas', archivo: 'bife.glb', porcionGramos: 400 },
     ],
-    demo: {
-      cocinaDe: {
-        Palermo: 'cocina@parrilla.pgim.test',
-        'San Telmo': 'cocinero3@parrilla.pgim.test',
-      },
-      // Primera sucursal con 12 semanas y la segunda con 5, para mostrar el progreso.
-      semanasHistorial: { Palermo: 12, 'San Telmo': 5 },
-      prefijoEmailHistorial: 'historial-deploy',
-      emailReservas: 'reservas-deploy@demo.test',
-      // El chorizo no alcanza para la semana próxima (se venden unos 18 kg por semana).
-      insumoEscaso: { nombre: 'Chorizo', stock: 10000 },
-    },
   },
 
   // ───────────────────────────── Sushi ─────────────────────────────
@@ -804,6 +618,8 @@ const RESTAURANTES: RestauranteSeed[] = [
     nombre: 'Hoshi Sushi Bar',
     cuit: '30000001046',
     carpeta: 'sushi',
+    dominio: 'hoshi.com.ar',
+    ajustePrecio: ajustePrecioDe('Hoshi Sushi Bar'),
     sucursales: [
       {
         nombre: 'Belgrano',
@@ -982,17 +798,6 @@ const RESTAURANTES: RestauranteSeed[] = [
       BEBIDA_AGUA,
       BEBIDA_GASEOSA,
     ],
-    empleados: plantelBasico([
-      'Akira Nakamura',
-      'Julieta Morales',
-      'Kenji Tanaka',
-      'Sofía Herrera',
-      'Mateo Vidal',
-      'Camila Sato',
-      'Diego Ortiz',
-      'Hana Yamamoto',
-      'Ramiro Paz',
-    ]),
   },
 
   // ───────────────────────────── Hamburguesería ─────────────────────────────
@@ -1000,6 +805,8 @@ const RESTAURANTES: RestauranteSeed[] = [
     nombre: 'Doble Medallón',
     cuit: '30000001054',
     carpeta: 'hamburgueseria',
+    dominio: 'doblemedallon.com.ar',
+    ajustePrecio: ajustePrecioDe('Doble Medallón'),
     sucursales: [
       {
         nombre: 'Colegiales',
@@ -1199,17 +1006,6 @@ const RESTAURANTES: RestauranteSeed[] = [
         escalaReal: 0.26,
       },
     ],
-    empleados: plantelBasico([
-      'Leandro Rojas',
-      'Agustina Pereyra',
-      'Cristian Molina',
-      'Florencia Luna',
-      'Matías Sandoval',
-      'Daniela Fuentes',
-      'Gonzalo Navarro',
-      'Julián Ríos',
-      'Milagros Vera',
-    ]),
   },
 
   // ───────────────────────────── Pizzería ─────────────────────────────
@@ -1217,6 +1013,8 @@ const RESTAURANTES: RestauranteSeed[] = [
     nombre: 'Horno de Barrio',
     cuit: '30000001062',
     carpeta: 'pizzeria',
+    dominio: 'hornobarrio.com.ar',
+    ajustePrecio: ajustePrecioDe('Horno de Barrio'),
     sucursales: [
       {
         nombre: 'Villa Crespo',
@@ -1397,23 +1195,14 @@ const RESTAURANTES: RestauranteSeed[] = [
       BEBIDA_CERVEZA,
       BEBIDA_GASEOSA,
     ],
-    empleados: plantelBasico([
-      'Nicolás Benítez',
-      'Carolina Medina',
-      'Aldo Cardozo',
-      'Lucas Giménez',
-      'Rocío Bravo',
-      'Federico Aguirre',
-      'Sabrina Correa',
-      'Walter Núñez',
-      'Tamara Silva',
-    ]),
   },
   // ───────────────────────────── Bodegón ─────────────────────────────
   {
     nombre: 'El Bodegón de Don Anselmo',
     cuit: '30000001070',
     carpeta: 'bodegon',
+    dominio: 'donanselmo.com.ar',
+    ajustePrecio: ajustePrecioDe('El Bodegón de Don Anselmo'),
     sucursales: [
       {
         nombre: 'Barracas',
@@ -1626,325 +1415,5 @@ const RESTAURANTES: RestauranteSeed[] = [
       BEBIDA_GASEOSA,
       BEBIDA_MALBEC,
     ],
-    empleados: plantelBasico([
-      'Anselmo Peralta',
-      'Graciela Sosa',
-      'Héctor Villar',
-      'Marina Quiroga',
-      'Esteban Luna',
-      'Noelia Ibarra',
-      'Damián Rojas',
-      'Beatriz Maldonado',
-      'Ramiro Leiva',
-    ]),
   },
 ];
-
-type Tx = Prisma.TransactionClient;
-
-// Insumos que usan las recetas del restaurante (los intermedios no cuentan), en orden
-// de aparición, con el costo del catálogo y el stock inicial según la unidad.
-function insumosDe(r: RestauranteSeed): InsumoSeed[] {
-  const intermedios = new Set(r.intermedios.map((i) => i.nombre));
-  const nombres = new Set<string>();
-  const recetas = [
-    ...r.intermedios.map((i) => i.receta),
-    ...r.platos.flatMap((p) => p.receta ?? []),
-  ];
-  for (const { lineas } of recetas)
-    for (const [componente] of lineas) if (!intermedios.has(componente)) nombres.add(componente);
-  for (const p of r.platos) if (p.reventa) nombres.add(p.reventa);
-  return [...nombres].map((nombre) => {
-    const entrada = CATALOGO[nombre];
-    if (!entrada) throw new Error(`Falta "${nombre}" en el catálogo de insumos`);
-    const [unidadBase, costo] = entrada;
-    return { nombre, unidadBase, costo, stock: STOCK_INICIAL[unidadBase] };
-  });
-}
-
-async function seedSucursales(tx: Tx, restauranteId: string, r: RestauranteSeed) {
-  const sucursalIds = new Map<string, string>();
-  for (const { nombre, direccion, barrio, foto, salon } of r.sucursales) {
-    const datos = {
-      direccion,
-      barrio,
-      fotoUrl: `/fotos-deploy/sucursales/${foto}`,
-      horarioApertura: hora('12:00'),
-      horarioCierre: hora('00:00'),
-      toleranciaNoShowMin: 15,
-      activa: true,
-    };
-    const existente = await tx.sucursal.findFirst({ where: { restauranteId, nombre } });
-    const sucursal = existente
-      ? await tx.sucursal.update({ where: { id: existente.id }, data: datos })
-      : await tx.sucursal.create({ data: { restauranteId, nombre, ...datos } });
-    sucursalIds.set(nombre, sucursal.id);
-
-    await tx.horarioServicio.deleteMany({ where: { sucursalId: sucursal.id } });
-    await tx.horarioServicio.createMany({
-      data: HORARIOS_SERVICIO.map((h) => ({ sucursalId: sucursal.id, ...h })),
-    });
-    await seedSalon(tx, sucursal.id, salon);
-    // Solo se crea: una configuración editada no se pisa al volver a correr el seed.
-    await tx.configuracionApertura.upsert({
-      where: { sucursalId: sucursal.id },
-      update: {},
-      create: { sucursalId: sucursal.id, ...CONFIGURACION_APERTURA_POR_DEFECTO },
-    });
-  }
-  return sucursalIds;
-}
-
-async function seedEmpleados(
-  tx: Tx,
-  restauranteId: string,
-  r: RestauranteSeed,
-  sucursalIds: Map<string, string>,
-  permisoIds: Awaited<ReturnType<typeof seedPermisos>>,
-  passwordHash: string,
-) {
-  const rolIds = await crearRolesPredeterminados(tx, restauranteId);
-  for (const rol of ROLES_STAFF) {
-    rolIds.set(rol.nombre, await upsertRol(tx, restauranteId, rol, false, permisoIds));
-  }
-  for (const empleado of r.empleados) {
-    const email = `${empleado.usuario}@${r.carpeta}.pgim.test`;
-    const usuario = await tx.usuario.upsert({
-      where: { email },
-      update: { passwordHash, activo: true },
-      create: { email, passwordHash, tipo: 'EMPLEADO' },
-    });
-    const datos = {
-      restauranteId,
-      rolId: rolIds.get(empleado.rol)!,
-      nombreCompleto: empleado.nombreCompleto,
-      horasSemanalesMax: 48,
-    };
-    await tx.empleado.upsert({
-      where: { usuarioId: usuario.id },
-      update: datos,
-      create: { usuarioId: usuario.id, ...datos },
-    });
-    await tx.empleadoSucursal.deleteMany({ where: { empleadoId: usuario.id } });
-    await tx.empleadoSucursal.createMany({
-      data: empleado.sucursales.map((i) => ({
-        empleadoId: usuario.id,
-        sucursalId: sucursalIds.get(r.sucursales[i]!.nombre)!,
-      })),
-    });
-  }
-}
-
-async function seedMenuEInventario(
-  tx: Tx,
-  restauranteId: string,
-  r: RestauranteSeed,
-  sucursalIds: string[],
-  adminId: string,
-): Promise<string[]> {
-  const categoriaIds = new Map<string, string>();
-  for (const { nombre, requiereReceta, admiteObservaciones } of r.categorias) {
-    const c = await tx.categoria.upsert({
-      where: { restauranteId_nombre: { restauranteId, nombre } },
-      update: { requiereReceta, admiteObservaciones },
-      create: { restauranteId, nombre, requiereReceta, admiteObservaciones },
-    });
-    categoriaIds.set(nombre, c.id);
-  }
-
-  const insumos = insumosDe(r);
-  const componentes = new Map<string, string>();
-  for (const insumo of insumos) {
-    const id = await seedComponente(tx, restauranteId, {
-      nombre: insumo.nombre,
-      tipo: 'INSUMO',
-      unidadBase: insumo.unidadBase,
-      costoCompraVigente: insumo.costo,
-    });
-    componentes.set(insumo.nombre, id);
-
-    // El stock es la suma de los movimientos: la existencia nace con un INGRESO.
-    // Solo se crea una vez por sucursal, así que repetir el seed no duplica.
-    for (const sucursalId of sucursalIds) {
-      const existencia = await tx.existencia.findUnique({
-        where: { sucursalId_componenteId: { sucursalId, componenteId: id } },
-      });
-      if (existencia) continue;
-      await tx.existencia.create({
-        data: {
-          sucursalId,
-          componenteId: id,
-          cantidadActual: insumo.stock,
-          movimientos: {
-            create: {
-              tipo: 'INGRESO',
-              cantidad: insumo.stock,
-              costoUnitario: insumo.costo,
-              motivo: 'Stock inicial',
-              empleadoId: adminId,
-            },
-          },
-        },
-      });
-    }
-  }
-
-  for (const intermedio of r.intermedios) {
-    const id = await seedComponente(tx, restauranteId, {
-      nombre: intermedio.nombre,
-      tipo: 'INTERMEDIO',
-      unidadBase: 'GRAMO',
-      // Con stock, el intermedio nunca queda sin costo: arranca en el teórico de su receta.
-      costoCompraVigente: intermedio.llevaStock
-        ? redondearCosto(costoTeoricoDeSeed(intermedio.nombre, 'GRAMO', intermedio.receta, insumos))
-        : null,
-      llevaStock: intermedio.llevaStock ?? false,
-    });
-    componentes.set(intermedio.nombre, id);
-    await seedReceta(tx, { productoIntermedioId: id }, intermedio.receta, componentes);
-  }
-
-  const platoIds: string[] = [];
-  for (const plato of r.platos) {
-    const fotoUrl = `/fotos-deploy/${plato.foto}`;
-    const datos = {
-      categoriaId: categoriaIds.get(plato.categoria)!,
-      precio: plato.precio,
-      descripcion: plato.descripcion,
-      disponible: true,
-      activo: true,
-      insumoId: plato.reventa ? componentes.get(plato.reventa)! : null,
-    };
-    const existente = await tx.itemMenu.findFirst({
-      where: { restauranteId, nombre: plato.nombre },
-    });
-    const item = existente
-      ? await tx.itemMenu.update({
-          where: { id: existente.id },
-          // No se pisan el diámetro ya cargado (lo usa el escaneo) ni la foto subida desde el panel.
-          data: {
-            ...datos,
-            diametroCm: existente.diametroCm ?? plato.diametroCm,
-            fotoUrl: existente.fotoUrl?.startsWith('/api/uploads/') ? existente.fotoUrl : fotoUrl,
-          },
-        })
-      : await tx.itemMenu.create({
-          data: {
-            restauranteId,
-            nombre: plato.nombre,
-            ...datos,
-            diametroCm: plato.diametroCm,
-            fotoUrl,
-          },
-        });
-
-    if (plato.receta) await seedReceta(tx, { itemMenuId: item.id }, plato.receta, componentes);
-    else await tx.receta.deleteMany({ where: { itemMenuId: item.id } });
-    platoIds.push(item.id);
-  }
-  return platoIds;
-}
-
-async function seedRestaurante(
-  r: RestauranteSeed,
-  permisoIds: Awaited<ReturnType<typeof seedPermisos>>,
-  passwordHash: string,
-) {
-  return prisma.$transaction(
-    async (tx) => {
-      const restaurante = await tx.restaurante.upsert({
-        where: { cuit: r.cuit },
-        update: { nombre: r.nombre },
-        create: { nombre: r.nombre, cuit: r.cuit },
-      });
-      const sucursalIds = await seedSucursales(tx, restaurante.id, r);
-      await seedEmpleados(tx, restaurante.id, r, sucursalIds, permisoIds, passwordHash);
-
-      const admin = await tx.usuario.findUniqueOrThrow({
-        where: { email: `admin@${r.carpeta}.pgim.test` },
-      });
-      const platoIds = await seedMenuEInventario(
-        tx,
-        restaurante.id,
-        r,
-        [...sucursalIds.values()],
-        admin.id,
-      );
-      const cartaId = await seedMenus(tx, restaurante.id, platoIds, MENUS);
-      // Las dos sucursales usan la carta: el historial de ventas sale de ella.
-      await tx.sucursal.updateMany({
-        where: { id: { in: [...sucursalIds.values()] } },
-        data: { menuActivoId: cartaId },
-      });
-      return { restauranteId: restaurante.id, sucursalIds, platoIds };
-    },
-    { timeout: 120_000 },
-  );
-}
-
-async function main(): Promise<void> {
-  const passwordHash = await hashPassword(PASSWORD_DEMO);
-  const permisoIds = await prisma.$transaction((tx) => seedPermisos(tx));
-
-  const cargados = [];
-  for (const r of RESTAURANTES) {
-    cargados.push({ r, ...(await seedRestaurante(r, permisoIds, passwordHash)) });
-  }
-
-  await prisma.$transaction(async (tx) => {
-    for (const { email, nombre } of COMENSALES) {
-      const comensal = await tx.usuario.upsert({
-        where: { email },
-        update: { passwordHash, activo: true },
-        create: { email, passwordHash, tipo: 'COMENSAL' },
-      });
-      await tx.comensal.upsert({
-        where: { usuarioId: comensal.id },
-        update: { nombre },
-        create: { usuarioId: comensal.id, nombre },
-      });
-    }
-  });
-
-  // Los extras van al final: si fallan, los restaurantes y los comensales ya están.
-  let reservasHistorial = 0;
-  for (const { r, restauranteId, sucursalIds, platoIds } of cargados) {
-    if (r.modelosRa) await seedModelosRa(restauranteId, r.modelosRa);
-    if (!r.demo) continue;
-    const { cocinaDe, semanasHistorial, prefijoEmailHistorial, emailReservas } = r.demo;
-    await seedProduccionDemo(restauranteId, sucursalIds, cocinaDe);
-    reservasHistorial = await seedHistorialVentas(
-      restauranteId,
-      platoIds,
-      sucursalIds,
-      passwordHash,
-      semanasHistorial,
-      prefijoEmailHistorial,
-    );
-    const primera = r.sucursales[0].nombre;
-    await seedFaltantesSimulador(restauranteId, sucursalIds.get(primera)!, passwordHash, {
-      emailCocina: cocinaDe[primera]!,
-      emailReservas,
-      insumoEscaso: r.demo.insumoEscaso,
-    });
-  }
-
-  const [restaurantes, sucursales, usuarios, componentes, platos] = await Promise.all([
-    prisma.restaurante.count(),
-    prisma.sucursal.count(),
-    prisma.usuario.count(),
-    prisma.componenteInventario.count(),
-    prisma.itemMenu.count(),
-  ]);
-  console.log(
-    `Seed de deploy listo: ${restaurantes} restaurantes, ${sucursales} sucursales, ${usuarios} usuarios, ` +
-      `${componentes} componentes, ${platos} platos, ${reservasHistorial} reservas de historial (contraseña: ${PASSWORD_DEMO}).`,
-  );
-}
-
-main()
-  .catch((error: unknown) => {
-    console.error(error);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
