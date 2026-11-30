@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import {
   BarChart3,
+  Bell,
   Boxes,
   CalendarDays,
   CalendarClock,
@@ -22,9 +23,10 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import type { CodigoPermiso } from '@pgim/shared';
+import { tiposAlertaVisibles, type CodigoPermiso } from '@pgim/shared';
 import { useSesion } from '../auth/SesionProvider';
 import { useSalir } from '../auth/useSalir';
+import { ProveedorAlertasPanel, useAlertasPanel } from '../lib/alertas';
 import { useTemaStaff } from '../lib/useTemaStaff';
 
 export type GrupoPanel = 'Operación' | 'Menú' | 'Stock' | 'Gestión' | 'Análisis';
@@ -187,8 +189,33 @@ function Marca({ nombre }: { nombre?: string }) {
   );
 }
 
+// Contador de alertas sin resolver: oculto en 0.
+function Contador({ n, className = '' }: { n: number; className?: string }) {
+  if (n <= 0) return null;
+  return (
+    <span
+      role="img"
+      aria-label={`${n} sin resolver`}
+      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-white ${className}`}
+    >
+      <span aria-hidden>{n > 99 ? '99+' : n}</span>
+    </span>
+  );
+}
+
+// Las alertas sin resolver se cuentan por sucursal de trabajo: cambiarla remonta el proveedor.
 export function PanelLayout() {
+  const { sesion } = useSesion();
+  return (
+    <ProveedorAlertasPanel key={sesion?.sucursalActiva?.id}>
+      <PanelContenido />
+    </ProveedorAlertasPanel>
+  );
+}
+
+function PanelContenido() {
   useTemaStaff();
+  const { sinResolver } = useAlertasPanel();
   const { sesion, tienePermiso, seleccionarSucursal } = useSesion();
   const salir = useSalir();
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -223,6 +250,7 @@ export function PanelLayout() {
 
   const grupos = agrupar(SECCIONES.filter((s) => s.permisos.some(tienePermiso)));
   const restaurante = sesion.restaurante?.nombre;
+  const veAlertas = tiposAlertaVisibles(sesion.permisos).length > 0;
 
   const selectorSucursal =
     sesion.sucursales.length > 1 ? (
@@ -309,11 +337,17 @@ export function PanelLayout() {
                   key={s.ruta}
                   to={`/panel/${s.ruta}`}
                   className={({ isActive }) =>
-                    `flex flex-col items-center gap-1 rounded-control px-1 py-2 text-xs lg:flex-row lg:gap-2 lg:px-2 lg:py-1.5 lg:text-sm ${claseEnlace(isActive)}`
+                    `relative flex flex-col items-center gap-1 rounded-control px-1 py-2 text-xs lg:flex-row lg:gap-2 lg:px-2 lg:py-1.5 lg:text-sm ${claseEnlace(isActive)}`
                   }
                 >
                   <s.icono aria-hidden className="size-5 shrink-0 lg:size-4" />
                   {s.titulo}
+                  {s.ruta === 'alertas' && (
+                    <Contador
+                      n={sinResolver}
+                      className="absolute right-1 top-0.5 lg:static lg:ml-auto"
+                    />
+                  )}
                 </NavLink>
               ))}
             </div>
@@ -345,6 +379,23 @@ export function PanelLayout() {
               <Marca nombre={restaurante} />
             </div>
             <div className="ml-auto flex min-w-0 items-center gap-2">
+              {veAlertas && (
+                <NavLink
+                  to="/panel/alertas"
+                  aria-label={`Alertas, ${sinResolver} sin resolver`}
+                  className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-control text-meta hover:bg-panel hover:text-text md:hidden"
+                >
+                  <Bell aria-hidden className="size-5" />
+                  {sinResolver > 0 && (
+                    <span
+                      aria-hidden
+                      className="absolute right-0.5 top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-white"
+                    >
+                      {sinResolver > 99 ? '99+' : sinResolver}
+                    </span>
+                  )}
+                </NavLink>
+              )}
               {selectorSucursal}
               {usuario}
             </div>
@@ -370,6 +421,7 @@ export function PanelLayout() {
                       >
                         <s.icono aria-hidden className="size-5 shrink-0" />
                         {s.titulo}
+                        {s.ruta === 'alertas' && <Contador n={sinResolver} className="ml-auto" />}
                       </NavLink>
                     ))}
                   </div>
