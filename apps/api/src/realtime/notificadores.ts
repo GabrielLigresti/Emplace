@@ -2,10 +2,12 @@ import type { Server } from 'socket.io';
 import {
   EVENTOS_SOCKET,
   salaComensal,
+  salaEmpleado,
   salaPersonal,
   salaSucursal,
   tiposAlertaVisibles,
   type CambioMesa,
+  type EscaneoEnRevision,
   type Sesion,
   type ResultadoPago,
   type CambioReserva,
@@ -118,6 +120,16 @@ export function registrarNotificadores(io: Pick<Server, 'to' | 'in'>, bus: BusEv
             }
           })
           .catch(() => {}); // efecto secundario: el pago ya quedó guardado
+        break;
+      }
+      // El modelo 3D quedó listo: solo lo recibe quien escaneó el plato.
+      case 'ESCANEO_EN_REVISION': {
+        const aviso: EscaneoEnRevision = {
+          escaneoId: evento.escaneoId,
+          platoId: evento.platoId,
+          platoNombre: evento.platoNombre,
+        };
+        io.to(salaEmpleado(evento.empleadoId)).emit(EVENTOS_SOCKET.escaneoEnRevision, aviso);
         break;
       }
       // Aviso a toda la sucursal, sin datos: cada empleado consulta sus turnos.

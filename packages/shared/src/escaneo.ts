@@ -26,3 +26,10 @@ export interface Escaneo {
   creadoEn: string;
   actualizadoEn: string;
 }
+
+// Aviso en vivo al empleado que escaneó: el modelo quedó listo para revisar.
+export interface EscaneoEnRevision {
+  escaneoId: string;
+  platoId: string;
+  platoNombre: string;
+}

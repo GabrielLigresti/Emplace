@@ -11,6 +11,7 @@ import { env } from '../../config/env';
 import { estadoDeEscaneo, ESTADOS_ESCANEO_ACTIVOS } from '../../domain/escaneo/escaneo';
 import type { FotosEscaneo, Proveedor3D, ResultadoEscaneo } from '../../escaneo/proveedor-3d';
 import { registroProveedores, type RegistroProveedores } from '../../escaneo/registro';
+import { busEventos, type BusEventos } from '../../domain/eventos/eventos';
 import * as archivosModelo from '../../lib/archivos-modelo';
 import * as archivosFotos from '../../lib/archivos-fotos';
 import { AppError, esClaveDuplicada } from '../../lib/errors';
@@ -30,6 +31,7 @@ export interface DependenciasEscaneo {
     'validarGlb' | 'validarUsdz' | 'guardarModelo' | 'borrarModelo'
   >;
   proveedores: RegistroProveedores;
+  bus: Pick<BusEventos, 'publicar'>;
   ahora: () => Date;
   timeoutMin: number;
 }
@@ -171,7 +173,27 @@ export function createEscaneoService(repo: EscaneoRepository, deps: Dependencias
       // Si algo falló o el escaneo ya cambió de estado, los archivos no los usa nadie.
       if (!cambio) for (const url of guardados) await borrarArchivo(url);
     }
-    if (cambio) await borrarFotos(fila.rutaFotos);
+    if (!cambio) return;
+    await borrarFotos(fila.rutaFotos);
+    await avisarRevision(fila);
+  }
+
+  // Efecto secundario posterior al cambio guardado: si falla, el escaneo ya quedó en revisión.
+  async function avisarRevision(fila: FilaEscaneo) {
+    try {
+      const plato = await deps.menu.buscarPlato(fila.restauranteId, fila.itemMenuId);
+      if (!plato) return;
+      deps.bus.publicar({
+        tipo: 'ESCANEO_EN_REVISION',
+        restauranteId: fila.restauranteId,
+        empleadoId: fila.empleadoId,
+        escaneoId: fila.id,
+        platoId: fila.itemMenuId,
+        platoNombre: plato.nombre,
+      });
+    } catch (e) {
+      console.error('No se pudo avisar que el escaneo quedó en revisión', fila.id, e);
+    }
   }
 
   async function consultar(fila: FilaEscaneo, proveedor: Proveedor3D) {
@@ -292,6 +314,7 @@ export const escaneoService = createEscaneoService(escaneoRepository, {
   fotos: archivosFotos,
   modelos: archivosModelo,
   proveedores: registroProveedores,
+  bus: busEventos,
   ahora: () => new Date(),
   timeoutMin: env.ESCANEO_TIMEOUT_MIN,
 });

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   EVENTOS_SOCKET,
   salaComensal,
+  salaEmpleado,
   salaPersonal,
   salaSucursal,
   type Sesion,
@@ -33,13 +34,15 @@ export async function sesionDeCookie(cookieHeader: string | undefined): Promise<
 const idSalaSchema = z.uuid();
 
 // Salas a las que entra una sesión al conectarse: el comensal, a la suya; el
-// personal, a la de su sucursal de trabajo y, si opera la cocina o el stock, a
+// personal, a la suya propia, a la de su sucursal de trabajo y, si opera la cocina o el stock, a
 // la del personal (cola y alertas, con datos que no ve el comensal).
 export function salasDeSesion(sesion: Sesion): string[] {
   if (sesion.usuario.tipo === 'COMENSAL') return [salaComensal(sesion.usuario.id)];
+  // El escaneo es del restaurante: el aviso llega aunque no haya sucursal de trabajo.
+  const propia = salaEmpleado(sesion.usuario.id);
   const sucursal = sesion.sucursalActiva;
-  if (!sucursal) return [];
-  const salas = [salaSucursal(sucursal.id)];
+  if (!sucursal) return [propia];
+  const salas = [propia, salaSucursal(sucursal.id)];
   if (sesion.permisos.includes('pedido.ver') || sesion.permisos.includes('stock.registrar')) {
     salas.push(salaPersonal(sucursal.id));
   }

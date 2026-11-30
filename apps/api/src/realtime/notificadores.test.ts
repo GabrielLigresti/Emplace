@@ -28,6 +28,29 @@ const sesionDe = (tipo: 'EMPLEADO' | 'COMENSAL', permisos: string[], sucursalId 
 const socketDe = (sesion?: unknown) => ({ data: { sesion }, emit: jest.fn() });
 
 describe('notificadores', () => {
+  it('un ESCANEO_EN_REVISION avisa solo a la sala del empleado que escaneó', () => {
+    const { io, emit } = ioFalso();
+    const bus = crearBusEventos();
+    registrarNotificadores(io as never, bus);
+
+    bus.publicar({
+      tipo: 'ESCANEO_EN_REVISION',
+      restauranteId: 'R',
+      empleadoId: 'E',
+      escaneoId: 'X',
+      platoId: 'P',
+      platoNombre: 'Bife de chorizo',
+    });
+
+    expect(io.to).toHaveBeenCalledTimes(1);
+    expect(io.to).toHaveBeenCalledWith('empleado:E');
+    expect(emit).toHaveBeenCalledWith('escaneo:revision', {
+      escaneoId: 'X',
+      platoId: 'P',
+      platoNombre: 'Bife de chorizo',
+    });
+  });
+
   it('un RESERVA_CREADA avisa a la sala de la sucursal y a la del comensal', () => {
     const { io, emit } = ioFalso();
     const bus = crearBusEventos();
