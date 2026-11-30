@@ -22,7 +22,7 @@ jest.mock('../repositories/reserva.repository', () => ({
       .fn()
       .mockResolvedValue({ filas: [], total: 0, pagina: 1, porPagina: 25, conteos: {} }),
     buscarEnSucursal: jest.fn(),
-    activar: jest.fn().mockResolvedValue({ resultado: 'ACTIVADA' }),
+    activar: jest.fn().mockResolvedValue({ resultado: 'ACTIVADA', abiertaEn: new Date() }),
     cerrar: jest.fn(),
   },
 }));

@@ -282,7 +282,7 @@ Papel gris cálido, tinta y un dorado para la acción, con tres tonos de estado 
 
 ### Estados
 - **Azul Listo** (#1d5fb4) sobre **#eaf1fb**: OK, Listo, Aprobado, Confirmada, mesa libre, reserva finalizada, guardado con éxito.
-- **Naranja Aviso** (#a24f00) sobre **#fff1e0**: en riesgo, demorado, reserva con no asistencia. Se parece al dorado y al rojo en luminancia, así que nunca va solo: siempre con ícono y texto (en Cocina, "Demorado" y "Muy demorado" se leen escritos). La inasistencia del comensal va en este tono, sin rojo, para no reprochar.
+- **Naranja Aviso** (#a24f00) sobre **#fff1e0**: en riesgo, demorado, reserva «No asistió». Se parece al dorado y al rojo en luminancia, así que nunca va solo: siempre con ícono y texto (en Cocina, "Demorado" y "Muy demorado" se leen escritos). La inasistencia del comensal va en este tono, sin rojo, para no reprochar.
 - **Rojo Falta** (#b91c1c) sobre **#fef2f2**: faltante, error, reserva cancelada, rechazado.
 
 ### Categoría de rol

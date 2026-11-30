@@ -128,7 +128,10 @@ export interface ReservaRepository {
 }
 
 export type ResultadoActivacion =
-  | { resultado: 'ACTIVADA' | 'CAMBIO' | 'OTRA_MESA_ABIERTA' | 'MESA_OCUPADA' }
+  | { resultado: 'ACTIVADA'; abiertaEn: Date }
+  | { resultado: 'CAMBIO' }
+  | { resultado: 'OTRA_MESA_ABIERTA' }
+  | { resultado: 'MESA_OCUPADA' }
   | { resultado: 'RESERVA_ANTERIOR'; inicio: Date };
 
 export type ResultadoCierre =
@@ -424,8 +427,11 @@ export const reservaRepository: ReservaRepository = {
         data: { estado: hacia },
       });
       if (count !== 1) return { resultado: 'CAMBIO' };
-      await tx.cuentaMesa.create({ data: { reservaId: id } });
-      return { resultado: 'ACTIVADA' };
+      const cuenta = await tx.cuentaMesa.create({
+        data: { reservaId: id },
+        select: { abiertaEn: true },
+      });
+      return { resultado: 'ACTIVADA', abiertaEn: cuenta.abiertaEn };
     });
   },
 

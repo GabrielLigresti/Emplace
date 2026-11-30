@@ -162,11 +162,12 @@ export function ReservasPage() {
       </div>
       <div role="group" aria-label="Filtrar por estado" className="mb-4 flex flex-wrap gap-2">
         <Chip seleccionado={estado === null} onClick={() => filtrar(() => setEstado(null))}>
-          Todas · {totalConteos}
+          Todas{datos && ` · ${totalConteos}`}
         </Chip>
         {ESTADOS_RESERVA.map((e) => (
           <Chip key={e} seleccionado={estado === e} onClick={() => filtrar(() => setEstado(e))}>
-            {infoEstado('reserva', e).etiqueta} · {datos?.conteos[e] ?? 0}
+            {infoEstado('reserva', e).etiqueta}
+            {datos && ` · ${datos.conteos[e]}`}
           </Chip>
         ))}
       </div>

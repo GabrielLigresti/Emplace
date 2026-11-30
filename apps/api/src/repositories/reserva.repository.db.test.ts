@@ -125,6 +125,45 @@ describe('reservaRepository.listarPanel', () => {
       expect((await listar()).conteos.PENDIENTE).toBe(0);
     });
 
+    it('los conteos no incluyen reservas de otro restaurante', async () => {
+      const ajeno = await prisma.restaurante.create({
+        data: { nombre: 'Restaurante ajeno', cuit: `30-${Date.now()}-1` },
+      });
+      const sucursalAjena = await prisma.sucursal.create({
+        data: {
+          restauranteId: ajeno.id,
+          nombre: 'Centro',
+          direccion: 'Calle Falsa 789',
+          barrio: 'SAN_NICOLAS',
+          horarioApertura: new Date('1970-01-01T12:00:00Z'),
+          horarioCierre: new Date('1970-01-01T00:00:00Z'),
+          toleranciaNoShowMin: 15,
+          mesas: { create: { numero: 1, capacidad: 4, posX: 10, posY: 10 } },
+        },
+        include: { mesas: true },
+      });
+      await prisma.reserva.create({
+        data: {
+          sucursalId: sucursalAjena.id,
+          mesaId: sucursalAjena.mesas[0]!.id,
+          comensalId: e.comensalId,
+          inicio: new Date('2030-01-02T23:00:00.000Z'),
+          cantidadPersonas: 2,
+          modoAsignacion: 'MANUAL',
+          estado: 'PENDIENTE',
+        },
+      });
+
+      expect((await listar()).conteos.PENDIENTE).toBe(0);
+      // Aunque se pida la sucursal ajena, bajo el restaurante propio no suma.
+      const cruzado = await reservaRepository.listarPanel(e.restauranteId, sucursalAjena.id, {
+        desde: HOY,
+        pagina: 1,
+      });
+      expect(cruzado.conteos.PENDIENTE).toBe(0);
+      expect(cruzado.filas).toEqual([]);
+    });
+
     it('trae la hora de llegada de la cuenta de mesa, o null sin ella', async () => {
       const activa = await reservar('ACTIVA', '2030-01-02T23:00:00.000Z');
       const pendiente = await reservar('PENDIENTE', '2030-01-03T23:00:00.000Z');

@@ -119,13 +119,17 @@ export function MisReservasPage() {
             </h2>
             {g.vigentes.length > 0 && (
               <div>
-                <h3 className="mb-2 text-sm font-medium text-meta">Próximas</h3>
+                {g.anteriores.length > 0 && (
+                  <h3 className="mb-2 text-sm font-medium text-meta">Próximas</h3>
+                )}
                 <ul className="space-y-3">{g.vigentes.map((r) => tarjeta(r, false))}</ul>
               </div>
             )}
             {g.anteriores.length > 0 && (
               <div className={g.vigentes.length > 0 ? 'mt-6' : ''}>
-                <h3 className="mb-2 text-sm font-medium text-meta">Anteriores</h3>
+                {g.vigentes.length > 0 && (
+                  <h3 className="mb-2 text-sm font-medium text-meta">Anteriores</h3>
+                )}
                 <ul className="space-y-3">{g.anteriores.map((r) => tarjeta(r, true))}</ul>
               </div>
             )}

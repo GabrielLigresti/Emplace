@@ -292,7 +292,7 @@ export function createReservaService(
       if (activacion.resultado === 'MESA_OCUPADA') {
         throw new AppError(
           409,
-          `La mesa ${fila.mesaNumero} está ocupada. Cerrala antes de activar esta reserva.`,
+          `La mesa ${fila.mesaNumero} está ocupada. Cerrala antes de marcar la llegada de esta reserva.`,
         );
       }
       if (activacion.resultado === 'RESERVA_ANTERIOR') {
@@ -304,14 +304,14 @@ export function createReservaService(
       if (activacion.resultado === 'OTRA_MESA_ABIERTA') {
         throw new AppError(
           409,
-          'El comensal tiene otra mesa abierta. Cerrala antes de activar esta.',
+          'El comensal tiene otra mesa abierta. Cerrala antes de marcar la llegada de esta reserva.',
         );
       }
       if (activacion.resultado === 'CAMBIO') {
         throw new AppError(409, 'La reserva cambió de estado; recargá la pantalla');
       }
       publicar('RESERVA_ACTIVADA', fila, hacia);
-      return aReservaPanel({ ...fila, estado: hacia });
+      return aReservaPanel({ ...fila, estado: hacia, llegadaEn: activacion.abiertaEn });
     },
 
     // CU-18 Cerrar mesa: sin pedidos sin entregar y, si queda saldo, con
