@@ -80,9 +80,10 @@ function ProveedorConAlertas({ children }: { children: ReactNode }) {
     if (recurso.datos) setIds(new Set(recurso.datos.map((a) => a.id)));
   }, [recurso.datos]);
 
-  // Lo que llegó mientras la conexión estaba caída se recupera al volver.
+  // Lo que llegó mientras la conexión estaba caída se recupera al volver; la
+  // primera conexión no recarga porque la lista recién se pidió.
   const { recargar } = recurso;
-  useConexionSocket(recargar);
+  useConexionSocket(recargar, true);
 
   useEventoSocket<AlertaPanel>(EVENTOS_SOCKET.alertaNueva, (alerta) => {
     if (!tipos.includes(alerta.tipo)) return;
