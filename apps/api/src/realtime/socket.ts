@@ -1,5 +1,5 @@
 import type { Server as HttpServer } from 'node:http';
-import { Server } from 'socket.io';
+import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
 import {
   EVENTOS_SOCKET,
@@ -49,6 +49,14 @@ export function salasDeSesion(sesion: Sesion): string[] {
   return salas;
 }
 
+// Dejar el salón no saca al socket de la sala de su sucursal de trabajo: esa
+// sala también lleva los avisos del personal y la entrada automática la dejó ahí.
+export function dejarSalon(socket: Pick<Socket, 'leave'>, sesion: Sesion, id: unknown): void {
+  if (!idSalaSchema.safeParse(id).success) return;
+  if (id === sesion.sucursalActiva?.id) return;
+  void socket.leave(salaSucursal(id as string));
+}
+
 export function createSocketServer(httpServer: HttpServer, bus: BusEventos): Server {
   const io = new Server(httpServer);
 
@@ -72,9 +80,7 @@ export function createSocketServer(httpServer: HttpServer, bus: BusEventos): Ser
     socket.on(EVENTOS_SOCKET.seguirSalon, (id: unknown) => {
       if (idSalaSchema.safeParse(id).success) void socket.join(salaSucursal(id as string));
     });
-    socket.on(EVENTOS_SOCKET.dejarSalon, (id: unknown) => {
-      if (idSalaSchema.safeParse(id).success) void socket.leave(salaSucursal(id as string));
-    });
+    socket.on(EVENTOS_SOCKET.dejarSalon, (id: unknown) => dejarSalon(socket, sesion, id));
   });
 
   registrarNotificadores(io, bus);
