@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import {
   BarChart3,
@@ -207,20 +207,27 @@ function Contador({ n, className = '' }: { n: number; className?: string }) {
 // Las alertas sin resolver se cuentan por sucursal de trabajo: cambiarla remonta el proveedor.
 export function PanelLayout() {
   const { sesion } = useSesion();
+  // El menú del celular vive acá para que los avisos se aparten mientras está abierto.
+  const [menuAbierto, setMenuAbierto] = useState(false);
   return (
     <ProveedorAlertasPanel key={sesion?.sucursalActiva?.id}>
-      <PanelContenido />
-      <AvisosAlertas />
+      <PanelContenido menuAbierto={menuAbierto} setMenuAbierto={setMenuAbierto} />
+      <AvisosAlertas ocultarEnCelular={menuAbierto} />
     </ProveedorAlertasPanel>
   );
 }
 
-function PanelContenido() {
+function PanelContenido({
+  menuAbierto,
+  setMenuAbierto,
+}: {
+  menuAbierto: boolean;
+  setMenuAbierto: Dispatch<SetStateAction<boolean>>;
+}) {
   useTemaStaff();
   const { sinResolver } = useAlertasPanel();
   const { sesion, tienePermiso, seleccionarSucursal } = useSesion();
   const salir = useSalir();
-  const [menuAbierto, setMenuAbierto] = useState(false);
   const botonMenu = useRef<HTMLButtonElement>(null);
   const panelMenu = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();

@@ -79,8 +79,8 @@ function avisoDeModelo(escaneo: EscaneoEnRevision): Aviso {
     icono: Box,
     etiqueta: 'Para revisar',
     desde: new Date().toISOString(),
-    titulo: 'Modelo 3D listo para revisar',
-    cuerpo: `${escaneo.platoNombre} ya tiene su modelo. Revisalo antes de que aparezca en la carta.`,
+    titulo: `${escaneo.platoNombre}: modelo listo para revisar`,
+    cuerpo: 'Revisalo antes de que aparezca en la carta.',
     accion: {
       texto: 'Revisar modelo',
       ruta: `/panel/platos?modelo=${encodeURIComponent(escaneo.platoId)}`,
@@ -107,16 +107,30 @@ function useEscritorio(): boolean {
 // Se monta con key = sucursal de trabajo (como el proveedor de alertas): al
 // cambiarla se descartan los avisos abiertos. Sin ningún permiso que dé avisos
 // no abre el socket.
-export function AvisosAlertas() {
+export function AvisosAlertas({ ocultarEnCelular = false }: { ocultarEnCelular?: boolean }) {
   const { sesion } = useSesion();
   const permisos = sesion?.permisos ?? [];
   const veAlertas = tiposAlertaVisibles(permisos).length > 0;
   const veModelos = permisos.includes('menu.editar');
   if (!veAlertas && !veModelos) return null;
-  return <AvisosConSocket veAlertas={veAlertas} veModelos={veModelos} />;
+  return (
+    <AvisosConSocket
+      veAlertas={veAlertas}
+      veModelos={veModelos}
+      ocultarEnCelular={ocultarEnCelular}
+    />
+  );
 }
 
-function AvisosConSocket({ veAlertas, veModelos }: { veAlertas: boolean; veModelos: boolean }) {
+function AvisosConSocket({
+  veAlertas,
+  veModelos,
+  ocultarEnCelular,
+}: {
+  veAlertas: boolean;
+  veModelos: boolean;
+  ocultarEnCelular: boolean;
+}) {
   const { sesion } = useSesion();
   const permisos = sesion?.permisos;
   const [avisos, setAvisos] = useState<Aviso[]>([]);
@@ -158,33 +172,45 @@ function AvisosConSocket({ veAlertas, veModelos }: { veAlertas: boolean; veModel
 
   if (avisos.length === 0) return null;
 
-  const modelos = avisos.filter(esModelo);
-  const alertas = avisos.filter((a) => !esModelo(a));
-  const agrupado = escritorio && avisos.length > MAXIMO_ESCRITORIO && alertas.length > 1;
-  const visibles = escritorio ? avisos.slice(0, MAXIMO_ESCRITORIO) : avisos.slice(0, 1);
-  const detras = escritorio ? 0 : Math.min(avisos.length - 1, 2);
+  // Primero las alertas y después los modelos 3D; en cada grupo, el más nuevo arriba.
+  // `avisos` está en orden de llegada, así que alcanza con darlo vuelta.
+  const nuevosPrimero = [...avisos].reverse();
+  const alertas = nuevosPrimero.filter((a) => !esModelo(a));
+  const modelos = nuevosPrimero.filter(esModelo);
+  const ordenados = [...alertas, ...modelos];
+  const agrupado = escritorio && ordenados.length > MAXIMO_ESCRITORIO && alertas.length > 1;
+  const visibles = escritorio ? ordenados.slice(0, MAXIMO_ESCRITORIO) : ordenados.slice(0, 1);
+  const detras = escritorio ? 0 : Math.min(ordenados.length - 1, 2);
+  // Tarjetas que quedaron fuera de la pila: agrupado, lo que no entra tras la tarjeta de alertas.
+  const modelosVisibles = modelos.slice(0, MAXIMO_ESCRITORIO - 1);
+  const ocultos = escritorio
+    ? agrupado
+      ? modelos.length - modelosVisibles.length
+      : ordenados.length - visibles.length
+    : 0;
 
   return (
     <section
       aria-label="Avisos"
-      className="pointer-events-none fixed inset-x-3 top-[4.5rem] z-30 flex flex-col gap-3 md:inset-x-auto md:right-4 md:w-96"
+      className={`pointer-events-none fixed inset-x-3 top-[4.5rem] z-20 flex-col gap-3 md:inset-x-auto md:right-4 md:flex md:w-96 ${ocultarEnCelular ? 'hidden' : 'flex'}`}
     >
       <div className="relative isolate">
         {detras >= 1 && (
           <span
             aria-hidden
-            className="absolute inset-x-3 -z-10 h-full translate-y-2 rounded-panel border border-line bg-surface"
+            className="absolute inset-x-3 -z-10 h-full translate-y-[10px] rounded-panel border border-line-strong bg-surface shadow-flotante"
           />
         )}
         {detras >= 2 && (
           <span
             aria-hidden
-            className="absolute inset-x-6 -z-20 h-full translate-y-4 rounded-panel border border-line bg-surface"
+            className="absolute inset-x-6 -z-20 h-full translate-y-[20px] rounded-panel border border-line-strong bg-surface shadow-flotante"
           />
         )}
         {agrupado ? (
           <div className="flex flex-col gap-3">
-            {modelos.slice(0, MAXIMO_ESCRITORIO - 1).map((aviso) => (
+            <TarjetaAgrupada total={alertas.length} onCerrar={cerrarAlertas} />
+            {modelosVisibles.map((aviso) => (
               <Tarjeta
                 key={aviso.clave}
                 aviso={aviso}
@@ -192,7 +218,6 @@ function AvisosConSocket({ veAlertas, veModelos }: { veAlertas: boolean; veModel
                 onCerrar={() => cerrar(aviso.clave)}
               />
             ))}
-            <TarjetaAgrupada total={alertas.length} onCerrar={cerrarAlertas} />
           </div>
         ) : (
           <div className="flex flex-col gap-3">
@@ -201,19 +226,24 @@ function AvisosConSocket({ veAlertas, veModelos }: { veAlertas: boolean; veModel
                 key={aviso.clave}
                 aviso={aviso}
                 ahora={ahora}
-                posicion={escritorio ? undefined : { numero: 1, total: avisos.length }}
+                posicion={escritorio ? undefined : { numero: 1, total: ordenados.length }}
                 onCerrar={() => cerrar(aviso.clave)}
               />
             ))}
           </div>
         )}
       </div>
+      {ocultos > 0 && (
+        <p className="px-1 text-sm text-meta">
+          y {ocultos} {ocultos === 1 ? 'aviso más' : 'avisos más'}
+        </p>
+      )}
     </section>
   );
 }
 
 const CLASE_TARJETA =
-  'pointer-events-auto grid grid-cols-[36px_1fr_36px] gap-3 rounded-panel border border-line bg-surface p-4 shadow-flotante';
+  'pointer-events-auto grid grid-cols-[36px_1fr_36px] gap-x-3 rounded-panel border border-line bg-surface p-4 shadow-flotante';
 
 const CLASE_BOTON =
   'inline-flex min-h-11 items-center justify-center rounded-control px-3 text-sm font-semibold md:min-h-9';
@@ -242,15 +272,20 @@ function Tarjeta({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Etiqueta tono={aviso.tono}>{aviso.etiqueta}</Etiqueta>
-          <span className="text-xs text-meta">
-            {meta}
-            {posicion && posicion.total > 1 && ` · ${posicion.numero} de ${posicion.total}`}
-          </span>
+          {posicion && posicion.total > 1 && (
+            <Etiqueta>
+              {posicion.numero} de {posicion.total}
+            </Etiqueta>
+          )}
+          <span className="text-xs text-meta">{meta}</span>
         </div>
         <p className="mt-1.5 text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">
           {aviso.titulo}
         </p>
-        <p className="mt-0.5 text-[13px] text-text">{aviso.cuerpo}</p>
+      </div>
+      <BotonCerrar onClick={onCerrar} />
+      <div className="col-span-3 mt-1">
+        <p className="text-[13px] text-text">{aviso.cuerpo}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Link
             to={aviso.accion.ruta}
@@ -270,7 +305,6 @@ function Tarjeta({
           )}
         </div>
       </div>
-      <BotonCerrar onClick={onCerrar} />
     </div>
   );
 }
@@ -284,9 +318,12 @@ function TarjetaAgrupada({ total, onCerrar }: { total: number; onCerrar: () => v
       >
         <Bell className="size-[18px]" />
       </span>
-      <div className="min-w-0">
-        <p className="text-[15px] font-semibold text-ink">Tenés {total} alertas nuevas</p>
-        <p className="mt-0.5 text-[13px] text-text">
+      <div className="min-w-0 self-center">
+        <p className="text-[15px] font-semibold text-ink">Llegaron {total} alertas nuevas</p>
+      </div>
+      <BotonCerrar onClick={onCerrar} />
+      <div className="col-span-3 mt-1">
+        <p className="text-[13px] text-text">
           Se juntaron varios avisos. Revisalos en la lista de alertas.
         </p>
         <div className="mt-3">
@@ -299,7 +336,6 @@ function TarjetaAgrupada({ total, onCerrar }: { total: number; onCerrar: () => v
           </Link>
         </div>
       </div>
-      <BotonCerrar onClick={onCerrar} />
     </div>
   );
 }

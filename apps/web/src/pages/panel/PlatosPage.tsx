@@ -59,7 +59,15 @@ export function PlatosPage() {
   useEffect(() => {
     if (!platoPedido || !platos.datos) return;
     const pedido = platos.datos.find((p) => p.id === platoPedido);
-    if (pedido) setModelo(pedido);
+    if (pedido) {
+      // Nunca dos modales a la vez: el escaneo reemplaza a cualquier otro abierto.
+      setPlato(null);
+      setCategoria(null);
+      setPlatoParaMenu(null);
+      setModelo(pedido);
+      // El aviso llega justo cuando cambió el modelo: la lista puede estar vieja.
+      platos.recargar();
+    }
     setParams(
       (actuales) => {
         const nuevos = new URLSearchParams(actuales);
@@ -68,7 +76,7 @@ export function PlatosPage() {
       },
       { replace: true },
     );
-  }, [platoPedido, platos.datos, setParams]);
+  }, [platoPedido, platos.datos, platos.recargar, setParams]);
 
   function recargarTodo() {
     platos.recargar();
@@ -274,6 +282,7 @@ export function PlatosPage() {
       )}
       {modelo && (
         <EscaneoModal
+          key={modelo.id}
           plato={modelo}
           onCerrar={() => setModelo(null)}
           onCambio={platos.recargar}
