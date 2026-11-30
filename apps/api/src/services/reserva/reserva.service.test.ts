@@ -504,18 +504,16 @@ describe('activación (CU-12)', () => {
 
   it('pasa el estado al repositorio y devuelve los conteos y la llegada', async () => {
     const repo = repoFalso({
-      listarPanel: jest
-        .fn()
-        .mockResolvedValue(
-          paginaDe([
-            filaPanel({
-              id: 'a',
-              estado: 'ACTIVA',
-              llegadaEn: new Date('2026-10-30T23:05:00.000Z'),
-            }),
-            filaPanel({ id: 'p' }),
-          ]),
-        ),
+      listarPanel: jest.fn().mockResolvedValue(
+        paginaDe([
+          filaPanel({
+            id: 'a',
+            estado: 'ACTIVA',
+            llegadaEn: new Date('2026-10-30T23:05:00.000Z'),
+          }),
+          filaPanel({ id: 'p' }),
+        ]),
+      ),
     });
     const { service } = servicio(repo, undefined, DENTRO);
 
