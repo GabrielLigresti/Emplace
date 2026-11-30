@@ -404,7 +404,7 @@ Etiqueta en píldora con ícono, texto y tono; la única fuente es `lib/estados.
 - **Do** usar el Dorado Hondo solo en acciones, navegación activa, foco y estados en curso.
 - **Do** usar los tokens semánticos (`accent`, `panel`, `meta`…) en las pantallas de la app y los Clásicos (`dorado-700`, `papel`…) solo en la landing, la carta y la ficha del plato.
 - **Do** acompañar cada estado con ícono y texto, y usar Azul Listo (#1d5fb4) para OK.
-- **Do** escribir la acción siguiente en el restaurante ("Marcar listo", "Activar mesa") en lugar de dejar un ícono solo.
+- **Do** escribir la acción siguiente en el restaurante ("Marcar listo", "Marcar llegada") en lugar de dejar un ícono solo.
 - **Do** apoyar las tarjetas blancas sobre el papel o el Papel Hondo.
 - **Do** respetar las alturas por densidad: 36, 44 y 48 px.
 
