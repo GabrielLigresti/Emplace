@@ -36,7 +36,11 @@ import type { ComensalGenerado, EmpleadoGenerado } from '../src/seed-produccion/
 import { crearEscalonesCarta, type Escalon } from '../src/seed-produccion/precios';
 import { diasDelHistorial, fechaAMs, sumarDias } from '../src/seed-produccion/reloj';
 import { generarReservasFuturas } from '../src/seed-produccion/futuro';
-import { generarStock, type ComponenteConCosto } from '../src/seed-produccion/stock';
+import {
+  generarStock,
+  type ComponenteConCosto,
+  type GrupoMerma,
+} from '../src/seed-produccion/stock';
 import type { CuentaCerrada, EstructuraSucursal, Filas } from '../src/seed-produccion/tipos';
 import {
   cubiertosPorDiaFranja,
@@ -50,6 +54,31 @@ import {
   verificarFilas,
   type FilasVerificables,
 } from '../src/seed-produccion/verificacion';
+
+// Mermas: alrededor del 0,5 % de las ventas en todas las sucursales y, en Hoshi Puerto Madero, un
+// problema de conservación del pescado y los mariscos (3 a 4 % de las ventas, con más peso en las
+// últimas semanas, para que se note en los últimos 30 días y al comparar sucursales).
+const MERMA_BASE = 0.005;
+const MERMA_PESCADO = 0.032;
+const MERMA_PESCADO_RESTO = 0.003;
+const MOTIVOS_VARIADOS: GrupoMerma['motivos'] = [
+  ['VENCIMIENTO', 1],
+  ['DETERIORO', 1],
+  ['PREPARACION', 1],
+  ['ERROR', 1],
+  ['RECEPCION', 1],
+];
+const MOTIVOS_PESCADO: GrupoMerma['motivos'] = [
+  ['VENCIMIENTO', 56],
+  ['DETERIORO', 40],
+  ['PREPARACION', 2],
+  ['RECEPCION', 2],
+];
+const INSUMOS_DE_MAR = new Set(['Salmón', 'Langostino', 'Kanikama']);
+// El descuento de los beneficios saca alrededor del 1,5 % de lo cobrado: los pagos todavía no
+// tienen su monto final cuando se genera el stock.
+const FACTOR_COBRADO = 0.985;
+const DIAS_PESO_FINAL = 28;
 
 // Semilla fija: con la misma `hoy`, todas las corridas generan los mismos datos.
 const SEMILLA = 20261127;
@@ -395,7 +424,12 @@ function generar(
   );
 
   const consumosPorSucursal = new Map<string, CuentaCerrada['lineasEntregadas']>();
+  const ventasPorSucursal = new Map<string, number>();
   for (const c of cuentasCerradas) {
+    ventasPorSucursal.set(
+      c.sucursalId,
+      (ventasPorSucursal.get(c.sucursalId) ?? 0) + c.total * FACTOR_COBRADO,
+    );
     const lista = consumosPorSucursal.get(c.sucursalId) ?? [];
     lista.push(...c.lineasEntregadas);
     consumosPorSucursal.set(c.sucursalId, lista);
@@ -430,6 +464,23 @@ function generar(
     const ultimaTanda = new Map<string, { fecha: number; costo: number }>();
     for (const s of r.sucursales) {
       const gerente = s.empleados.find((e) => e.rol === 'Gerente de sucursal')!;
+      const sede = r.seed.sucursales[s.indice]!;
+      const ventas = ventasPorSucursal.get(s.id) ?? 0;
+      const mermas: GrupoMerma[] =
+        r.seed.nombre === 'Hoshi Sushi Bar' && sede.nombre === 'Puerto Madero'
+          ? [
+              {
+                presupuesto: ventas * MERMA_PESCADO,
+                componentes: new Set(
+                  r.componentes.filter((c) => INSUMOS_DE_MAR.has(c.nombre)).map((c) => c.id),
+                ),
+                motivos: MOTIVOS_PESCADO,
+                eventosPorSemana: 4,
+                pesoFinal: { dias: DIAS_PESO_FINAL, factor: 3 },
+              },
+              { presupuesto: ventas * MERMA_PESCADO_RESTO, motivos: MOTIVOS_VARIADOS },
+            ]
+          : [{ presupuesto: ventas * MERMA_BASE, motivos: MOTIVOS_VARIADOS }];
       const salida = generarStock(azar, {
         sucursalId: s.id,
         dias,
@@ -443,6 +494,7 @@ function generar(
           cocina: s.empleados.filter((e) => e.arquetipo === 'COCINERO').map((e) => e.id),
         },
         escasos: escasos.get(s.id)!,
+        mermas,
         nombresPlato,
       });
       for (const m of salida.movimientos) stock.movimientos.push(m);
@@ -517,6 +569,33 @@ function generar(
   }
 
   aplicarMontoPago(filas.pago, filas.comprobante, montoPago);
+
+  // Merma sobre lo cobrado, por sucursal (lo que muestra Métricas).
+  const cobrado = new Map<string, number>();
+  for (const c of cuentasCerradas) {
+    cobrado.set(
+      c.sucursalId,
+      (cobrado.get(c.sucursalId) ?? 0) + (montoPago.get(c.pagoAprobadoId) ?? c.total),
+    );
+  }
+  const sucursalDeExistencia = new Map(stock.existencias.map((e) => [e.id, e.sucursalId]));
+  const valorMerma = new Map<string, number>();
+  for (const m of stock.movimientos) {
+    if (m.tipo !== 'MERMA') continue;
+    const suc = sucursalDeExistencia.get(m.existenciaId)!;
+    valorMerma.set(
+      suc,
+      (valorMerma.get(suc) ?? 0) + Math.abs(Number(m.cantidad)) * Number(m.costoUnitario),
+    );
+  }
+  for (const r of restaurantes) {
+    for (const s of r.sucursales) {
+      const pct = ((valorMerma.get(s.id) ?? 0) / (cobrado.get(s.id) || 1)) * 100;
+      console.log(
+        `  merma ${r.seed.nombre} - ${r.seed.sucursales[s.indice]!.nombre}: ${pct.toFixed(2)} % de lo cobrado`,
+      );
+    }
+  }
 
   // Reservas a futuro: un único registro de ocupados para las 12 sucursales.
   for (const s of sucursales) {

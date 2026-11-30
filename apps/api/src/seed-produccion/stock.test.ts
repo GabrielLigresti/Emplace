@@ -4,6 +4,7 @@ import {
   generarStock,
   type ComponenteConCosto,
   type EntradaStock,
+  type GrupoMerma,
 } from './stock';
 import { diasDelHistorial, instanteBA, sumarDias } from './reloj';
 import { insumosNecesarios, type Receta } from '../domain/receta/receta';
@@ -35,7 +36,16 @@ function insumo(
   };
 }
 
-function armar(escasos: string[], pico = true) {
+const MOTIVOS_VARIADOS = [
+  ['VENCIMIENTO', 1],
+  ['DETERIORO', 1],
+  ['PREPARACION', 1],
+  ['ERROR', 1],
+  ['RECEPCION', 1],
+] as const;
+const PRESUPUESTO = 60_000;
+
+function armar(escasos: string[], pico = true, mermas?: GrupoMerma[]) {
   const azar = crearAzar(SEMILLA);
   const tomate = insumo('tomate', 'Tomate', 'GRAMO', 4.2);
   const aceite = insumo('aceite', 'Aceite', 'MILILITRO', 2.4);
@@ -114,6 +124,7 @@ function armar(escasos: string[], pico = true) {
     existenciaIds,
     empleados: { gerente: 'gerente-1', cocina: ['cocina-1', 'cocina-2'] },
     escasos: new Set(escasos),
+    mermas: mermas ?? [{ presupuesto: PRESUPUESTO, motivos: MOTIVOS_VARIADOS }],
     nombresPlato: new Map([
       ['milanesa', 'Milanesa'],
       ['pasta', 'Pasta'],
@@ -125,6 +136,9 @@ function armar(escasos: string[], pico = true) {
 }
 
 const ESCASOS = ['lechuga', 'cerveza'];
+// Lo que ve Métricas: Σ |cantidad| × costo unitario.
+const valorMerma = (movs: { cantidad: unknown; costoUnitario?: unknown }[]): number =>
+  movs.reduce((t, m) => t + Math.abs(Number(m.cantidad)) * Number(m.costoUnitario), 0);
 const FIN = instanteBA(HOY, '00:00').getTime();
 const INICIO = instanteBA(DIAS[0]!, '00:00').getTime();
 
@@ -222,19 +236,44 @@ describe('generarStock', () => {
     }
   });
 
-  it('hay entre 1 y 6 MERMA por mes, con motivoMerma', () => {
-    const porMes = new Map<string, number>();
-    for (const m of s.movimientos.filter((x) => x.tipo === 'MERMA')) {
+  it('la MERMA guarda cantidad negativa y motivoMerma, y vale cerca del presupuesto', () => {
+    const mermas = s.movimientos.filter((x) => x.tipo === 'MERMA');
+    expect(mermas.length).toBeGreaterThan(0);
+    for (const m of mermas) {
       expect(m.motivoMerma).toBeTruthy();
       expect(Number(m.cantidad)).toBeLessThan(0);
-      const mes = new Date((m.fecha as Date).getTime() - 3 * 3_600_000).toISOString().slice(0, 7);
-      porMes.set(mes, (porMes.get(mes) ?? 0) + 1);
     }
-    expect([...porMes.keys()].sort()).toEqual(['2026-10', '2026-11']);
-    for (const cuantas of porMes.values()) {
-      expect(cuantas).toBeGreaterThanOrEqual(1);
-      expect(cuantas).toBeLessThanOrEqual(6);
-    }
+    expect(valorMerma(mermas)).toBeGreaterThan(PRESUPUESTO * 0.85);
+    expect(valorMerma(mermas)).toBeLessThan(PRESUPUESTO * 1.15);
+    expect(new Set(mermas.map((m) => m.motivoMerma)).size).toBeGreaterThan(1);
+  });
+
+  it('un grupo concentrado pierde solo de sus componentes y motivos, con más peso al final', () => {
+    const grupos: GrupoMerma[] = [
+      {
+        presupuesto: PRESUPUESTO,
+        componentes: new Set(['carne', 'papa']),
+        motivos: [
+          ['VENCIMIENTO', 6],
+          ['DETERIORO', 4],
+        ],
+        eventosPorSemana: 4,
+        pesoFinal: { dias: 7, factor: 5 },
+      },
+    ];
+    const { entrada: e } = armar(ESCASOS, true, grupos);
+    const sal = generarStock(crearAzar(SEMILLA + 3), e);
+    const mermas = sal.movimientos.filter((x) => x.tipo === 'MERMA');
+    const ids = new Set(['carne', 'papa'].map((c) => e.existenciaIds.get(c)!));
+    expect(mermas.every((m) => ids.has(m.existenciaId))).toBe(true);
+    expect(
+      mermas.every((m) => ['VENCIMIENTO', 'DETERIORO'].includes(m.motivoMerma as string)),
+    ).toBe(true);
+    expect(valorMerma(mermas)).toBeGreaterThan(PRESUPUESTO * 0.85);
+    expect(valorMerma(mermas)).toBeLessThan(PRESUPUESTO * 1.15);
+    const corte = instanteBA(sumarDias(HOY, -7), '00:00').getTime();
+    const final = mermas.filter((m) => (m.fecha as Date).getTime() >= corte);
+    expect(valorMerma(final)).toBeGreaterThan(valorMerma(mermas) * 0.5);
   });
 
   it('los AJUSTE guardan la diferencia contada, distinta de 0', () => {

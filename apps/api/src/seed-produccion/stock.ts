@@ -14,13 +14,29 @@ import { costoEnFecha } from './precios';
 import { instanteBA, sumarDias } from './reloj';
 import type { CuentaCerrada } from './tipos';
 
-type MotivoMerma = 'VENCIMIENTO' | 'DETERIORO' | 'PREPARACION' | 'ERROR' | 'RECEPCION' | 'OTRO';
+export type MotivoMerma =
+  'VENCIMIENTO' | 'DETERIORO' | 'PREPARACION' | 'ERROR' | 'RECEPCION' | 'OTRO';
 
 export interface ComponenteConCosto extends Componente {
   costoHoy: number;
   // Inflación mensual propia y ruido mensual (fracción; 0,005 = 0,5 pp), como pide `costoEnFecha`.
   tasa: number;
   ruido: number[];
+}
+
+// Un grupo de mermas: un presupuesto en pesos (cantidad × costo unitario) repartido en eventos.
+// Lo define el orquestador por sucursal; cada grupo sortea sus propios eventos.
+export interface GrupoMerma {
+  // Valor total de la merma de los 6 meses, en pesos.
+  presupuesto: number;
+  // Si se indica, solo se pierde de estos componentes.
+  componentes?: ReadonlySet<string>;
+  // Motivos posibles, con su peso relativo.
+  motivos: readonly (readonly [MotivoMerma, number])[];
+  // Eventos por semana (1,5 si no se indica).
+  eventosPorSemana?: number;
+  // Más peso en los últimos `dias` días del historial.
+  pesoFinal?: { dias: number; factor: number };
 }
 
 export interface EntradaStock {
@@ -35,6 +51,8 @@ export interface EntradaStock {
   empleados: { gerente: string; cocina: string[] };
   // Insumos o intermedios que quedan bajos (3 a 5 días) al final; los elige el orquestador.
   escasos: Set<string>;
+  // Mermas de la sucursal.
+  mermas: readonly GrupoMerma[];
   // Nombre de cada plato, para el texto de la alerta.
   nombresPlato: Map<string, string>;
 }
@@ -215,36 +233,52 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
   if (!unaVez) diasDeCompra.add((diaSemana0 + 3) % 7);
   const semanaDe = (i: number): number => new Date(`${dias[i]}T00:00:00Z`).getUTCDay();
 
-  // ── Mermas y ajustes: 1 a 6 mermas por mes calendario y un ajuste de conteo ──
-  interface Merma {
+  // ── Mermas y ajustes ──
+  // Las mermas se sortean como eventos con un valor en pesos; la cantidad se fija cada día con el
+  // costo vigente de ese momento, así el valor total queda cerca del presupuesto de cada grupo.
+  interface EventoMerma {
     comp: string;
-    milli: number;
+    valor: number;
     motivo: MotivoMerma;
   }
-  const mermas = new Map<number, Merma[]>();
+  const eventosMerma = new Map<number, EventoMerma[]>();
   const ajustes = new Map<number, { comp: string; delta: number }[]>();
   const candidatos = ids.filter((id) => medio.get(id)! > 0 && !escasos.has(id));
   const entero = (id: string, x: number): number =>
     comp(id).unidadBase === 'UNIDAD'
       ? Math.max(1000, Math.round(x / 1000) * 1000)
       : Math.max(1, Math.round(x));
+  // Los dos primeros días todavía no hay costo vigente ni existencias.
+  const PRIMER_DIA_MERMA = 2;
+  for (const g of entrada.mermas) {
+    if (g.presupuesto <= 0) continue;
+    const pool = candidatos.filter((id) => !g.componentes || g.componentes.has(id));
+    if (pool.length === 0) throw new Error('Un grupo de mermas no tiene componentes candidatos');
+    const pesos: [number, number][] = [];
+    for (let d = PRIMER_DIA_MERMA; d < n; d++) {
+      pesos.push([d, g.pesoFinal && d >= n - g.pesoFinal.dias ? g.pesoFinal.factor : 1]);
+    }
+    if (pesos.length === 0) continue;
+    const cuantos = Math.max(1, Math.round((pesos.length / 7) * (g.eventosPorSemana ?? 1.5)));
+    const crudos = Array.from({ length: cuantos }, () => 0.4 + azar() * 1.2);
+    const suma = crudos.reduce((x, y) => x + y, 0);
+    for (const crudo of crudos) {
+      const d = azar.ponderado<number>(pesos);
+      const lista = eventosMerma.get(d) ?? [];
+      lista.push({
+        comp: azar.elegir(pool),
+        valor: (g.presupuesto * crudo) / suma,
+        motivo: azar.ponderado<MotivoMerma>(
+          g.motivos.map(([m, w]) => [m, w] as [MotivoMerma, number]),
+        ),
+      });
+      eventosMerma.set(d, lista);
+    }
+  }
   const meses = new Map<string, number[]>();
   dias.forEach((d, i) => meses.set(d.slice(0, 7), [...(meses.get(d.slice(0, 7)) ?? []), i]));
-  const MOTIVOS: MotivoMerma[] = ['VENCIMIENTO', 'DETERIORO', 'PREPARACION', 'ERROR', 'RECEPCION'];
   if (candidatos.length > 0) {
     for (const idxs of meses.values()) {
-      const cuantas = azar.entero(1, 6);
-      for (let k = 0; k < cuantas; k++) {
-        const d = idxs[azar.entero(0, idxs.length - 1)]!;
-        const id = azar.elegir(candidatos);
-        const lista = mermas.get(d) ?? [];
-        lista.push({
-          comp: id,
-          milli: entero(id, medio.get(id)! * (0.2 + azar() * 0.5)),
-          motivo: azar.elegir(MOTIVOS),
-        });
-        mermas.set(d, lista);
-      }
       if (idxs.length >= 5) {
         const d = idxs[azar.entero(0, idxs.length - 1)]!;
         const id = azar.elegir(candidatos);
@@ -317,7 +351,13 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
     // contra el consumo medio real de todo el historial.
     const RC = new Map(R);
     const medioReal = (id: string): number => ((consumido.get(id) ?? 0) + RC.get(id)!) / n;
-    for (const m of mermas.get(d) ?? []) R.set(m.comp, R.get(m.comp)! + m.milli);
+    // La cantidad de cada merma sale del costo vigente al empezar el día.
+    const mermasHoy = (eventosMerma.get(d) ?? []).flatMap((e) => {
+      const costo = vigente.get(e.comp) ?? comp(e.comp).costoHoy;
+      if (!(costo > 0)) return [];
+      return [{ comp: e.comp, motivo: e.motivo, milli: entero(e.comp, (e.valor / costo) * 1000) }];
+    });
+    for (const m of mermasHoy) R.set(m.comp, R.get(m.comp)! + m.milli);
     for (const a of ajustes.get(d) ?? []) if (a.delta < 0) R.set(a.comp, R.get(a.comp)! - a.delta);
 
     // Tandas: primero las de los intermedios que usan a otros.
@@ -481,7 +521,7 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
 
     // 3. Mermas y ajustes de conteo, después de las tandas y antes del servicio.
     let k = 0;
-    for (const m of mermas.get(d) ?? []) {
+    for (const m of mermasHoy) {
       mover(
         m.comp,
         'MERMA',
