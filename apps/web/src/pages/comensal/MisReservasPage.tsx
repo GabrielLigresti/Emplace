@@ -59,9 +59,12 @@ export function MisReservasPage() {
           </p>
         )}
         {r.estado === 'ACTIVA' && (
-          <p className="text-sm text-text">
-            Ya estás en la mesa {r.mesa.numero}. Pronto vas a poder pedir desde acá.
-          </p>
+          <Link
+            to="/mesa"
+            className="inline-flex min-h-11 items-center rounded-control border border-accent bg-accent px-4 text-sm font-semibold text-white hover:border-accent-hover hover:bg-accent-hover"
+          >
+            Ir a mi mesa
+          </Link>
         )}
         {r.estado === 'VENCIDA' && (
           <Link
@@ -115,7 +118,10 @@ export function MisReservasPage() {
               {g.restaurante.nombre}
             </h2>
             {g.vigentes.length > 0 && (
-              <ul className="space-y-3">{g.vigentes.map((r) => tarjeta(r, false))}</ul>
+              <div>
+                <h3 className="mb-2 text-sm font-medium text-meta">Próximas</h3>
+                <ul className="space-y-3">{g.vigentes.map((r) => tarjeta(r, false))}</ul>
+              </div>
             )}
             {g.anteriores.length > 0 && (
               <div className={g.vigentes.length > 0 ? 'mt-6' : ''}>
