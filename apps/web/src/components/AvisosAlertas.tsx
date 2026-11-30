@@ -192,7 +192,7 @@ function AvisosConSocket({
   return (
     <section
       aria-label="Avisos"
-      className={`pointer-events-none fixed inset-x-3 top-[4.5rem] z-20 flex-col gap-3 md:inset-x-auto md:right-4 md:flex md:w-96 ${ocultarEnCelular ? 'hidden' : 'flex'}`}
+      className={`pointer-events-none fixed inset-x-3 top-[4.5rem] z-[25] flex-col gap-3 md:inset-x-auto md:right-4 md:flex md:w-96 ${ocultarEnCelular ? 'hidden' : 'flex'}`}
     >
       <div className="relative isolate">
         {detras >= 1 && (
