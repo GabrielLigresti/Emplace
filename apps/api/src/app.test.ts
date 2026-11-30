@@ -38,7 +38,7 @@ describe('web estática', () => {
 
   beforeAll(() => {
     carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'pgim-web-'));
-    fs.writeFileSync(path.join(carpeta, 'index.html'), '<!doctype html><title>PGIM</title>');
+    fs.writeFileSync(path.join(carpeta, 'index.html'), '<!doctype html><title>Emplace</title>');
     fs.mkdirSync(path.join(carpeta, 'assets'));
     fs.writeFileSync(path.join(carpeta, 'assets', 'app-abc123.js'), 'console.log(1);');
     fs.writeFileSync(
@@ -56,7 +56,7 @@ describe('web estática', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/html');
-    expect(res.text).toContain('<title>PGIM</title>');
+    expect(res.text).toContain('<title>Emplace</title>');
     expect(res.headers['cache-control']).toContain('no-cache');
   });
 
@@ -64,7 +64,7 @@ describe('web estática', () => {
     const res = await request(createApp({ webDist: carpeta })).get('/mesa/una-mesa-cualquiera');
 
     expect(res.status).toBe(200);
-    expect(res.text).toContain('<title>PGIM</title>');
+    expect(res.text).toContain('<title>Emplace</title>');
     expect(res.headers['cache-control']).toContain('no-cache');
   });
 
@@ -94,25 +94,25 @@ describe('web estática', () => {
     const res = await request(createApp({ webDist: carpeta })).get('/assets/no-existe.js');
 
     expect(res.status).toBe(404);
-    expect(res.text).not.toContain('<title>PGIM</title>');
+    expect(res.text).not.toContain('<title>Emplace</title>');
   });
 
   it('sirve index.html aunque la carpeta esté bajo un directorio oculto', async () => {
     const oculta = path.join(carpeta, '.oculta', 'dist');
     fs.mkdirSync(oculta, { recursive: true });
-    fs.writeFileSync(path.join(oculta, 'index.html'), '<!doctype html><title>PGIM</title>');
+    fs.writeFileSync(path.join(oculta, 'index.html'), '<!doctype html><title>Emplace</title>');
 
     const res = await request(createApp({ webDist: oculta })).get('/mesa/x');
 
     expect(res.status).toBe(200);
-    expect(res.text).toContain('<title>PGIM</title>');
+    expect(res.text).toContain('<title>Emplace</title>');
   });
 
   it('un archivo faltante fuera de /assets da 404 y no index.html', async () => {
     const res = await request(createApp({ webDist: carpeta })).get('/fotos-demo/no-existe.jpg');
 
     expect(res.status).toBe(404);
-    expect(res.text).not.toContain('<title>PGIM</title>');
+    expect(res.text).not.toContain('<title>Emplace</title>');
   });
 
   it('una ruta de /api en mayúsculas sigue dando 404 JSON', async () => {

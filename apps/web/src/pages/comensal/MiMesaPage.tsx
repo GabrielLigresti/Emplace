@@ -30,7 +30,7 @@ export function MiMesaPage() {
   const datos = mesa.datos;
   const seguimiento = useSeguimientoPago(pagoSeguido);
   // Mercado Pago agrega el resultado del intento a la URL de regreso. Es solo
-  // una pista para la pantalla: lo que vale es el estado del pago en PGIM.
+  // una pista para la pantalla: lo que vale es el estado del pago en Emplace.
   const estadoMp = parametros.get('collection_status') ?? parametros.get('status');
   const sinAprobar = estadoMp === 'rejected' || estadoMp === 'null';
   const retomar = useContinuarPago();

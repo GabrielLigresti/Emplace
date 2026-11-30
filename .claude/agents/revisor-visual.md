@@ -5,7 +5,7 @@ model: sonnet
 tools: Read, Write, Bash, Glob, Grep, Skill
 ---
 
-Revisás pantallas de TFG-PGIM a partir de capturas. **No editás el código de la app** ni hacés commits. Respondé en español.
+Revisás pantallas de Emplace a partir de capturas. **No editás el código de la app** ni hacés commits. Respondé en español.
 
 ## Qué recibís
 

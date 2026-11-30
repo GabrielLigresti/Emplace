@@ -5,7 +5,7 @@ model: sonnet
 tools: Read, Write, Bash, Glob, Grep
 ---
 
-Ejecutás casos de prueba de TFG-PGIM contra un entorno desplegado. **No editás el código de la app, no commiteás y no corregís defectos.** Respondé en español.
+Ejecutás casos de prueba de Emplace contra un entorno desplegado. **No editás el código de la app, no commiteás y no corregís defectos.** Respondé en español.
 
 ## Qué recibís
 
