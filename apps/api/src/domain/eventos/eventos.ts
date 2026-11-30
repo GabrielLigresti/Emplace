@@ -70,7 +70,16 @@ export type EventoDominio =
   // CU-09: el gerente confirmó los turnos de la semana.
   | { tipo: 'PLANIFICACION_CONFIRMADA'; sucursalId: string; planificacionId: string }
   // CU-14: el gerente creó, movió o dio de baja una mesa.
-  | { tipo: 'MAPA_EDITADO'; sucursalId: string };
+  | { tipo: 'MAPA_EDITADO'; sucursalId: string }
+  // El escaneo pasó a EN_REVISION: se avisa solo al empleado que lo hizo.
+  | {
+      tipo: 'ESCANEO_EN_REVISION';
+      restauranteId: string;
+      empleadoId: string;
+      escaneoId: string;
+      platoId: string;
+      platoNombre: string;
+    };
 
 export type OyenteEventos = (evento: EventoDominio) => void;
 

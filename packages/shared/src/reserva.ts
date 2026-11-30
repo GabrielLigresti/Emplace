@@ -119,6 +119,7 @@ export const EVENTOS_SOCKET = {
   pagoResultado: 'pago:resultado',
   pagosCambio: 'pagos:cambio',
   alertaNueva: 'alerta:nueva',
+  escaneoEnRevision: 'escaneo:revision',
   turnosPublicados: 'turnos:publicados',
   mapaEditado: 'salon:mapa',
 } as const;
@@ -141,6 +142,8 @@ export interface CambioReserva {
 
 export const salaSucursal = (id: string) => `sucursal:${id}`;
 export const salaComensal = (id: string) => `comensal:${id}`;
+// Todo empleado entra a la suya, tenga o no sucursal de trabajo: avisos propios, como el escaneo.
+export const salaEmpleado = (id: string) => `empleado:${id}`;
 // Solo personal con pedido.ver o stock.registrar: cola de cocina y alertas.
 export const salaPersonal = (id: string) => `personal:${id}`;
 

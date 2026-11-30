@@ -132,3 +132,11 @@ export function formatoPrecioCarta(monto: number): string {
     maximumFractionDigits: decimales,
   })}`;
 }
+
+// Antigüedad de un instante para los avisos: "recién", "hace 5 min" o "hace 2 h".
+export function formatoHace(iso: string, ahora: Date): string {
+  const minutos = Math.floor((ahora.getTime() - new Date(iso).getTime()) / 60_000);
+  if (minutos < 1) return 'recién';
+  if (minutos < 60) return `hace ${minutos} min`;
+  return `hace ${Math.floor(minutos / 60)} h`;
+}

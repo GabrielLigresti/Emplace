@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import {
   estaVigente,
   hoyArgentina,
@@ -51,6 +51,32 @@ export function PlatosPage() {
   const hoy = hoyArgentina();
   const actuales = menusActuales(menus.datos, hoy);
   const baja = useGuardar();
+
+  // El aviso de un modelo listo llega con ?modelo=<platoId>: abre su revisión y
+  // limpia el parámetro. Si el plato no está en la lista, solo se limpia.
+  const [params, setParams] = useSearchParams();
+  const platoPedido = params.get('modelo');
+  useEffect(() => {
+    if (!platoPedido || !platos.datos) return;
+    const pedido = platos.datos.find((p) => p.id === platoPedido);
+    if (pedido) {
+      // Nunca dos modales a la vez: el escaneo reemplaza a cualquier otro abierto.
+      setPlato(null);
+      setCategoria(null);
+      setPlatoParaMenu(null);
+      setModelo(pedido);
+      // El aviso llega justo cuando cambió el modelo: la lista puede estar vieja.
+      platos.recargar();
+    }
+    setParams(
+      (actuales) => {
+        const nuevos = new URLSearchParams(actuales);
+        nuevos.delete('modelo');
+        return nuevos;
+      },
+      { replace: true },
+    );
+  }, [platoPedido, platos.datos, platos.recargar, setParams]);
 
   function recargarTodo() {
     platos.recargar();
@@ -256,6 +282,7 @@ export function PlatosPage() {
       )}
       {modelo && (
         <EscaneoModal
+          key={modelo.id}
           plato={modelo}
           onCerrar={() => setModelo(null)}
           onCambio={platos.recargar}

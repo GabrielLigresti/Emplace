@@ -104,6 +104,7 @@ function montar(opciones: { repo?: Partial<EscaneoRepository>; plato?: Plato | n
       activo: () => ({ nombre: 'simulado', requisitos: () => UMBRALES_POR_DEFECTO }),
       buscar: jest.fn(),
     } as unknown as RegistroProveedores,
+    bus: { publicar: jest.fn() },
     ahora: () => AHORA,
     timeoutMin: 30,
   };
@@ -695,6 +696,71 @@ describe('procesarEnCurso', () => {
       rutaFotos: null,
     });
     expect(deps.fotos.borrarFotos).toHaveBeenCalledWith('/uploads/escaneos/abc');
+  });
+
+  describe('aviso ESCANEO_EN_REVISION', () => {
+    const listo = () =>
+      proveedorFalso({ consultar: jest.fn().mockResolvedValue({ estado: 'LISTO', glb: GLB }) });
+
+    it('publica ESCANEO_EN_REVISION al completar un escaneo', async () => {
+      const { service, deps } = armar([procesando()], listo());
+      deps.menu.buscarPlato.mockResolvedValue({ nombre: 'Bife de chorizo', diametroCm: 26 });
+      await service.procesarEnCurso();
+      expect(deps.bus.publicar).toHaveBeenCalledTimes(1);
+      expect(deps.bus.publicar).toHaveBeenCalledWith({
+        tipo: 'ESCANEO_EN_REVISION',
+        restauranteId: R,
+        empleadoId: 'emp',
+        escaneoId: 'e1',
+        platoId: 'bife',
+        platoNombre: 'Bife de chorizo',
+      });
+    });
+
+    it('no publica si el escaneo ya cambió de estado', async () => {
+      const { service, repo, deps } = armar([procesando()], listo());
+      repo.cambiarEstado.mockResolvedValue(false);
+      await service.procesarEnCurso();
+      expect(deps.bus.publicar).not.toHaveBeenCalled();
+    });
+
+    it('no publica si el modelo no es válido', async () => {
+      const { service, deps } = armar([procesando()], listo());
+      deps.modelos.validarGlb.mockImplementation(() => {
+        throw new AppError(400, 'El archivo no es un modelo .glb');
+      });
+      await service.procesarEnCurso();
+      expect(deps.bus.publicar).not.toHaveBeenCalled();
+    });
+
+    it('no publica si falla', async () => {
+      const proveedor = proveedorFalso({
+        consultar: jest.fn().mockResolvedValue({ estado: 'FALLIDO', motivo: 'Fotos borrosas' }),
+      });
+      const { service, deps } = armar([procesando()], proveedor);
+      await service.procesarEnCurso();
+      expect(deps.bus.publicar).not.toHaveBeenCalled();
+    });
+
+    it('no publica si el plato ya no existe', async () => {
+      const { service, deps } = armar([procesando()], listo());
+      deps.menu.buscarPlato.mockResolvedValue(null);
+      await service.procesarEnCurso();
+      expect(deps.bus.publicar).not.toHaveBeenCalled();
+    });
+
+    it('un error al buscar el plato o al publicar no falla el procesamiento', async () => {
+      const a = armar([procesando()], listo());
+      a.deps.menu.buscarPlato.mockRejectedValue(new Error('base'));
+      await expect(a.service.procesarEnCurso()).resolves.toBeUndefined();
+      const b = armar([procesando()], listo());
+      b.deps.menu.buscarPlato.mockResolvedValue({ nombre: 'Bife', diametroCm: 26 });
+      b.deps.bus.publicar.mockImplementation(() => {
+        throw new Error('bus');
+      });
+      await expect(b.service.procesarEnCurso()).resolves.toBeUndefined();
+      expect(error).toHaveBeenCalled();
+    });
   });
 
   it('si el primer escaneo lanza, el segundo igual se procesa', async () => {

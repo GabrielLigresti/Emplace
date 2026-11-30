@@ -60,12 +60,15 @@ export type EstadoConexion = 'conectando' | 'en-vivo' | 'sin-conexion' | 'reinte
 // Estado de la conexión en tiempo real, para el indicador "En vivo". Cada vez
 // que conecta (la primera vez o al volver) llama a alConectar, por ejemplo para
 // recargar la cola entera: lo que pasó antes de entrar a la sala no llegó.
-export function useConexionSocket(alConectar?: () => void): EstadoConexion {
+// Con soloReconexion no llama en la primera conexión: la pantalla ya cargó sus datos.
+export function useConexionSocket(alConectar?: () => void, soloReconexion = false): EstadoConexion {
   const conexion = obtenerSocket();
   const [estado, setEstado] = useState<EstadoConexion>(
     conexion.connected ? 'en-vivo' : 'conectando',
   );
   const conectar = useRef(alConectar);
+  // Si el socket ya estaba conectado al montar, la primera conexión quedó atrás.
+  const huboConexion = useRef(conexion.connected);
   useEffect(() => {
     conectar.current = alConectar;
   });
@@ -73,7 +76,8 @@ export function useConexionSocket(alConectar?: () => void): EstadoConexion {
   useEffect(() => {
     const alConectarse = () => {
       setEstado('en-vivo');
-      conectar.current?.();
+      if (!soloReconexion || huboConexion.current) conectar.current?.();
+      huboConexion.current = true;
     };
     const alCortarse = () => setEstado('sin-conexion');
     const alReintentar = () => setEstado('reintentando');
@@ -85,7 +89,7 @@ export function useConexionSocket(alConectar?: () => void): EstadoConexion {
       conexion.off('disconnect', alCortarse);
       conexion.io.off('reconnect_attempt', alReintentar);
     };
-  }, [conexion]);
+  }, [conexion, soloReconexion]);
 
   return estado;
 }
