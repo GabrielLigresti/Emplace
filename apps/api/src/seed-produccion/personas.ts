@@ -68,6 +68,21 @@ function mailUnico(azar: Azar, local: string, dominio: string, usados: Set<strin
   return email;
 }
 
+// Mail de comensal: el nombre (con punto o sin él) y siempre un número de 3 o 4 dígitos. Si el
+// mail ya existe, se vuelve a sortear el número.
+function mailDeComensal(azar: Azar, base: string, dominio: string, usados: Set<string>): string {
+  let email: string;
+  do {
+    const numero = azar.ponderado<[number, number]>([
+      [[100, 999], 50],
+      [[1000, 9999], 50],
+    ]);
+    email = `${base}${azar.entero(numero[0], numero[1])}@${dominio}`;
+  } while (usados.has(email));
+  usados.add(email);
+  return email;
+}
+
 function mezclar<T>(azar: Azar, xs: T[]): T[] {
   for (let i = xs.length - 1; i > 0; i--) {
     const j = azar.entero(0, i);
@@ -141,18 +156,8 @@ export function armarComensales(
     const apellido = azar.elegir(nombres.apellidos);
     const n = limpiar(nombre);
     const a = limpiar(apellido);
-    const estilo = azar.ponderado<'simple' | 'punto' | 'numero'>([
-      ['simple', 30],
-      ['punto', 35],
-      ['numero', 35],
-    ]);
-    const local =
-      estilo === 'punto'
-        ? `${n}.${a}`
-        : estilo === 'numero'
-          ? `${n}${a}${azar.entero(10, 99)}`
-          : `${n}${a}`;
-    const email = mailUnico(azar, local, azar.ponderado(PROVEEDORES), usados);
+    const base = azar() < 0.45 ? `${n}.${a}` : `${n}${a}`;
+    const email = mailDeComensal(azar, base, azar.ponderado(PROVEEDORES), usados);
     const cuantos =
       perfil === 'HABITUAL'
         ? azar.entero(2, 3)

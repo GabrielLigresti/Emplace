@@ -173,10 +173,12 @@ describe('armarComensales', () => {
     );
   });
 
-  it('el 60 a 80 % de los mails lleva número o punto', () => {
-    const conMarca = comensales.filter((c) => /[.\d]/.test(c.email.split('@')[0]!)).length / 1000;
-    expect(conMarca).toBeGreaterThanOrEqual(0.6);
-    expect(conMarca).toBeLessThanOrEqual(0.8);
+  it('todos los mails llevan un número de 3 o 4 dígitos, y algunos también un punto', () => {
+    const locales = comensales.map((c) => c.email.split('@')[0]!);
+    expect(locales.every((l) => /^[a-z]+(\.[a-z]+)?\d{3,4}$/.test(l))).toBe(true);
+    const conPunto = locales.filter((l) => l.includes('.')).length / 1000;
+    expect(conPunto).toBeGreaterThan(0.2);
+    expect(conPunto).toBeLessThan(0.8);
   });
 
   it('elige preferidos y objetivos según el perfil', () => {
