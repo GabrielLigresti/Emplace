@@ -26,6 +26,7 @@ import {
 import { tiposAlertaVisibles, type CodigoPermiso } from '@pgim/shared';
 import { useSesion } from '../auth/SesionProvider';
 import { useSalir } from '../auth/useSalir';
+import { AvisosAlertas } from './AvisosAlertas';
 import { ProveedorAlertasPanel, useAlertasPanel } from '../lib/alertas';
 import { useTemaStaff } from '../lib/useTemaStaff';
 
@@ -209,6 +210,7 @@ export function PanelLayout() {
   return (
     <ProveedorAlertasPanel key={sesion?.sucursalActiva?.id}>
       <PanelContenido />
+      <AvisosAlertas />
     </ProveedorAlertasPanel>
   );
 }
