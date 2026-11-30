@@ -155,8 +155,11 @@ describe('generarFidelizacion', () => {
         .filter((a) => a.beneficioId === beneficio.id)
         .map((a) => cuentas.find((c) => c.pagoAprobadoId === a.pagoId)!)
         .sort((a, b) => a.pagoEn.getTime() - b.pagoEn.getTime());
-      for (const [i, c] of canjes.entries()) {
-        const anterior = i > 0 ? canjes[i - 1]!.pagoEn.getTime() : null;
+      // El ciclo es de cada comensal: el canje anterior es el suyo, no el de otro.
+      const ultimoCanje = new Map<string, number>();
+      for (const c of canjes) {
+        const anterior = ultimoCanje.get(c.comensalId) ?? null;
+        ultimoCanje.set(c.comensalId, c.pagoEn.getTime());
         const visitas = cuentas.filter(
           (x) =>
             x.comensalId === c.comensalId &&
@@ -321,9 +324,9 @@ describe('generarFidelizacion', () => {
 describe('aplicarMontoPago', () => {
   it('actualiza el monto del pago y el total del comprobante, y quita el método si queda en $0', () => {
     const pagos = [
-      { id: 'p1', monto: 100, metodo: 'TARJETA' as const },
-      { id: 'p2', monto: 50, metodo: 'TARJETA' as const },
-      { id: 'rechazado', monto: 70, metodo: 'TARJETA' as const },
+      { id: 'p1', monto: 100, metodo: 'TARJETA' as const, referenciaExterna: '12345678901' },
+      { id: 'p2', monto: 50, metodo: 'TARJETA' as const, referenciaExterna: '12345678902' },
+      { id: 'rechazado', monto: 70, metodo: 'TARJETA' as const, referenciaExterna: null },
     ];
     const comprobantes = [
       { pagoId: 'p1', total: 100 },
@@ -337,10 +340,11 @@ describe('aplicarMontoPago', () => {
         ['p2', 0],
       ]),
     );
+    // Un pago de $0 queda sin método y con la referencia `SIN-COBRO-<id>`, como en el servicio de pagos.
     expect(pagos).toEqual([
-      { id: 'p1', monto: 90, metodo: 'TARJETA' },
-      { id: 'p2', monto: 0, metodo: null },
-      { id: 'rechazado', monto: 70, metodo: 'TARJETA' },
+      { id: 'p1', monto: 90, metodo: 'TARJETA', referenciaExterna: '12345678901' },
+      { id: 'p2', monto: 0, metodo: null, referenciaExterna: 'SIN-COBRO-p2' },
+      { id: 'rechazado', monto: 70, metodo: 'TARJETA', referenciaExterna: null },
     ]);
     expect(comprobantes).toEqual([
       { pagoId: 'p1', total: 90 },

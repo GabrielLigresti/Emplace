@@ -2,8 +2,9 @@
 // están en memoria antes de escribir, o las que `verificar` lee de la base) y devuelven la lista
 // de errores, vacía si todo está bien.
 import { DURACION_FRANJA_MIN } from '../domain/reserva/reserva';
+import { semanaSiguiente } from '../domain/pronostico/pronostico';
 import type { PrismaClient } from '../generated/prisma/client';
-import { instanteBA, sumarDias } from './reloj';
+import { fechaAMs, instanteBA, sumarDias } from './reloj';
 
 type Cantidad = number | string | { toString(): string };
 type Instante = Date | string | null | undefined;
@@ -200,14 +201,20 @@ export interface InstanteVerificable {
   // undefined o null significa que la fila no lo trae y la base pondría la hora real.
   instante: Instante;
   estado?: string;
+  // Fecha de servicio (columna date, medianoche UTC): se compara como día, no como instante.
+  soloFecha?: boolean;
 }
 
-// Nada puede caer en hoy ni después, salvo las reservas PENDIENTES, que van de hoy + 1 a hoy + 7.
+// Nada puede caer en hoy ni después, salvo las reservas PENDIENTES, que van de hoy + 1 a hoy + 7,
+// y los turnos y alertas de servicio de la semana en curso (de hoy al domingo), que son válidos
+// por diseño: la planificación de esa semana ya está confirmada.
 export function sinFechasFuturas(filas: InstanteVerificable[], hoy: string): string[] {
   const limite = instanteBA(hoy, '00:00').getTime();
   const desdeFuturo = instanteBA(sumarDias(hoy, 1), '00:00').getTime();
   const hastaFuturo = instanteBA(sumarDias(hoy, 8), '00:00').getTime();
   const errores: string[] = [];
+  const diaDeHoy = new Date(fechaAMs(hoy)).getUTCDay();
+  const lunesSiguiente = sumarDias(hoy, 7 - ((diaDeHoy + 6) % 7));
   for (const f of filas) {
     const nombre = `${f.tabla} ${f.id}`;
     if (f.instante === undefined || f.instante === null) {
@@ -215,7 +222,12 @@ export function sinFechasFuturas(filas: InstanteVerificable[], hoy: string): str
       continue;
     }
     const t = ms(f.instante);
-    if (f.tabla === 'reserva' && f.estado === 'PENDIENTE') {
+    if (f.soloFecha) {
+      const fecha = new Date(t).toISOString().slice(0, 10);
+      if (fecha >= lunesSiguiente) {
+        errores.push(`${nombre}: cae después del domingo de la semana en curso (${fecha})`);
+      }
+    } else if (f.tabla === 'reserva' && f.estado === 'PENDIENTE') {
       if (t < desdeFuturo || t >= hastaFuturo) {
         errores.push(`${nombre}: la reserva pendiente cae fuera de hoy + 1 a hoy + 7`);
       }
@@ -276,7 +288,9 @@ export interface FilasVerificables {
   comprobantes: { id?: string; pagoId: string; fechaEmision: Instante }[];
   tandas: { id: string; fecha: Instante }[];
   visitas: { id: string; fecha: Instante }[];
-  alertas: { id: string; creadaEn: Instante }[];
+  // `fechaServicio` solo la traen las alertas de planificación y de personal.
+  alertas: { id: string; creadaEn: Instante; fechaServicio?: Instante }[];
+  turnos: { id: string; fecha: Instante }[];
   planificaciones: { id: string; generadaEn: Instante; confirmadaEn: Instante }[];
   totales: Map<string, number>;
 }
@@ -319,6 +333,15 @@ export function verificarFilas(f: FilasVerificables, hoy: string): string[] {
       instante: m.fecha,
     })),
     ...f.alertas.map((a) => ({ tabla: 'alerta', id: a.id, instante: a.creadaEn })),
+    ...f.alertas
+      .filter((a) => a.fechaServicio !== undefined && a.fechaServicio !== null)
+      .map((a) => ({
+        tabla: 'alerta (servicio)',
+        id: a.id,
+        instante: a.fechaServicio,
+        soloFecha: true,
+      })),
+    ...f.turnos.map((t) => ({ tabla: 'turno', id: t.id, instante: t.fecha, soloFecha: true })),
     ...f.planificaciones.flatMap((p) => [
       { tabla: 'planificación', id: p.id, instante: p.generadaEn },
       { tabla: 'planificación (confirmada)', id: p.id, instante: p.confirmadaEn },
@@ -347,8 +370,24 @@ export function verificarFilas(f: FilasVerificables, hoy: string): string[] {
   ];
 }
 
+// Lunes de la semana siguiente a `hoy`, la que la app planifica al abrir el asistente de apertura
+// (el cálculo es el mismo que usa el servicio).
+export function semanaDePronostico(hoy: string): string {
+  return semanaSiguiente(instanteBA(hoy, '12:00')).desde;
+}
+
 // Control contra la base cargada: lee las mismas filas y corre las mismas verificaciones.
+// Acepta de forma explícita lo que la app crea para la semana siguiente (pronósticos y la
+// planificación en BORRADOR con sus turnos y alertas): son futuras por diseño, y sus fechas de
+// creación salen del reloj real.
 export async function verificar(db: PrismaClient, hoy: string): Promise<string[]> {
+  const lunesProximo = semanaDePronostico(hoy);
+  const proximaSemana = new Date(`${lunesProximo}T00:00:00Z`);
+  const borradores = await db.planificacionTurnos.findMany({
+    where: { estado: 'BORRADOR', semanaDesde: proximaSemana },
+    select: { id: true },
+  });
+  const idsBorradores = borradores.map((b) => b.id);
   const [
     usuarios,
     existencias,
@@ -364,7 +403,9 @@ export async function verificar(db: PrismaClient, hoy: string): Promise<string[]
     tandas,
     visitas,
     alertas,
+    turnos,
     planificaciones,
+    pronosticosFuera,
     lineas,
   ] = await Promise.all([
     db.usuario.findMany({ select: { email: true } }),
@@ -391,14 +432,31 @@ export async function verificar(db: PrismaClient, hoy: string): Promise<string[]
     db.comprobante.findMany({ select: { id: true, pagoId: true, fechaEmision: true } }),
     db.tandaProduccion.findMany({ select: { id: true, fecha: true } }),
     db.visita.findMany({ select: { id: true, fecha: true } }),
-    db.alerta.findMany({ select: { id: true, creadaEn: true } }),
+    db.alerta.findMany({
+      where: { OR: [{ planificacionId: null }, { planificacionId: { notIn: idsBorradores } }] },
+      select: { id: true, creadaEn: true, fechaServicio: true },
+    }),
+    db.turno.findMany({
+      where: { planificacionId: { notIn: idsBorradores } },
+      select: { id: true, fecha: true },
+    }),
     db.planificacionTurnos.findMany({
+      where: { id: { notIn: idsBorradores } },
       select: { id: true, generadaEn: true, confirmadaEn: true },
+    }),
+    // Los pronósticos solo pueden ser de la semana siguiente.
+    db.pronostico.count({
+      where: {
+        OR: [
+          { fechaServicio: { lt: proximaSemana } },
+          { fechaServicio: { gte: new Date(proximaSemana.getTime() + 7 * 86_400_000) } },
+        ],
+      },
     }),
     db.lineaPedido.findMany({ select: { pedidoId: true, cantidad: true, precioUnitario: true } }),
   ]);
 
-  return verificarFilas(
+  const errores = verificarFilas(
     {
       emails: usuarios.map((u) => u.email),
       existencias,
@@ -414,9 +472,16 @@ export async function verificar(db: PrismaClient, hoy: string): Promise<string[]
       tandas,
       visitas,
       alertas,
+      turnos,
       planificaciones,
       totales: totalesPorCuenta(pedidos, lineas),
     },
     hoy,
   );
+  return [
+    ...errores,
+    ...(pronosticosFuera > 0
+      ? [`Hay ${pronosticosFuera} pronósticos fuera de la semana siguiente (${lunesProximo})`]
+      : []),
+  ];
 }

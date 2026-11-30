@@ -43,11 +43,12 @@ export interface SalidaFidelizacion {
   montoPago: Map<string, number>;
 }
 
-type Pagos = Pick<Prisma.PagoCreateManyInput, 'id' | 'monto' | 'metodo'>[];
+type Pagos = Pick<Prisma.PagoCreateManyInput, 'id' | 'monto' | 'metodo' | 'referenciaExterna'>[];
 type Comprobantes = Pick<Prisma.ComprobanteCreateManyInput, 'pagoId' | 'total'>[];
 
 // Aplica `montoPago` a las filas de la operativa: el monto del pago y el total del comprobante. Un
-// pago de $0 (cubierto por un beneficio) no tiene método, como en `pago.repository.ts`.
+// pago de $0 (cubierto por un beneficio) no tiene método y su referencia es `SIN-COBRO-<id>`,
+// como en `pago.repository.ts` y `pago.service.ts`.
 export function aplicarMontoPago(
   pagos: Pagos,
   comprobantes: Comprobantes,
@@ -57,7 +58,10 @@ export function aplicarMontoPago(
     const monto = montoPago.get(pago.id!);
     if (monto === undefined) continue;
     pago.monto = monto;
-    if (monto === 0) pago.metodo = null;
+    if (monto === 0) {
+      pago.metodo = null;
+      pago.referenciaExterna = `SIN-COBRO-${pago.id}`;
+    }
   }
   for (const comprobante of comprobantes) {
     const monto = montoPago.get(comprobante.pagoId);

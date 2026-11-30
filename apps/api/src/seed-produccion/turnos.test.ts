@@ -43,12 +43,21 @@ function cubiertos(azar: ReturnType<typeof crearAzar>): Map<string, number> {
     mapa.set(claveDiaFranja(fecha, 'ALMUERZO'), azar.entero(6, 14) * (dia === 0 ? 2 : 1));
     mapa.set(claveDiaFranja(fecha, 'CENA'), azar.entero(10, 24) * fuerte);
   }
+  // De hoy al domingo de la semana en curso el orquestador copia los cubiertos del mismo día de
+  // la semana anterior (no hay historial de esos días).
+  for (let f = HOY; f < sumarDias(SEMANAS[SEMANAS.length - 1]!, 7); f = sumarDias(f, 1)) {
+    for (const franja of ['ALMUERZO', 'CENA'] as const) {
+      const previo = mapa.get(claveDiaFranja(sumarDias(f, -7), franja));
+      if (previo !== undefined) mapa.set(claveDiaFranja(f, franja), previo);
+    }
+  }
   return mapa;
 }
 
 function entrada(azar: ReturnType<typeof crearAzar>, extra: Partial<EntradaTurnos> = {}) {
   return {
     sucursalId: uuidDesde(azar),
+    hoy: HOY,
     semanas: SEMANAS,
     empleados: plantel(azar, 7, 4),
     cubiertosPorDiaFranja: cubiertos(azar),
@@ -145,7 +154,9 @@ describe('generarTurnos', () => {
       for (const a of alertas) {
         tipos.add(a.tipo);
         expect(a.tipo).toBe('FALTANTE_PERSONAL');
-        expect((a.fechaServicio as Date).toISOString().slice(0, 10) < HOY).toBe(true);
+        const fecha = (a.fechaServicio as Date).toISOString().slice(0, 10);
+        // Solo la semana en curso (de hoy al domingo) puede tener fechas desde hoy.
+        expect(fecha < sumarDias(SEMANAS[SEMANAS.length - 1]!, 7)).toBe(true);
         const mes = lunesDe.get(a.planificacionId as string)!;
         porMes.set(mes, (porMes.get(mes) ?? 0) + 1);
         total++;
@@ -157,6 +168,22 @@ describe('generarTurnos', () => {
     expect(total).toBeGreaterThan(20);
     expect(resueltas / total).toBeGreaterThan(0.8);
     expect(resueltas / total).toBeLessThan(0.98);
+  });
+
+  it('un faltante de un servicio de hoy en adelante nunca está resuelto', () => {
+    let futuras = 0;
+    for (let s = 0; s < 60; s++) {
+      const azar = crearAzar(500 + s);
+      const { alertas } = generarTurnos(azar, entrada(azar));
+      for (const a of alertas) {
+        const fecha = (a.fechaServicio as Date).toISOString().slice(0, 10);
+        if (fecha >= HOY) {
+          futuras++;
+          expect(a.resuelta).toBe(false);
+        }
+      }
+    }
+    expect(futuras).toBeGreaterThan(0);
   });
 
   it('es determinista', () => {

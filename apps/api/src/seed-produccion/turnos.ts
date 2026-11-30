@@ -40,6 +40,8 @@ export function crearUsoEmpleados(): UsoEmpleados {
 
 export interface EntradaTurnos {
   sucursalId: string;
+  // Fecha de hoy (AAAA-MM-DD): un faltante de un servicio de hoy en adelante no puede estar resuelto.
+  hoy: string;
   // Lunes (AAAA-MM-DD) de cada semana a planificar.
   semanas: string[];
   // Los de esta sucursal; solo se usan los mozos y los cocineros.
@@ -88,7 +90,7 @@ const porId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const techo = (n: number): number => Math.ceil(n - 1e-9);
 
 export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos {
-  const { sucursalId, semanas, cubiertosPorDiaFranja: cubiertos, horarios } = entrada;
+  const { sucursalId, hoy, semanas, cubiertosPorDiaFranja: cubiertos, horarios } = entrada;
   const uso = entrada.uso ?? crearUsoEmpleados();
   const config = CONFIGURACION_APERTURA_POR_DEFECTO;
   const horas = new Map<Franja, number>(horarios.map((h) => [h.franja, horasDeFranja(h)]));
@@ -215,10 +217,12 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
       const usadas = alertasDelMes.get(mes) ?? 0;
       if (usadas >= MAX_ALERTAS_POR_MES) break;
       alertasDelMes.set(mes, usadas + 1);
+      const resuelta = azar() < FRACCION_RESUELTA;
       salida.alertas.push({
         ...a,
         creadaEn: new Date(generadaEn.getTime() + azar.entero(1, 30) * 60_000),
-        resuelta: azar() < FRACCION_RESUELTA,
+        // Un servicio que todavía no ocurrió no puede tener su faltante resuelto.
+        resuelta: (a.fechaServicio as Date).toISOString().slice(0, 10) >= hoy ? false : resuelta,
       });
     }
 

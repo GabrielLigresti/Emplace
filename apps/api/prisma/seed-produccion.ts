@@ -1,7 +1,7 @@
 // Seed final de producción: 6 restaurantes de 2 sucursales, su personal, 1.000 comensales y
 // 6 meses de operativa coherente (reservas, pedidos, pagos, stock, fidelización, turnos y alertas),
 // más unas pocas reservas pendientes a futuro. Todo sale de una semilla fija: con la misma `hoy`,
-// la base queda idéntica.
+// los datos generados quedan idénticos (misma huella).
 //
 //   npm run db:seed:produccion -w @pgim/api -- [--hoy=AAAA-MM-DD] [--vaciar --confirmar]
 //
@@ -503,6 +503,7 @@ function generar(
       }
       const t = generarTurnos(azar, {
         sucursalId: s.id,
+        hoy,
         semanas,
         empleados: s.empleados,
         cubiertosPorDiaFranja: cubiertos,
@@ -587,7 +588,9 @@ function filasVerificables(
     alertas: [...filas.alerta, ...g.stock.alertas, ...g.turnos.alertas].map((a) => ({
       id: a.id!,
       creadaEn: a.creadaEn,
+      fechaServicio: a.fechaServicio,
     })),
+    turnos: g.turnos.turnos.map((t) => ({ id: t.id!, fecha: t.fecha })),
     planificaciones: g.turnos.planificaciones.map((p) => ({
       id: p.id!,
       generadaEn: p.generadaEn,
@@ -994,7 +997,7 @@ async function main(): Promise<void> {
 
   const inicioInsercion = Date.now();
   await prisma.$transaction(
-    (tx) => cargar(tx, restaurantes, comensales, g, dias, passwordHash, vaciar),
+    (tx) => cargar(tx, restaurantes, comensales, g, dias, passwordHash, vaciar && confirmar),
     { timeout: 30 * 60_000, maxWait: 5 * 60_000 },
   );
   const tiempoInsercion = segundos(inicioInsercion);

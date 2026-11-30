@@ -1,4 +1,4 @@
-# Fotos de la seed de deploy
+# Fotos de los restaurantes de la demo
 
 Las usa la seed de producción (`apps/api/prisma/datos/restaurantes.ts`) como `fotoUrl` de los platos y las sucursales de los seis restaurantes (Vite las sirve en `/fotos-deploy/<carpeta>/<archivo>`). Casi todas vienen de Unsplash, bajo la [licencia de Unsplash](https://unsplash.com/license): uso libre, incluso comercial, sin atribución obligatoria; ninguna es de Unsplash+. Los autores se listan por cortesía. La sopa miso viene de Wikimedia Commons, con licencia CC0.
 

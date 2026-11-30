@@ -223,6 +223,46 @@ describe('sinFechasFuturas', () => {
   });
 });
 
+describe('sinFechasFuturas con fechas de servicio (columnas date)', () => {
+  // HOY es viernes: la semana en curso va del lunes 23 al domingo 29 de noviembre.
+  const dia = (fecha: string): Date => new Date(`${fecha}T00:00:00Z`);
+
+  it('acepta turnos y alertas de la semana en curso, de hoy al domingo', () => {
+    const errores = sinFechasFuturas(
+      [
+        { tabla: 'turno', id: 't1', instante: dia('2026-11-26'), soloFecha: true },
+        { tabla: 'turno', id: 't2', instante: dia(HOY), soloFecha: true },
+        { tabla: 'alerta (servicio)', id: 'a1', instante: dia('2026-11-29'), soloFecha: true },
+      ],
+      HOY,
+    );
+    expect(errores).toEqual([]);
+  });
+
+  it('informa lo que cae después del domingo de la semana en curso', () => {
+    const errores = sinFechasFuturas(
+      [
+        { tabla: 'turno', id: 't3', instante: dia('2026-11-30'), soloFecha: true },
+        { tabla: 'alerta (servicio)', id: 'a2', instante: dia('2026-12-02'), soloFecha: true },
+      ],
+      HOY,
+    );
+    expect(errores).toHaveLength(2);
+  });
+
+  it('con hoy lunes, la semana en curso llega al domingo siguiente', () => {
+    const errores = sinFechasFuturas(
+      [
+        { tabla: 'turno', id: 't4', instante: dia('2026-12-06'), soloFecha: true },
+        { tabla: 'turno', id: 't5', instante: dia('2026-12-07'), soloFecha: true },
+      ],
+      '2026-11-30',
+    );
+    expect(errores).toHaveLength(1);
+    expect(errores[0]).toContain('t5');
+  });
+});
+
 describe('sinMailsDePrueba', () => {
   it('acepta mails comunes', () => {
     expect(sinMailsDePrueba(['juanperez@gmail.com', 'ana.gomez@fuegoquebracho.com.ar'])).toEqual(
