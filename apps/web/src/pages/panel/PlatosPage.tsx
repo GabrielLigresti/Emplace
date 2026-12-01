@@ -492,10 +492,10 @@ function FormularioPlato({
     <Modal
       titulo={plato ? `Editar ${plato.nombre}` : 'Nuevo plato'}
       onCerrar={onCerrar}
-      variante="lateral"
+      lateral
       pie={pie}
     >
-      <form id={idFormulario} onSubmit={onSubmit} className="space-y-7 tabular-nums">
+      <form id={idFormulario} onSubmit={onSubmit} className="space-y-7 pb-4 tabular-nums">
         <Seccion titulo="Foto">
           {plato && (
             <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-4 sm:grid-cols-[120px_minmax(0,1fr)]">

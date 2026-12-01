@@ -313,40 +313,6 @@ export function Vacio({
   );
 }
 
-// Interruptor de encendido y apagado: pista de 44×24, perilla blanca.
-export function Interruptor({
-  activo,
-  nombre,
-  disabled,
-  descritoPor,
-  onCambiar,
-}: {
-  activo: boolean;
-  nombre: string;
-  disabled?: boolean;
-  // Ids de los textos que describen el interruptor.
-  descritoPor?: string;
-  onCambiar(valor: boolean): void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={activo}
-      aria-label={nombre}
-      aria-describedby={descritoPor}
-      disabled={disabled}
-      onClick={() => onCambiar(!activo)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${activo ? 'bg-accent' : 'bg-line-strong'}`}
-    >
-      <span
-        aria-hidden
-        className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${activo ? 'translate-x-5' : ''}`}
-      />
-    </button>
-  );
-}
-
 // Selector de 2 a 4 opciones (Almuerzo / Cena, cambio de vista). Se mueve con las flechas.
 export function Segmentado<T extends string>({
   opciones,
@@ -439,23 +405,74 @@ export function Chip({
   );
 }
 
+// Interruptor de encendido y apagado: pista de 44×24 y perilla blanca. Sin texto a
+// la vista lleva `nombre` (aria-label); con `children`, el texto va al lado y el
+// botón entero es el objetivo.
+export function Interruptor({
+  activo,
+  onCambiar,
+  nombre,
+  disabled,
+  descritoPor,
+  children,
+  className = '',
+}: {
+  activo: boolean;
+  onCambiar(valor: boolean): void;
+  nombre?: string;
+  disabled?: boolean;
+  // Ids de los textos que describen el interruptor.
+  descritoPor?: string;
+  children?: ReactNode;
+  className?: string;
+}) {
+  const pista = (
+    <span
+      aria-hidden
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${activo ? 'bg-accent' : 'bg-control'}`}
+    >
+      <span
+        className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-surface shadow-sm transition-transform ${activo ? 'translate-x-5' : ''}`}
+      />
+    </span>
+  );
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={activo}
+      aria-label={children ? undefined : nombre}
+      aria-describedby={descritoPor}
+      disabled={disabled}
+      onClick={() => onCambiar(!activo)}
+      className={`${children ? 'inline-flex min-h-11 items-center gap-2.5 rounded-control pr-2 text-base font-medium text-text sm:min-h-9 sm:text-sm' : 'inline-flex shrink-0 rounded-full'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+    >
+      {pista}
+      {children}
+    </button>
+  );
+}
+
 // Panel modal para los formularios de alta y edición. En el celular ocupa toda
 // la pantalla; en la PC queda centrado.
+//
+// Con `lateral`, desde sm se abre como panel a la derecha, a toda la altura, para
+// formularios largos que conviene editar sin perder de vista la página. `pie` queda
+// fijo abajo, fuera del scroll y dentro de la trampa de foco.
 export function Modal({
   titulo,
   onCerrar,
   children,
-  ancho = 'max-w-lg',
-  variante = 'centrado',
+  ancho,
+  lateral = false,
   pie,
 }: {
   titulo: string;
   onCerrar(): void;
   children: ReactNode;
+  // Centrado: max-w-lg por defecto. Lateral: 560 px desde sm por defecto.
   ancho?: string;
-  // Lateral: panel a la derecha en escritorio y pantalla completa en el
-  // celular, para fichas largas. El pie queda fijo debajo del contenido.
-  variante?: 'centrado' | 'lateral';
+  lateral?: boolean;
   pie?: ReactNode;
 }) {
   const dialogo = useRef<HTMLDivElement>(null);
@@ -465,6 +482,7 @@ export function Modal({
   useEffect(() => {
     cerrar.current = onCerrar;
   });
+  const esLateral = useRef(lateral);
 
   // Al abrir, el foco pasa al diálogo; al cerrar, vuelve a donde estaba.
   // Escape cierra desde cualquier lugar de la página.
@@ -472,15 +490,18 @@ export function Modal({
     const anterior = document.activeElement as HTMLElement | null;
     const d = dialogo.current;
     // Un campo que ya tomó el foco (autoFocus) se respeta; si no, el marcado con
-    // data-autofocus o el primero. data-autofocus evita autoFocus de React, que
-    // enfoca antes de este efecto y haría perder a dónde devolver el foco.
+    // data-autofocus o el primero (data-autofocus evita el autoFocus de React, que
+    // enfoca antes de este efecto y haría perder a dónde devolver el foco).
+    // El panel lateral en el celular enfoca el diálogo: abrir el teclado taparía
+    // el formulario largo que hay que recorrer.
+    const enfocarCampo = !esLateral.current || window.matchMedia('(min-width: 640px)').matches;
     if (d && !d.contains(document.activeElement)) {
       const campo =
         d.querySelector<HTMLElement>('[data-autofocus]:not([disabled])') ??
         d.querySelector<HTMLElement>(
           'input:not([type="hidden"]):not([type="file"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
         );
-      (campo ?? d).focus();
+      (enfocarCampo && campo ? campo : d).focus();
     }
     const alPresionar = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -519,23 +540,13 @@ export function Modal({
     };
   }, []);
 
-  const lateral = variante === 'lateral';
-  const botonCerrar = (
-    <button
-      type="button"
-      onClick={onCerrar}
-      aria-label="Cerrar"
-      className="flex size-11 shrink-0 items-center justify-center rounded-control text-meta hover:bg-panel"
-    >
-      <X aria-hidden className="size-5" />
-    </button>
-  );
-
   return (
     <div
-      className={`fixed inset-0 z-30 flex items-stretch bg-ink/40 ${
-        lateral ? 'justify-end' : 'justify-center sm:items-center sm:p-4'
-      }`}
+      className={
+        lateral
+          ? 'fixed inset-0 z-30 flex items-stretch justify-end bg-ink/40'
+          : 'fixed inset-0 z-30 flex items-stretch justify-center bg-ink/40 sm:items-center sm:p-4'
+      }
     >
       <div
         ref={dialogo}
@@ -543,37 +554,42 @@ export function Modal({
         aria-modal="true"
         aria-label={titulo}
         tabIndex={-1}
-        className={`flex w-full flex-col bg-surface shadow-flotante outline-none ${
-          lateral ? 'h-full sm:max-w-[560px]' : `max-h-full sm:rounded-panel ${ancho}`
-        }`}
+        className={
+          lateral
+            ? `flex h-full w-full flex-col bg-surface shadow-flotante outline-none ${ancho ?? 'sm:max-w-[560px]'}`
+            : `flex max-h-full w-full flex-col bg-surface shadow-flotante outline-none sm:rounded-panel ${ancho ?? 'max-w-lg'}`
+        }
       >
-        {lateral ? (
-          // En el celular la X va a la izquierda, como en una pantalla propia.
-          <div className="flex flex-none items-center gap-1 border-b border-line py-1.5 pl-1 pr-4 sm:justify-between sm:gap-3 sm:py-3 sm:pl-6 sm:pr-3">
-            <h2 className="min-w-0 truncate text-lg font-semibold text-ink sm:whitespace-normal sm:text-[22px] sm:leading-7 sm:tracking-tight">
-              {titulo}
-            </h2>
-            {/* Un solo botón (el atrapado de foco no ve los ocultos): a la
-                izquierda en el celular y a la derecha en escritorio. */}
-            <div className="order-first sm:order-last">{botonCerrar}</div>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
-            <h2 className="min-w-0 text-lg font-semibold text-ink">{titulo}</h2>
-            {botonCerrar}
-          </div>
-        )}
         <div
           className={
             lateral
-              ? 'min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-5 sm:px-6 sm:pb-10 sm:pt-6'
-              : 'overflow-y-auto p-4'
+              ? 'flex items-center justify-between gap-3 border-b border-line py-2 pl-4 pr-2 sm:py-3 sm:pl-6 sm:pr-3'
+              : 'flex items-center justify-between gap-3 border-b border-line px-4 py-2'
           }
         >
+          <h2
+            className={
+              lateral
+                ? 'min-w-0 truncate text-lg font-semibold text-ink sm:text-xl sm:tracking-[-0.025em]'
+                : 'min-w-0 text-lg font-semibold text-ink'
+            }
+          >
+            {titulo}
+          </h2>
+          <button
+            type="button"
+            onClick={onCerrar}
+            aria-label="Cerrar"
+            className="flex size-11 shrink-0 items-center justify-center rounded-control text-meta hover:bg-panel"
+          >
+            <X aria-hidden className="size-5" />
+          </button>
+        </div>
+        <div className={lateral ? 'flex-1 overflow-y-auto p-4 sm:p-6' : 'overflow-y-auto p-4'}>
           {children}
         </div>
         {pie && (
-          <div className="flex-none border-t border-line bg-surface px-4 pb-4 pt-3 sm:px-6 sm:pb-3">
+          <div className="shrink-0 border-t border-line bg-surface px-4 pb-4 pt-3 sm:px-6 sm:pb-3">
             {pie}
           </div>
         )}

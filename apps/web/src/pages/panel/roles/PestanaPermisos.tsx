@@ -3,10 +3,7 @@ import { Search, TriangleAlert } from 'lucide-react';
 import { PERMISOS_GESTION_ROLES, type CodigoPermiso } from '@pgim/shared';
 import { Boton, Etiqueta, Interruptor, claseInput } from '../../../components/ui';
 import { CATALOGO_PERMISOS, GRUPOS_PERMISOS, infoPermiso } from '../../../lib/catalogo-permisos';
-
-function sinAcentos(texto: string) {
-  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
+import { sinAcentos } from '../../../lib/formato';
 
 const PROTEGIDOS = PERMISOS_GESTION_ROLES;
 
