@@ -44,6 +44,7 @@ import { useGuardar } from '../../lib/useGuardar';
 import { useRecurso } from '../../lib/useRecurso';
 import { EscaneoModal } from './EscaneoModal';
 import { useConfirmar } from '../../components/Confirmacion';
+import { useAvisos } from '../../components/AvisoEmergente';
 
 // CU-16: platos (con su modelo 3D) y categorías. Los menús van en su propia pantalla.
 const LIMITE_FOTO_MB = 5;
@@ -388,14 +389,24 @@ function FormularioPlato({
   const [precio, setPrecio] = useState(plato ? String(plato.precio) : '');
   const diametroInicial = plato?.diametroCm != null ? String(plato.diametroCm) : '';
   const [diametro, setDiametro] = useState(diametroInicial);
-  // La foto guardada (o recién subida), un enlace nuevo que se pegó y si se
-  // pidió quitarla. La foto solo se borra con "Quitar": vaciar el enlace no la toca.
+  // La foto guardada (o recién subida) y si se pidió quitarla. Al editar, el
+  // archivo se sube apenas se elige; al crear, se guarda acá y se sube después
+  // de crear el plato, porque la subida necesita su id.
   const [fotoGuardada, setFotoGuardada] = useState(plato?.fotoUrl ?? '');
-  const [enlace, setEnlace] = useState('');
   const [quitada, setQuitada] = useState(false);
-  const fotoUrl = enlace.trim() || (quitada ? '' : fotoGuardada);
-  // En un plato nuevo todavía no se puede subir un archivo: el enlace va abierto.
-  const [conEnlace, setConEnlace] = useState(!plato);
+  const [archivoNuevo, setArchivoNuevo] = useState<File | null>(null);
+  const [vistaPrevia, setVistaPrevia] = useState('');
+  useEffect(() => {
+    if (!archivoNuevo) {
+      setVistaPrevia('');
+      return;
+    }
+    const url = URL.createObjectURL(archivoNuevo);
+    setVistaPrevia(url);
+    return () => URL.revokeObjectURL(url);
+  }, [archivoNuevo]);
+  const fotoUrl = vistaPrevia || (quitada ? '' : fotoGuardada);
+  const { avisar } = useAvisos();
   const [disponible, setDisponible] = useState(plato?.disponible ?? true);
   const [activo, setActivo] = useState(plato?.activo ?? true);
   const [modo, setModo] = useState<ModoVenta>(plato?.reventa ? 'reventa' : 'receta');
@@ -410,10 +421,14 @@ function FormularioPlato({
   async function subirFoto(e: ChangeEvent<HTMLInputElement>) {
     const archivo = e.target.files?.[0];
     e.target.value = '';
-    if (!archivo || !plato) return;
+    if (!archivo) return;
     setErrorFoto(null);
     if (archivo.size > LIMITE_FOTO_MB * 1024 * 1024) {
       setErrorFoto(`La foto puede pesar hasta ${LIMITE_FOTO_MB} MB`);
+      return;
+    }
+    if (!plato) {
+      setArchivoNuevo(archivo);
       return;
     }
     setSubiendoFoto(true);
@@ -421,8 +436,6 @@ function FormularioPlato({
       const actualizado = await subirArchivo<Plato>(`/platos/${plato.id}/foto`, archivo);
       setFotoGuardada(actualizado.fotoUrl ?? '');
       setQuitada(false);
-      setEnlace('');
-      setConEnlace(false);
     } catch (err) {
       setErrorFoto(err instanceof ApiError ? err.message : 'No se pudo subir la foto');
     } finally {
@@ -450,9 +463,9 @@ function FormularioPlato({
       descripcion: descripcion || null,
       precio: aNumero(precio),
       diametroCm: diametro.trim() === '' ? null : aNumero(diametro),
-      // Sin enlace nuevo ni "Quitar" la foto no se toca (la subida ya está
-      // guardada y la API no acepta su ruta).
-      fotoUrl: enlace.trim() ? enlace.trim() : quitada ? null : undefined,
+      // Sin "Quitar" la foto no se toca: la subida ya está guardada y la API no
+      // acepta su ruta.
+      fotoUrl: quitada ? null : undefined,
       disponible,
       // Sin permiso para ver insumos el bloque no se muestra: no se toca.
       ...(porUnidad && {
@@ -463,7 +476,21 @@ function FormularioPlato({
     const respuesta = plato
       ? await enviar<Plato>(`/platos/${plato.id}`, 'PUT', datos)
       : await enviar<Plato>('/platos', 'POST', datos);
-    if (respuesta) onGuardado(respuesta.datos, !plato);
+    if (!respuesta) return;
+    let guardado = respuesta.datos;
+    if (!plato && archivoNuevo) {
+      // El plato ya existe: si la foto falla, se avisa y se puede subir al editarlo.
+      setSubiendoFoto(true);
+      try {
+        guardado = await subirArchivo<Plato>(`/platos/${guardado.id}/foto`, archivoNuevo);
+      } catch (err) {
+        const motivo = err instanceof ApiError ? `: ${err.message}` : '';
+        avisar(`${guardado.nombre} se creó sin foto${motivo}. Podés subirla desde Editar.`);
+      } finally {
+        setSubiendoFoto(false);
+      }
+    }
+    onGuardado(guardado, !plato);
   }
 
   const pie = (
@@ -479,10 +506,14 @@ function FormularioPlato({
         <Boton
           type="submit"
           form={idFormulario}
-          disabled={enviando}
+          disabled={enviando || subiendoFoto}
           className="min-h-12 w-full text-base font-semibold sm:min-h-9 sm:w-auto sm:text-sm"
         >
-          {enviando ? 'Guardando…' : plato ? 'Guardar cambios' : 'Crear plato'}
+          {enviando || (!plato && subiendoFoto)
+            ? 'Guardando…'
+            : plato
+              ? 'Guardar cambios'
+              : 'Crear plato'}
         </Boton>
       </div>
     </div>
@@ -497,86 +528,50 @@ function FormularioPlato({
     >
       <form id={idFormulario} onSubmit={onSubmit} className="space-y-7 pb-4 tabular-nums">
         <Seccion titulo="Foto">
-          {plato && (
-            <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-4 sm:grid-cols-[120px_minmax(0,1fr)]">
-              {fotoUrl ? (
-                <img
-                  src={fotoUrl}
-                  alt={`Foto de ${nombre}`}
-                  className="size-24 rounded-cuadrado border border-line object-cover sm:size-30"
-                />
-              ) : (
-                <div
-                  aria-hidden
-                  className="size-24 rounded-cuadrado border border-dashed border-line-strong bg-panel sm:size-30"
-                />
-              )}
-              <div className="flex flex-col items-start gap-1 sm:gap-2">
-                <div className="flex flex-wrap gap-1 sm:gap-2">
-                  <label className="inline-flex min-h-11 cursor-pointer items-center rounded-control border border-control bg-surface px-4 text-[15px] font-medium text-text hover:bg-panel has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-accent/20 sm:min-h-9 sm:px-3 sm:text-sm">
-                    {subiendoFoto ? 'Subiendo…' : fotoUrl ? 'Cambiar foto' : 'Subir foto'}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      disabled={subiendoFoto}
-                      onChange={subirFoto}
-                      className="sr-only"
-                    />
-                  </label>
-                  {fotoUrl && (
-                    <Boton
-                      variante="peligroFantasma"
-                      onClick={() => {
-                        // Con un enlace recién pegado, Quitar descarta solo el enlace.
-                        if (enlace.trim()) setEnlace('');
-                        else setQuitada(true);
-                      }}
-                      className="min-h-11 text-[15px] sm:min-h-9 sm:text-sm"
-                    >
-                      Quitar
-                    </Boton>
-                  )}
-                </div>
-                <p className="text-xs text-meta">JPG, PNG o WEBP de hasta {LIMITE_FOTO_MB} MB.</p>
-                {!conEnlace && (
-                  <button
-                    type="button"
-                    onClick={() => setConEnlace(true)}
-                    className="min-h-11 text-[15px] font-semibold text-accent-ink hover:underline sm:min-h-9 sm:text-sm"
+          <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-4 sm:grid-cols-[120px_minmax(0,1fr)]">
+            {fotoUrl ? (
+              <img
+                src={fotoUrl}
+                alt={`Foto de ${nombre || 'el plato'}`}
+                className="size-24 rounded-cuadrado border border-line object-cover sm:size-30"
+              />
+            ) : (
+              <div
+                aria-hidden
+                className="size-24 rounded-cuadrado border border-dashed border-line-strong bg-panel sm:size-30"
+              />
+            )}
+            <div className="flex flex-col items-start gap-1 sm:gap-2">
+              <div className="flex flex-wrap gap-1 sm:gap-2">
+                <label className="inline-flex min-h-11 cursor-pointer items-center rounded-control border border-control bg-surface px-4 text-[15px] font-medium text-text hover:bg-panel has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-accent/20 sm:min-h-9 sm:px-3 sm:text-sm">
+                  {subiendoFoto && plato ? 'Subiendo…' : fotoUrl ? 'Cambiar foto' : 'Subir foto'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={subiendoFoto}
+                    onChange={subirFoto}
+                    className="sr-only"
+                  />
+                </label>
+                {fotoUrl && (
+                  <Boton
+                    variante="peligroFantasma"
+                    onClick={() => {
+                      // Una foto elegida y todavía sin subir solo se descarta.
+                      if (archivoNuevo) setArchivoNuevo(null);
+                      else setQuitada(true);
+                    }}
+                    className="min-h-11 text-[15px] sm:min-h-9 sm:text-sm"
                   >
-                    Pegar un enlace
-                  </button>
+                    Quitar
+                  </Boton>
                 )}
               </div>
+              <p className="text-xs text-meta">
+                {plato ? '' : 'Opcional. '}JPG, PNG o WEBP de hasta {LIMITE_FOTO_MB} MB.
+              </p>
             </div>
-          )}
-          {!plato && fotoUrl && (
-            <img
-              src={fotoUrl}
-              alt={`Foto de ${nombre}`}
-              className="size-24 rounded-cuadrado border border-line object-cover"
-            />
-          )}
-          {conEnlace && (
-            <Campo
-              etiqueta="Enlace de la foto"
-              ayuda={
-                plato
-                  ? 'Reemplaza la foto actual al guardar.'
-                  : 'Opcional. También podés subir una foto después, al editar el plato.'
-              }
-            >
-              <input
-                type="text"
-                inputMode="url"
-                autoComplete="off"
-                placeholder="https://…"
-                value={enlace}
-                onChange={(e) => setEnlace(e.target.value)}
-                className={claseInput}
-              />
-            </Campo>
-          )}
+          </div>
           <Aviso>{errorFoto}</Aviso>
         </Seccion>
 
