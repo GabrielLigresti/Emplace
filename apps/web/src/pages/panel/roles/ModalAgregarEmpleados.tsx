@@ -3,10 +3,7 @@ import { Search } from 'lucide-react';
 import type { EmpleadoDeRol, Rol } from '@pgim/shared';
 import { Aviso, Boton, Casilla, Modal, claseInput } from '../../../components/ui';
 import { useGuardar } from '../../../lib/useGuardar';
-
-function sinAcentos(texto: string) {
-  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
+import { sinAcentos } from '../../../lib/formato';
 
 export function ModalAgregarEmpleados({
   rol,
