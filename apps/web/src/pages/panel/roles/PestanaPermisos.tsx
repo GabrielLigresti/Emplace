@@ -1,43 +1,9 @@
 import { useState } from 'react';
 import { Search, TriangleAlert } from 'lucide-react';
 import { PERMISOS_GESTION_ROLES, type CodigoPermiso } from '@pgim/shared';
-import { Boton, Etiqueta, claseInput } from '../../../components/ui';
+import { Boton, Etiqueta, Interruptor, claseInput } from '../../../components/ui';
 import { CATALOGO_PERMISOS, GRUPOS_PERMISOS, infoPermiso } from '../../../lib/catalogo-permisos';
 import { sinAcentos } from '../../../lib/formato';
-
-// Interruptor de encendido y apagado: pista de 44×24, perilla blanca.
-function Interruptor({
-  activo,
-  nombre,
-  disabled,
-  descritoPor,
-  onCambiar,
-}: {
-  activo: boolean;
-  nombre: string;
-  disabled?: boolean;
-  // Ids de los textos que describen el interruptor.
-  descritoPor?: string;
-  onCambiar(valor: boolean): void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={activo}
-      aria-label={nombre}
-      aria-describedby={descritoPor}
-      disabled={disabled}
-      onClick={() => onCambiar(!activo)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${activo ? 'bg-accent' : 'bg-line-strong'}`}
-    >
-      <span
-        aria-hidden
-        className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${activo ? 'translate-x-5' : ''}`}
-      />
-    </button>
-  );
-}
 
 const PROTEGIDOS = PERMISOS_GESTION_ROLES;
 

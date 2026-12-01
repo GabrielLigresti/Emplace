@@ -391,6 +391,54 @@ export function Chip({
   );
 }
 
+// Interruptor de encendido y apagado: pista de 44×24 y perilla blanca. Sin texto a
+// la vista lleva `nombre` (aria-label); con `children`, el texto va al lado y el
+// botón entero es el objetivo.
+export function Interruptor({
+  activo,
+  onCambiar,
+  nombre,
+  disabled,
+  descritoPor,
+  children,
+  className = '',
+}: {
+  activo: boolean;
+  onCambiar(valor: boolean): void;
+  nombre?: string;
+  disabled?: boolean;
+  // Ids de los textos que describen el interruptor.
+  descritoPor?: string;
+  children?: ReactNode;
+  className?: string;
+}) {
+  const pista = (
+    <span
+      aria-hidden
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${activo ? 'bg-accent' : 'bg-control'}`}
+    >
+      <span
+        className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-surface shadow-sm transition-transform ${activo ? 'translate-x-5' : ''}`}
+      />
+    </span>
+  );
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={activo}
+      aria-label={children ? undefined : nombre}
+      aria-describedby={descritoPor}
+      disabled={disabled}
+      onClick={() => onCambiar(!activo)}
+      className={`${children ? 'inline-flex min-h-11 items-center gap-2.5 rounded-control pr-2 text-base font-medium text-text sm:min-h-9 sm:text-sm' : 'inline-flex shrink-0 rounded-full'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+    >
+      {pista}
+      {children}
+    </button>
+  );
+}
+
 // Panel modal para los formularios de alta y edición. En el celular ocupa toda
 // la pantalla; en la PC queda centrado.
 //
@@ -401,13 +449,14 @@ export function Modal({
   titulo,
   onCerrar,
   children,
-  ancho = 'max-w-lg',
+  ancho,
   lateral = false,
   pie,
 }: {
   titulo: string;
   onCerrar(): void;
   children: ReactNode;
+  // Centrado: max-w-lg por defecto. Lateral: 560 px desde sm por defecto.
   ancho?: string;
   lateral?: boolean;
   pie?: ReactNode;
@@ -485,8 +534,8 @@ export function Modal({
         tabIndex={-1}
         className={
           lateral
-            ? 'flex h-full w-full flex-col bg-surface shadow-flotante outline-none sm:max-w-[560px]'
-            : `flex max-h-full w-full flex-col bg-surface shadow-flotante outline-none sm:rounded-panel ${ancho}`
+            ? `flex h-full w-full flex-col bg-surface shadow-flotante outline-none ${ancho ?? 'sm:max-w-[560px]'}`
+            : `flex max-h-full w-full flex-col bg-surface shadow-flotante outline-none sm:rounded-panel ${ancho ?? 'max-w-lg'}`
         }
       >
         <div
@@ -499,7 +548,7 @@ export function Modal({
           <h2
             className={
               lateral
-                ? 'min-w-0 truncate text-lg font-semibold text-ink sm:text-[22px] sm:leading-7 sm:tracking-[-0.025em]'
+                ? 'min-w-0 truncate text-lg font-semibold text-ink sm:text-xl sm:tracking-[-0.025em]'
                 : 'min-w-0 text-lg font-semibold text-ink'
             }
           >

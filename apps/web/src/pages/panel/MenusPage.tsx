@@ -10,6 +10,7 @@ import {
   EncabezadoPagina,
   EstadoCarga,
   Etiqueta,
+  Interruptor,
   Modal,
   claseInput,
 } from '../../components/ui';
@@ -137,35 +138,6 @@ function platosElegidos(cantidad: number) {
   return cantidad === 1 ? '1 plato elegido' : `${cantidad} platos elegidos`;
 }
 
-// Interruptor con su texto a la vista; el botón entero es el objetivo.
-function Interruptor({
-  activo,
-  onCambiar,
-  children,
-}: {
-  activo: boolean;
-  onCambiar(valor: boolean): void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={activo}
-      onClick={() => onCambiar(!activo)}
-      className="inline-flex min-h-11 shrink-0 items-center gap-2.5 self-start rounded-control pr-2 text-[15px] font-medium text-text sm:min-h-9 sm:self-auto sm:text-sm"
-    >
-      <span
-        aria-hidden
-        className={`flex h-6 w-10 shrink-0 rounded-full p-0.5 transition-colors sm:h-5 sm:w-9 ${activo ? 'justify-end bg-accent' : 'justify-start bg-control'}`}
-      >
-        <span className="size-5 rounded-full bg-white shadow-sm sm:size-4" />
-      </span>
-      {children}
-    </button>
-  );
-}
-
 // Aviso de algo que le falta al plato para verse completo en la carta.
 function Falta({ icono: Icono, children }: { icono: typeof Box; children: ReactNode }) {
   return (
@@ -198,6 +170,7 @@ function FilaPlato({
   onCambiar(valor: boolean): void;
 }) {
   const idNombre = useId();
+  const idAvisos = useId();
   const sinFoto = !plato.fotoUrl;
   const sinDescripcion = !plato.descripcion?.trim();
   const precio = formatoPrecioCarta(plato.precio);
@@ -207,6 +180,7 @@ function FilaPlato({
       <input
         type="checkbox"
         aria-labelledby={idNombre}
+        aria-describedby={sinFoto || sinDescripcion || plato.sinReceta ? idAvisos : undefined}
         checked={elegido}
         onChange={(e) => onCambiar(e.target.checked)}
         className="m-0 size-5.5 accent-accent sm:size-4.5"
@@ -236,19 +210,16 @@ function FilaPlato({
         </span>
       )}
       <span className="flex min-w-0 flex-col gap-0.5 sm:gap-1">
-        <span
-          id={idNombre}
-          className="truncate text-[15px] leading-[22px] text-ink sm:whitespace-normal"
-        >
+        <span id={idNombre} className="truncate text-base text-ink sm:whitespace-normal">
           {plato.nombre}
         </span>
         {/* En el celular el precio va debajo del nombre; desde sm, en su columna. */}
         <span className="flex items-center gap-2 sm:hidden">
-          <span className="text-[15px] font-semibold leading-[22px] text-ink">{precio}</span>
+          <span className="text-base font-semibold text-ink">{precio}</span>
           {plato.modeloRa && <Tiene3d />}
         </span>
         {(sinFoto || sinDescripcion || plato.sinReceta) && (
-          <span className="mt-0.5 flex flex-wrap gap-1.5 sm:mt-0">
+          <span id={idAvisos} className="mt-0.5 flex flex-wrap gap-1.5 sm:mt-0">
             {plato.sinReceta && <Etiqueta tono="warn">Sin receta: no se muestra</Etiqueta>}
             {sinFoto && <Falta icono={ImageOff}>Sin foto</Falta>}
             {sinDescripcion && <Falta icono={AlignLeft}>Sin descripción</Falta>}
@@ -257,9 +228,7 @@ function FilaPlato({
       </span>
       <span className="hidden items-center gap-2 sm:flex">
         {plato.modeloRa && <Tiene3d />}
-        <span className="min-w-18 text-right text-[15px] font-semibold leading-[22px] text-ink">
-          {precio}
-        </span>
+        <span className="min-w-18 text-right text-base font-semibold text-ink">{precio}</span>
       </span>
     </label>
   );
@@ -337,22 +306,24 @@ function FormularioMenu({
       titulo={menu ? `Editar ${menu.nombre}` : 'Nuevo menú'}
       onCerrar={onCerrar}
       pie={
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-          <span className="text-center text-[13px] leading-[19.5px] text-meta sm:text-left">
-            {resumen}
-          </span>
-          <div className="flex gap-2">
-            <Boton variante="secundario" onClick={onCerrar} className="hidden sm:inline-flex">
-              Cancelar
-            </Boton>
-            <Boton
-              type="submit"
-              form={idFormulario}
-              disabled={enviando}
-              className="min-h-12 w-full text-base font-semibold sm:min-h-9 sm:w-auto sm:text-sm"
-            >
-              {enviando ? 'Guardando…' : menu ? 'Guardar cambios' : 'Crear menú'}
-            </Boton>
+        <div className="flex flex-col gap-2">
+          {/* El error va en el pie, junto al botón que lo provocó, y no al final de la lista. */}
+          <Aviso>{error}</Aviso>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <span className="text-center text-sm text-meta sm:text-left">{resumen}</span>
+            <div className="flex gap-2">
+              <Boton variante="secundario" onClick={onCerrar} className="hidden sm:inline-flex">
+                Cancelar
+              </Boton>
+              <Boton
+                type="submit"
+                form={idFormulario}
+                disabled={enviando}
+                className="min-h-12 w-full text-base font-semibold sm:min-h-9 sm:w-auto sm:text-sm"
+              >
+                {enviando ? 'Guardando…' : menu ? 'Guardar cambios' : 'Crear menú'}
+              </Boton>
+            </div>
           </div>
         </div>
       }
@@ -407,9 +378,7 @@ function FormularioMenu({
               >
                 Platos
               </h3>
-              <span className="hidden text-[13px] leading-[19.5px] text-meta sm:inline">
-                {resumen}
-              </span>
+              <span className="hidden text-sm text-meta sm:inline">{resumen}</span>
             </div>
             {platos.length > 0 && (
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
@@ -424,10 +393,22 @@ function FormularioMenu({
                     placeholder="Buscar plato"
                     value={busqueda}
                     onChange={(e) => setBusqueda(e.target.value)}
+                    onKeyDown={(e) => {
+                      // Escape limpia la búsqueda sin cerrar el panel ni perder lo elegido.
+                      if (e.key === 'Escape' && busqueda) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setBusqueda('');
+                      }
+                    }}
                     className={`${claseInput} pl-9.5 sm:pl-9`}
                   />
                 </div>
-                <Interruptor activo={soloElegidos} onCambiar={setSoloElegidos}>
+                <Interruptor
+                  activo={soloElegidos}
+                  onCambiar={setSoloElegidos}
+                  className="self-start sm:self-auto"
+                >
                   Solo elegidos
                 </Interruptor>
               </div>
@@ -435,11 +416,11 @@ function FormularioMenu({
           </div>
 
           {platos.length === 0 ? (
-            <p className="rounded-panel border border-line p-4 text-[15px] leading-[22px] text-meta">
+            <p className="rounded-panel border border-line p-4 text-base text-meta">
               Primero cargá platos en la sección Platos.
             </p>
           ) : grupos.length === 0 ? (
-            <p className="rounded-panel border border-line p-4 text-[15px] leading-[22px] text-meta">
+            <p className="rounded-panel border border-line p-4 text-base text-meta">
               {soloElegidos && !filtro
                 ? 'Todavía no elegiste platos.'
                 : 'Ningún plato coincide con la búsqueda.'}
@@ -453,7 +434,7 @@ function FormularioMenu({
                 <div key={categoria} className="flex flex-col">
                   <div className="flex items-center justify-between gap-3 border-b border-line sm:pb-1">
                     <div className="flex items-baseline gap-2">
-                      <h4 className="text-[13px] font-semibold uppercase leading-[19.5px] tracking-[0.04em] text-ink">
+                      <h4 className="text-sm font-semibold uppercase tracking-[0.04em] text-ink">
                         {categoria}
                       </h4>
                       <span className="text-xs text-meta">
@@ -468,7 +449,7 @@ function FormularioMenu({
                           !todosVisiblesElegidos,
                         )
                       }
-                      className="min-h-11 rounded-control pl-2 pr-1 text-[15px] font-semibold text-accent hover:text-accent-hover sm:min-h-9 sm:px-2 sm:text-sm"
+                      className="min-h-11 rounded-control pl-2 pr-1 text-base font-semibold text-accent hover:text-accent-hover sm:min-h-9 sm:px-2 sm:text-sm"
                     >
                       {todosVisiblesElegidos ? 'Quitar todos' : 'Elegir todos'}
                     </button>
@@ -486,8 +467,6 @@ function FormularioMenu({
             })
           )}
         </section>
-
-        <Aviso>{error}</Aviso>
       </form>
     </Modal>
   );
