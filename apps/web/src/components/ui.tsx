@@ -313,25 +313,64 @@ export function Vacio({
   );
 }
 
+// Interruptor de encendido y apagado: pista de 44×24, perilla blanca.
+export function Interruptor({
+  activo,
+  nombre,
+  disabled,
+  descritoPor,
+  onCambiar,
+}: {
+  activo: boolean;
+  nombre: string;
+  disabled?: boolean;
+  // Ids de los textos que describen el interruptor.
+  descritoPor?: string;
+  onCambiar(valor: boolean): void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={activo}
+      aria-label={nombre}
+      aria-describedby={descritoPor}
+      disabled={disabled}
+      onClick={() => onCambiar(!activo)}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${activo ? 'bg-accent' : 'bg-line-strong'}`}
+    >
+      <span
+        aria-hidden
+        className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${activo ? 'translate-x-5' : ''}`}
+      />
+    </button>
+  );
+}
+
 // Selector de 2 a 4 opciones (Almuerzo / Cena, cambio de vista). Se mueve con las flechas.
 export function Segmentado<T extends string>({
   opciones,
   valor,
   onCambiar,
   etiqueta,
+  completo = false,
 }: {
-  opciones: { valor: T; texto: string }[];
+  // Una opción deshabilitada se ve pero no se elige, ni con las flechas.
+  opciones: { valor: T; texto: string; deshabilitada?: boolean }[];
   valor: T;
   onCambiar(valor: T): void;
   etiqueta: string;
+  // Ocupa todo el ancho, con las opciones repartidas en partes iguales.
+  completo?: boolean;
 }) {
   function alPresionar(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
-    const i = opciones.findIndex((o) => o.valor === valor);
+    const elegibles = opciones.filter((o) => !o.deshabilitada || o.valor === valor);
+    const i = elegibles.findIndex((o) => o.valor === valor);
     const paso = e.key === 'ArrowRight' ? 1 : -1;
-    const siguiente = opciones[(i + paso + opciones.length) % opciones.length];
-    if (!siguiente) return;
+    const siguiente = elegibles[(i + paso + elegibles.length) % elegibles.length];
+    if (!siguiente || siguiente.valor === valor) return;
     onCambiar(siguiente.valor);
     e.currentTarget.querySelector<HTMLButtonElement>(`[data-valor="${siguiente.valor}"]`)?.focus();
   }
@@ -340,7 +379,9 @@ export function Segmentado<T extends string>({
       role="radiogroup"
       aria-label={etiqueta}
       onKeyDown={alPresionar}
-      className="inline-flex max-w-full gap-1 rounded-panel border border-line-strong bg-surface p-1"
+      className={`max-w-full gap-1 rounded-panel border border-line-strong bg-surface p-1 ${
+        completo ? 'grid auto-cols-fr grid-flow-col' : 'inline-flex'
+      }`}
     >
       {opciones.map((o) => {
         const activa = o.valor === valor;
@@ -352,9 +393,12 @@ export function Segmentado<T extends string>({
             aria-checked={activa}
             tabIndex={activa ? 0 : -1}
             data-valor={o.valor}
+            disabled={o.deshabilitada && !activa}
             onClick={() => onCambiar(o.valor)}
-            className={`min-h-9 rounded-control px-3 text-sm sm:min-h-8 ${
-              activa ? 'bg-accent-soft font-semibold text-accent-ink' : 'text-meta hover:text-text'
+            className={`min-h-9 rounded-control px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8 ${
+              activa
+                ? 'bg-accent-soft font-semibold text-accent-ink'
+                : 'text-meta enabled:hover:text-text'
             }`}
           >
             {o.texto}
@@ -398,11 +442,17 @@ export function Modal({
   onCerrar,
   children,
   ancho = 'max-w-lg',
+  variante = 'centrado',
+  pie,
 }: {
   titulo: string;
   onCerrar(): void;
   children: ReactNode;
   ancho?: string;
+  // Lateral: panel a la derecha en escritorio y pantalla completa en el
+  // celular, para fichas largas. El pie queda fijo debajo del contenido.
+  variante?: 'centrado' | 'lateral';
+  pie?: ReactNode;
 }) {
   const dialogo = useRef<HTMLDivElement>(null);
   // onCerrar suele llegar como función nueva en cada render: se guarda en un
@@ -420,7 +470,7 @@ export function Modal({
     // Un campo que ya tomó el foco (autoFocus) se respeta; si no, el primero.
     if (d && !d.contains(document.activeElement)) {
       const campo = d.querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+        'input:not([type="hidden"]):not([type="file"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
       );
       (campo ?? d).focus();
     }
@@ -461,28 +511,61 @@ export function Modal({
     };
   }, []);
 
+  const lateral = variante === 'lateral';
+  const botonCerrar = (
+    <button
+      type="button"
+      onClick={onCerrar}
+      aria-label="Cerrar"
+      className="flex size-11 shrink-0 items-center justify-center rounded-control text-meta hover:bg-panel"
+    >
+      <X aria-hidden className="size-5" />
+    </button>
+  );
+
   return (
-    <div className="fixed inset-0 z-30 flex items-stretch justify-center bg-ink/40 sm:items-center sm:p-4">
+    <div
+      className={`fixed inset-0 z-30 flex items-stretch bg-ink/40 ${
+        lateral ? 'justify-end' : 'justify-center sm:items-center sm:p-4'
+      }`}
+    >
       <div
         ref={dialogo}
         role="dialog"
         aria-modal="true"
         aria-label={titulo}
         tabIndex={-1}
-        className={`flex max-h-full w-full flex-col bg-surface shadow-flotante outline-none sm:rounded-panel ${ancho}`}
+        className={`flex w-full flex-col bg-surface shadow-flotante outline-none ${
+          lateral ? 'h-full sm:max-w-[560px]' : `max-h-full sm:rounded-panel ${ancho}`
+        }`}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
-          <h2 className="min-w-0 text-lg font-semibold text-ink">{titulo}</h2>
-          <button
-            type="button"
-            onClick={onCerrar}
-            aria-label="Cerrar"
-            className="flex size-11 shrink-0 items-center justify-center rounded-control text-meta hover:bg-panel"
-          >
-            <X aria-hidden className="size-5" />
-          </button>
+        {lateral ? (
+          // En el celular la X va a la izquierda, como en una pantalla propia.
+          <div className="flex flex-none items-center gap-1 border-b border-line py-1.5 pl-1 pr-4 sm:justify-between sm:gap-3 sm:py-3 sm:pl-6 sm:pr-3">
+            <div className="sm:hidden">{botonCerrar}</div>
+            <h2 className="min-w-0 truncate text-lg font-semibold text-ink sm:whitespace-normal sm:text-[22px] sm:leading-7 sm:tracking-tight">
+              {titulo}
+            </h2>
+            <div className="hidden sm:block">{botonCerrar}</div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
+            <h2 className="min-w-0 text-lg font-semibold text-ink">{titulo}</h2>
+            {botonCerrar}
+          </div>
+        )}
+        <div
+          className={
+            lateral ? 'min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-5 sm:p-6' : 'overflow-y-auto p-4'
+          }
+        >
+          {children}
         </div>
-        <div className="overflow-y-auto p-4">{children}</div>
+        {pie && (
+          <div className="flex-none border-t border-line bg-surface px-4 pb-4 pt-3 sm:px-6 sm:pb-3">
+            {pie}
+          </div>
+        )}
       </div>
     </div>
   );
