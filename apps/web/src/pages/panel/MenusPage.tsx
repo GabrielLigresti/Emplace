@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
-import { AlignLeft, Box, ImageOff, Search } from 'lucide-react';
+import { AlignLeft, Box, ImageOff, Search, X } from 'lucide-react';
 import { estaVigente, hoyArgentina, type Menu, type MenuInput, type Plato } from '@pgim/shared';
 import { useSesion } from '../../auth/SesionProvider';
 import { Lista } from '../../components/Lista';
@@ -369,20 +369,16 @@ function FormularioMenu({
         </div>
 
         <section aria-labelledby={`${idFormulario}-platos`} className="flex flex-col gap-4">
-          {/* En el celular, la búsqueda queda fija arriba mientras se recorre la lista. */}
-          <div className="sticky -top-4 z-10 -mx-4 flex flex-col gap-2 border-b border-line bg-surface px-4 pb-3 pt-2 sm:static sm:mx-0 sm:gap-3 sm:border-0 sm:p-0">
-            <div className="flex items-baseline justify-between gap-3">
-              <h3
-                id={`${idFormulario}-platos`}
-                className="text-base font-semibold leading-7 text-ink"
-              >
-                Platos
-              </h3>
-              <span className="hidden text-sm text-meta sm:inline">{resumen}</span>
-            </div>
-            {platos.length > 0 && (
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-                <div className="relative sm:flex-[1_1_240px]">
+          {/* El conteo de elegidos va solo en el pie. */}
+          <h3 id={`${idFormulario}-platos`} className="text-lg font-semibold text-ink">
+            Platos
+          </h3>
+          {platos.length > 0 && (
+            // En el celular, la búsqueda queda fija arriba mientras se recorre la lista,
+            // en una sola fila para dejarle lugar a los platos.
+            <div className="sticky -top-4 z-10 -mx-4 -mt-2 border-b border-line bg-surface px-4 py-2 sm:static sm:m-0 sm:-mt-1 sm:border-0 sm:p-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="relative min-w-0 flex-[1_1_180px]">
                   <Search
                     aria-hidden
                     className="pointer-events-none absolute left-3 top-1/2 size-4.5 -translate-y-1/2 text-meta sm:size-4"
@@ -401,19 +397,25 @@ function FormularioMenu({
                         setBusqueda('');
                       }
                     }}
-                    className={`${claseInput} pl-9.5 sm:pl-9`}
+                    className={`${claseInput} pl-9.5 sm:pl-9 [&::-webkit-search-cancel-button]:appearance-none ${busqueda ? 'pr-11 sm:pr-9' : ''}`}
                   />
+                  {busqueda && (
+                    <button
+                      type="button"
+                      aria-label="Borrar búsqueda"
+                      onClick={() => setBusqueda('')}
+                      className="absolute right-0 top-0 inline-flex size-11 items-center justify-center rounded-control text-meta hover:text-ink sm:size-9"
+                    >
+                      <X aria-hidden className="size-4.5 sm:size-4" />
+                    </button>
+                  )}
                 </div>
-                <Interruptor
-                  activo={soloElegidos}
-                  onCambiar={setSoloElegidos}
-                  className="self-start sm:self-auto"
-                >
+                <Interruptor activo={soloElegidos} onCambiar={setSoloElegidos}>
                   Solo elegidos
                 </Interruptor>
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {platos.length === 0 ? (
             <p className="rounded-panel border border-line p-4 text-base text-meta">
@@ -449,7 +451,7 @@ function FormularioMenu({
                           !todosVisiblesElegidos,
                         )
                       }
-                      className="min-h-11 rounded-control pl-2 pr-1 text-base font-semibold text-accent hover:text-accent-hover sm:min-h-9 sm:px-2 sm:text-sm"
+                      className="-mr-2 min-h-11 rounded-control px-2 text-base font-semibold text-accent hover:text-accent-hover sm:min-h-9 sm:text-sm"
                     >
                       {todosVisiblesElegidos ? 'Quitar todos' : 'Elegir todos'}
                     </button>

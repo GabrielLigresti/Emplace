@@ -468,6 +468,7 @@ export function Modal({
   useEffect(() => {
     cerrar.current = onCerrar;
   });
+  const esLateral = useRef(lateral);
 
   // Al abrir, el foco pasa al diálogo; al cerrar, vuelve a donde estaba.
   // Escape cierra desde cualquier lugar de la página.
@@ -475,11 +476,14 @@ export function Modal({
     const anterior = document.activeElement as HTMLElement | null;
     const d = dialogo.current;
     // Un campo que ya tomó el foco (autoFocus) se respeta; si no, el primero.
+    // El panel lateral en el celular enfoca el diálogo: abrir el teclado taparía
+    // el formulario largo que hay que recorrer.
+    const enfocarCampo = !esLateral.current || window.matchMedia('(min-width: 640px)').matches;
     if (d && !d.contains(document.activeElement)) {
       const campo = d.querySelector<HTMLElement>(
         'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
       );
-      (campo ?? d).focus();
+      (enfocarCampo && campo ? campo : d).focus();
     }
     const alPresionar = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
