@@ -319,19 +319,27 @@ export function Segmentado<T extends string>({
   valor,
   onCambiar,
   etiqueta,
+  descritoPor,
+  completo = false,
 }: {
-  opciones: { valor: T; texto: string }[];
+  // Una opción deshabilitada se ve pero no se elige, ni con las flechas.
+  opciones: { valor: T; texto: string; deshabilitada?: boolean }[];
   valor: T;
   onCambiar(valor: T): void;
   etiqueta: string;
+  // Id del texto que explica las opciones (por ejemplo, por qué una está deshabilitada).
+  descritoPor?: string;
+  // Ocupa todo el ancho, con las opciones repartidas en partes iguales.
+  completo?: boolean;
 }) {
   function alPresionar(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
-    const i = opciones.findIndex((o) => o.valor === valor);
+    const elegibles = opciones.filter((o) => !o.deshabilitada || o.valor === valor);
+    const i = elegibles.findIndex((o) => o.valor === valor);
     const paso = e.key === 'ArrowRight' ? 1 : -1;
-    const siguiente = opciones[(i + paso + opciones.length) % opciones.length];
-    if (!siguiente) return;
+    const siguiente = elegibles[(i + paso + elegibles.length) % elegibles.length];
+    if (!siguiente || siguiente.valor === valor) return;
     onCambiar(siguiente.valor);
     e.currentTarget.querySelector<HTMLButtonElement>(`[data-valor="${siguiente.valor}"]`)?.focus();
   }
@@ -339,8 +347,11 @@ export function Segmentado<T extends string>({
     <div
       role="radiogroup"
       aria-label={etiqueta}
+      aria-describedby={descritoPor}
       onKeyDown={alPresionar}
-      className="inline-flex max-w-full gap-1 rounded-panel border border-line-strong bg-surface p-1"
+      className={`max-w-full gap-1 rounded-panel border border-line-strong bg-surface p-1 ${
+        completo ? 'grid auto-cols-fr grid-flow-col' : 'inline-flex'
+      }`}
     >
       {opciones.map((o) => {
         const activa = o.valor === valor;
@@ -352,9 +363,12 @@ export function Segmentado<T extends string>({
             aria-checked={activa}
             tabIndex={activa ? 0 : -1}
             data-valor={o.valor}
+            disabled={o.deshabilitada && !activa}
             onClick={() => onCambiar(o.valor)}
-            className={`min-h-9 rounded-control px-3 text-sm sm:min-h-8 ${
-              activa ? 'bg-accent-soft font-semibold text-accent-ink' : 'text-meta hover:text-text'
+            className={`min-h-9 rounded-control px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8 ${
+              activa
+                ? 'bg-accent-soft font-semibold text-accent-ink'
+                : 'text-meta enabled:hover:text-text'
             }`}
           >
             {o.texto}
@@ -475,14 +489,18 @@ export function Modal({
   useEffect(() => {
     const anterior = document.activeElement as HTMLElement | null;
     const d = dialogo.current;
-    // Un campo que ya tomó el foco (autoFocus) se respeta; si no, el primero.
+    // Un campo que ya tomó el foco (autoFocus) se respeta; si no, el marcado con
+    // data-autofocus o el primero (data-autofocus evita el autoFocus de React, que
+    // enfoca antes de este efecto y haría perder a dónde devolver el foco).
     // El panel lateral en el celular enfoca el diálogo: abrir el teclado taparía
     // el formulario largo que hay que recorrer.
     const enfocarCampo = !esLateral.current || window.matchMedia('(min-width: 640px)').matches;
     if (d && !d.contains(document.activeElement)) {
-      const campo = d.querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
-      );
+      const campo =
+        d.querySelector<HTMLElement>('[data-autofocus]:not([disabled])') ??
+        d.querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not([type="file"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+        );
       (enfocarCampo && campo ? campo : d).focus();
     }
     const alPresionar = (e: globalThis.KeyboardEvent) => {
