@@ -353,6 +353,7 @@ export function Segmentado<T extends string>({
   valor,
   onCambiar,
   etiqueta,
+  descritoPor,
   completo = false,
 }: {
   // Una opción deshabilitada se ve pero no se elige, ni con las flechas.
@@ -360,6 +361,8 @@ export function Segmentado<T extends string>({
   valor: T;
   onCambiar(valor: T): void;
   etiqueta: string;
+  // Id del texto que explica las opciones (por ejemplo, por qué una está deshabilitada).
+  descritoPor?: string;
   // Ocupa todo el ancho, con las opciones repartidas en partes iguales.
   completo?: boolean;
 }) {
@@ -378,6 +381,7 @@ export function Segmentado<T extends string>({
     <div
       role="radiogroup"
       aria-label={etiqueta}
+      aria-describedby={descritoPor}
       onKeyDown={alPresionar}
       className={`max-w-full gap-1 rounded-panel border border-line-strong bg-surface p-1 ${
         completo ? 'grid auto-cols-fr grid-flow-col' : 'inline-flex'
@@ -542,11 +546,12 @@ export function Modal({
         {lateral ? (
           // En el celular la X va a la izquierda, como en una pantalla propia.
           <div className="flex flex-none items-center gap-1 border-b border-line py-1.5 pl-1 pr-4 sm:justify-between sm:gap-3 sm:py-3 sm:pl-6 sm:pr-3">
-            <div className="sm:hidden">{botonCerrar}</div>
             <h2 className="min-w-0 truncate text-lg font-semibold text-ink sm:whitespace-normal sm:text-[22px] sm:leading-7 sm:tracking-tight">
               {titulo}
             </h2>
-            <div className="hidden sm:block">{botonCerrar}</div>
+            {/* Un solo botón (el atrapado de foco no ve los ocultos): a la
+                izquierda en el celular y a la derecha en escritorio. */}
+            <div className="order-first sm:order-last">{botonCerrar}</div>
           </div>
         ) : (
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
@@ -556,7 +561,9 @@ export function Modal({
         )}
         <div
           className={
-            lateral ? 'min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-5 sm:p-6' : 'overflow-y-auto p-4'
+            lateral
+              ? 'min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-5 sm:px-6 sm:pb-10 sm:pt-6'
+              : 'overflow-y-auto p-4'
           }
         >
           {children}

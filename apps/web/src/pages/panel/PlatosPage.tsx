@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { ArrowRight } from 'lucide-react';
 import {
   estaVigente,
   hoyArgentina,
@@ -46,7 +47,6 @@ import { useConfirmar } from '../../components/Confirmacion';
 
 // CU-16: platos (con su modelo 3D) y categorías. Los menús van en su propia pantalla.
 const LIMITE_FOTO_MB = 5;
-const PREFIJO_FOTO_SUBIDA = '/api/uploads/fotos/';
 
 export function PlatosPage() {
   const { tienePermiso } = useSesion();
@@ -335,7 +335,7 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
   const id = useId();
   return (
     <section aria-labelledby={id} className="space-y-3">
-      <h3 id={id} className="text-[13px] font-semibold uppercase tracking-[0.04em] text-ink">
+      <h3 id={id} className="text-[13px] font-bold uppercase tracking-[0.04em] text-ink">
         {titulo}
       </h3>
       {children}
@@ -388,12 +388,14 @@ function FormularioPlato({
   const [precio, setPrecio] = useState(plato ? String(plato.precio) : '');
   const diametroInicial = plato?.diametroCm != null ? String(plato.diametroCm) : '';
   const [diametro, setDiametro] = useState(diametroInicial);
-  const [fotoUrl, setFotoUrl] = useState(plato?.fotoUrl ?? '');
-  // El enlace se muestra abierto si la foto ya es un enlace externo, o si el
-  // plato es nuevo (todavía no se puede subir un archivo).
-  const [conEnlace, setConEnlace] = useState(
-    !plato || (fotoUrl !== '' && !fotoUrl.startsWith(PREFIJO_FOTO_SUBIDA)),
-  );
+  // La foto guardada (o recién subida), un enlace nuevo que se pegó y si se
+  // pidió quitarla. La foto solo se borra con "Quitar": vaciar el enlace no la toca.
+  const [fotoGuardada, setFotoGuardada] = useState(plato?.fotoUrl ?? '');
+  const [enlace, setEnlace] = useState('');
+  const [quitada, setQuitada] = useState(false);
+  const fotoUrl = enlace.trim() || (quitada ? '' : fotoGuardada);
+  // En un plato nuevo todavía no se puede subir un archivo: el enlace va abierto.
+  const [conEnlace, setConEnlace] = useState(!plato);
   const [disponible, setDisponible] = useState(plato?.disponible ?? true);
   const [activo, setActivo] = useState(plato?.activo ?? true);
   const [modo, setModo] = useState<ModoVenta>(plato?.reventa ? 'reventa' : 'receta');
@@ -403,6 +405,7 @@ function FormularioPlato({
   const [errorFoto, setErrorFoto] = useState<string | null>(null);
   const { tienePermiso } = useSesion();
   const idFormulario = useId();
+  const idAyudaModo = useId();
 
   async function subirFoto(e: ChangeEvent<HTMLInputElement>) {
     const archivo = e.target.files?.[0];
@@ -416,7 +419,9 @@ function FormularioPlato({
     setSubiendoFoto(true);
     try {
       const actualizado = await subirArchivo<Plato>(`/platos/${plato.id}/foto`, archivo);
-      setFotoUrl(actualizado.fotoUrl ?? '');
+      setFotoGuardada(actualizado.fotoUrl ?? '');
+      setQuitada(false);
+      setEnlace('');
       setConEnlace(false);
     } catch (err) {
       setErrorFoto(err instanceof ApiError ? err.message : 'No se pudo subir la foto');
@@ -445,8 +450,9 @@ function FormularioPlato({
       descripcion: descripcion || null,
       precio: aNumero(precio),
       diametroCm: diametro.trim() === '' ? null : aNumero(diametro),
-      // La foto subida ya está guardada y la API no acepta su ruta: se omite.
-      fotoUrl: fotoUrl.startsWith(PREFIJO_FOTO_SUBIDA) ? undefined : fotoUrl.trim() || null,
+      // Sin enlace nuevo ni "Quitar" la foto no se toca (la subida ya está
+      // guardada y la API no acepta su ruta).
+      fotoUrl: enlace.trim() ? enlace.trim() : quitada ? null : undefined,
       disponible,
       // Sin permiso para ver insumos el bloque no se muestra: no se toca.
       ...(porUnidad && {
@@ -464,9 +470,12 @@ function FormularioPlato({
     <div className="space-y-3">
       <Aviso>{error}</Aviso>
       <div className="flex justify-end gap-2">
-        <Boton variante="secundario" onClick={onCerrar} className="hidden sm:inline-flex">
-          Cancelar
-        </Boton>
+        {/* En el celular se cierra con la X: un solo botón a lo ancho. */}
+        <div className="hidden sm:block">
+          <Boton variante="secundario" onClick={onCerrar}>
+            Cancelar
+          </Boton>
+        </div>
         <Boton
           type="submit"
           form={idFormulario}
@@ -517,7 +526,10 @@ function FormularioPlato({
                   {fotoUrl && (
                     <Boton
                       variante="peligroFantasma"
-                      onClick={() => setFotoUrl('')}
+                      onClick={() => {
+                        setQuitada(true);
+                        setEnlace('');
+                      }}
                       className="min-h-11 text-[15px] sm:min-h-9 sm:text-sm"
                     >
                       Quitar
@@ -549,14 +561,17 @@ function FormularioPlato({
               etiqueta="Enlace de la foto"
               ayuda={
                 plato
-                  ? 'Pegá el enlace de una imagen (https://…).'
-                  : 'Opcional. Pegá el enlace de una imagen (https://…). Para subirla desde la computadora, guardá el plato y editalo.'
+                  ? 'Reemplaza la foto actual al guardar.'
+                  : 'Opcional. También podés subir una foto después, al editar el plato.'
               }
             >
               <input
-                type="url"
-                value={fotoUrl.startsWith(PREFIJO_FOTO_SUBIDA) ? '' : fotoUrl}
-                onChange={(e) => setFotoUrl(e.target.value)}
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                placeholder="https://…"
+                value={enlace}
+                onChange={(e) => setEnlace(e.target.value)}
                 className={claseInput}
               />
             </Campo>
@@ -569,6 +584,7 @@ function FormularioPlato({
             <Campo etiqueta="Nombre">
               <input
                 required
+                autoFocus
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value)}
                 className={claseInput}
@@ -626,6 +642,7 @@ function FormularioPlato({
               </p>
               <Segmentado<ModoVenta>
                 etiqueta="Modo de venta"
+                descritoPor={idAyudaModo}
                 completo
                 valor={modo}
                 onCambiar={setModo}
@@ -638,7 +655,7 @@ function FormularioPlato({
                   },
                 ]}
               />
-              <p className="text-xs text-meta">
+              <p id={idAyudaModo} className="text-xs text-meta">
                 {plato?.tieneReceta
                   ? 'Tiene receta: para venderlo como viene, primero borrá la receta.'
                   : modo === 'reventa'
@@ -671,9 +688,10 @@ function FormularioPlato({
               verReceta && (
                 <Link
                   to={`/panel/recetas/plato/${plato.id}`}
-                  className="inline-flex min-h-11 items-center rounded-control bg-accent-soft px-3 text-[15px] font-semibold text-accent-ink hover:bg-accent/15 sm:min-h-9 sm:text-sm"
+                  className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-control border border-control bg-surface px-3 text-[15px] font-medium text-text hover:bg-panel sm:min-h-9 sm:text-sm"
                 >
                   {plato.tieneReceta ? 'Ver receta' : 'Configurar receta'}
+                  <ArrowRight aria-hidden className="size-4" />
                 </Link>
               )
             )}
