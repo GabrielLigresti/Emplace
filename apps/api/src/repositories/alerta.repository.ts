@@ -34,6 +34,14 @@ export interface AlertaRepository {
     id: string,
     tipos: TipoAlertaPanel[],
   ): Promise<boolean>;
+  // Marca resueltas las de `ids` que sean de la sucursal y de un tipo de
+  // `tipos`; ignora las demás. Devuelve cuántas marcó.
+  resolverVarias(
+    restauranteId: string,
+    sucursalId: string,
+    ids: string[],
+    tipos: TipoAlertaPanel[],
+  ): Promise<number>;
 }
 
 const seleccionAlerta = {
@@ -181,5 +189,18 @@ export const alertaRepository: AlertaRepository = {
       data: { resuelta: true },
     });
     return count === 1;
+  },
+
+  async resolverVarias(restauranteId, sucursalId, ids, tipos) {
+    const { count } = await prisma.alerta.updateMany({
+      where: {
+        id: { in: ids },
+        ...deLaSucursal(restauranteId, sucursalId),
+        tipo: { in: tipos },
+        resuelta: false,
+      },
+      data: { resuelta: true },
+    });
+    return count;
   },
 };

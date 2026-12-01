@@ -1,6 +1,12 @@
 import { Router } from 'express';
-import { idParamSchema, tiposAlertaVisibles } from '@pgim/shared';
-import { autenticar, requiereAlgunPermiso, tenant, validarParams } from '../middleware/auth';
+import { idParamSchema, resolverAlertasSchema, tiposAlertaVisibles } from '@pgim/shared';
+import {
+  autenticar,
+  requiereAlgunPermiso,
+  tenant,
+  validar,
+  validarParams,
+} from '../middleware/auth';
 import { alertaService } from '../services/alerta/alerta.service';
 import { sucursalDeTrabajo } from './reservas';
 
@@ -27,4 +33,15 @@ alertasRouter.post('/:id/resolver', validarParams(idParamSchema), async (req, re
     tiposAlertaVisibles(req.sesion!.permisos),
   );
   res.status(204).end();
+});
+
+// Marcar todas: llegan los id que muestra el panel; las ajenas se ignoran.
+alertasRouter.post('/resolver', validar(resolverAlertasSchema), async (req, res) => {
+  const resueltas = await alertaService.resolverVarias(
+    req.tenant!.restauranteId,
+    sucursalDeTrabajo(req),
+    req.body.ids,
+    tiposAlertaVisibles(req.sesion!.permisos),
+  );
+  res.json({ resueltas });
 });
