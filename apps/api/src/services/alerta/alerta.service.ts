@@ -22,6 +22,13 @@ export function createAlertaService(repo: AlertaRepository) {
         throw new AppError(404, 'La alerta no existe');
       }
     },
+
+    resolverVarias: (
+      restauranteId: string,
+      sucursalId: string,
+      ids: string[],
+      tipos: TipoAlertaPanel[],
+    ): Promise<number> => repo.resolverVarias(restauranteId, sucursalId, ids, tipos),
   };
 }
 

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Referencia } from './comun';
 import type { CodigoPermiso } from './permisos';
 
@@ -25,3 +26,8 @@ export function tiposAlertaVisibles(permisos: readonly CodigoPermiso[]): TipoAle
   if (permisos.includes('reserva.ver')) tipos.push('INASISTENCIA');
   return tipos;
 }
+
+// Marcar varias alertas como resueltas de una vez: el panel manda las que
+// muestra, así no se resuelve una que llegó en vivo y nadie vio.
+export const resolverAlertasSchema = z.object({ ids: z.array(z.uuid()).min(1).max(500) });
+export type ResolverAlertas = z.infer<typeof resolverAlertasSchema>;
