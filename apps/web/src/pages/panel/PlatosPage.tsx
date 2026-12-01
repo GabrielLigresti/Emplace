@@ -527,8 +527,9 @@ function FormularioPlato({
                     <Boton
                       variante="peligroFantasma"
                       onClick={() => {
-                        setQuitada(true);
-                        setEnlace('');
+                        // Con un enlace recién pegado, Quitar descarta solo el enlace.
+                        if (enlace.trim()) setEnlace('');
+                        else setQuitada(true);
                       }}
                       className="min-h-11 text-[15px] sm:min-h-9 sm:text-sm"
                     >
@@ -584,7 +585,7 @@ function FormularioPlato({
             <Campo etiqueta="Nombre">
               <input
                 required
-                autoFocus
+                data-autofocus
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value)}
                 className={claseInput}

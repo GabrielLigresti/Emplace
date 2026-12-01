@@ -471,11 +471,15 @@ export function Modal({
   useEffect(() => {
     const anterior = document.activeElement as HTMLElement | null;
     const d = dialogo.current;
-    // Un campo que ya tomó el foco (autoFocus) se respeta; si no, el primero.
+    // Un campo que ya tomó el foco (autoFocus) se respeta; si no, el marcado con
+    // data-autofocus o el primero. data-autofocus evita autoFocus de React, que
+    // enfoca antes de este efecto y haría perder a dónde devolver el foco.
     if (d && !d.contains(document.activeElement)) {
-      const campo = d.querySelector<HTMLElement>(
-        'input:not([type="hidden"]):not([type="file"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
-      );
+      const campo =
+        d.querySelector<HTMLElement>('[data-autofocus]:not([disabled])') ??
+        d.querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not([type="file"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+        );
       (campo ?? d).focus();
     }
     const alPresionar = (e: globalThis.KeyboardEvent) => {
