@@ -1,4 +1,11 @@
-import type { BloqueoCierre, EstadoReserva, Mesa, ModoAsignacion, Pagina } from '@pgim/shared';
+import {
+  ESTADOS_RESERVA,
+  type BloqueoCierre,
+  type EstadoReserva,
+  type Mesa,
+  type ModoAsignacion,
+  type PaginaReservasPanel,
+} from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { aHora } from '../lib/hora';
 import { prisma } from '../lib/prisma';
@@ -37,6 +44,8 @@ export interface FilaReservaPanel extends FilaReserva {
   comensalNombre: string;
   comensalTelefono: string | null;
   pagoEnCurso: boolean;
+  // Apertura de la cuenta de mesa; null si la reserva nunca se activó.
+  llegadaEn: Date | null;
 }
 
 export interface DatosReserva {
@@ -70,12 +79,13 @@ export interface ReservaRepository {
     hacia: EstadoReserva,
   ): Promise<boolean>;
   // Panel (CU-12): acotadas por restaurante y sucursal de trabajo.
-  // Reservas en [desde, hasta), en cualquier estado.
+  // Reservas en [desde, hasta), en cualquier estado o solo en `estado`. Los
+  // conteos por estado no dependen del filtro de estado ni de la página.
   listarPanel(
     restauranteId: string,
     sucursalId: string,
-    filtro: { desde: Date; hasta?: Date; pagina: number },
-  ): Promise<Pagina<FilaReservaPanel>>;
+    filtro: { desde: Date; hasta?: Date; pagina: number; estado?: EstadoReserva },
+  ): Promise<Omit<PaginaReservasPanel, 'filas'> & { filas: FilaReservaPanel[] }>;
   buscarEnSucursal(
     restauranteId: string,
     sucursalId: string,
@@ -118,7 +128,10 @@ export interface ReservaRepository {
 }
 
 export type ResultadoActivacion =
-  | { resultado: 'ACTIVADA' | 'CAMBIO' | 'OTRA_MESA_ABIERTA' | 'MESA_OCUPADA' }
+  | { resultado: 'ACTIVADA'; abiertaEn: Date }
+  | { resultado: 'CAMBIO' }
+  | { resultado: 'OTRA_MESA_ABIERTA' }
+  | { resultado: 'MESA_OCUPADA' }
   | { resultado: 'RESERVA_ANTERIOR'; inicio: Date };
 
 export type ResultadoCierre =
@@ -170,7 +183,10 @@ const seleccionPanel = {
   ...seleccionReserva,
   comensal: { select: { nombre: true, telefono: true } },
   cuentaMesa: {
-    select: { _count: { select: { pagos: { where: { estado: 'PENDIENTE' } } } } },
+    select: {
+      abiertaEn: true,
+      _count: { select: { pagos: { where: { estado: 'PENDIENTE' } } } },
+    },
   },
 } satisfies Prisma.ReservaSelect;
 
@@ -182,6 +198,7 @@ function aFilaReservaPanel({ comensal, cuentaMesa, ...fila }: FilaPanel): FilaRe
     comensalNombre: comensal.nombre,
     comensalTelefono: comensal.telefono,
     pagoEnCurso: (cuentaMesa?._count.pagos ?? 0) > 0,
+    llegadaEn: cuentaMesa?.abiertaEn ?? null,
   };
 }
 
@@ -300,12 +317,14 @@ export const reservaRepository: ReservaRepository = {
     return count === 1;
   },
 
-  async listarPanel(restauranteId, sucursalId, { desde, hasta, pagina }) {
-    const where = {
+  async listarPanel(restauranteId, sucursalId, { desde, hasta, pagina, estado }) {
+    // Sin el estado: es el alcance de los conteos.
+    const alcance = {
       ...deLaSucursal(restauranteId, sucursalId),
       inicio: { gte: desde, lt: hasta },
     };
-    const [filas, total] = await prisma.$transaction([
+    const where = estado ? { ...alcance, estado } : alcance;
+    const [filas, total, porEstado] = await prisma.$transaction([
       prisma.reserva.findMany({
         where,
         select: seleccionPanel,
@@ -315,8 +334,20 @@ export const reservaRepository: ReservaRepository = {
         take: POR_PAGINA,
       }),
       prisma.reserva.count({ where }),
+      prisma.reserva.groupBy({ by: ['estado'], where: alcance, _count: { _all: true } }),
     ]);
-    return { filas: filas.map(aFilaReservaPanel), total, pagina, porPagina: POR_PAGINA };
+    const conteos = Object.fromEntries(ESTADOS_RESERVA.map((e) => [e, 0])) as Record<
+      EstadoReserva,
+      number
+    >;
+    for (const g of porEstado) conteos[g.estado] = g._count._all;
+    return {
+      filas: filas.map(aFilaReservaPanel),
+      total,
+      pagina,
+      porPagina: POR_PAGINA,
+      conteos,
+    };
   },
 
   async buscarEnSucursal(restauranteId, sucursalId, id) {
@@ -396,8 +427,11 @@ export const reservaRepository: ReservaRepository = {
         data: { estado: hacia },
       });
       if (count !== 1) return { resultado: 'CAMBIO' };
-      await tx.cuentaMesa.create({ data: { reservaId: id } });
-      return { resultado: 'ACTIVADA' };
+      const cuenta = await tx.cuentaMesa.create({
+        data: { reservaId: id },
+        select: { abiertaEn: true },
+      });
+      return { resultado: 'ACTIVADA', abiertaEn: cuenta.abiertaEn };
     });
   },
 

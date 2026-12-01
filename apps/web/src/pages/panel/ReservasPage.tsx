@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { EVENTOS_SOCKET, hoyArgentina, type Pagina, type ReservaPanel } from '@pgim/shared';
+import {
+  ESTADOS_RESERVA,
+  EVENTOS_SOCKET,
+  hoyArgentina,
+  type EstadoReserva,
+  type PaginaReservasPanel,
+  type ReservaPanel,
+} from '@pgim/shared';
 import { useSesion } from '../../auth/SesionProvider';
 import { useAvisos } from '../../components/AvisoEmergente';
 import { useConfirmar } from '../../components/Confirmacion';
@@ -8,12 +15,14 @@ import {
   Aviso,
   Boton,
   Campo,
+  Chip,
   EncabezadoPagina,
   EstadoCarga,
   Estado,
   claseInput,
 } from '../../components/ui';
 import { ApiError, api } from '../../lib/api';
+import { infoEstado } from '../../lib/estados';
 import { formatoDiaRelativo, formatoFecha, formatoHora } from '../../lib/formato';
 import { agruparPorDia, esActivable, esActivableAntesDeHora } from '../../lib/reservas';
 import { useEventoSocket } from '../../lib/socket';
@@ -30,11 +39,13 @@ export function ReservasPage() {
   const { sesion, tienePermiso } = useSesion();
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
+  const [estado, setEstado] = useState<EstadoReserva | null>(null);
   const [pagina, setPagina] = useState(1);
   const q = new URLSearchParams({ pagina: String(pagina) });
   if (desde) q.set('desde', desde);
   if (hasta) q.set('hasta', hasta);
-  const { datos, cargando, error, recargar } = useRecurso<Pagina<ReservaPanel>>(`/reservas?${q}`);
+  if (estado) q.set('estado', estado);
+  const { datos, cargando, error, recargar } = useRecurso<PaginaReservasPanel>(`/reservas?${q}`);
   const activacion = useGuardar();
   const ahora = useAhora();
   const hoy = hoyArgentina(new Date(ahora));
@@ -55,6 +66,7 @@ export function ReservasPage() {
   useEventoSocket(EVENTOS_SOCKET.cambioSalon, recargar);
 
   const filas = datos?.filas;
+  const totalConteos = datos ? ESTADOS_RESERVA.reduce((n, e) => n + datos.conteos[e], 0) : 0;
   const ultimaPagina = datos ? Math.max(1, Math.ceil(datos.total / datos.porPagina)) : 1;
 
   function filtrar(accion: () => void) {
@@ -76,9 +88,9 @@ export function ReservasPage() {
     limpiarErroresAjenos();
     const faltan = Math.ceil((new Date(r.inicio).getTime() - ahora) / 60_000);
     const ok = await confirmar({
-      mensaje: `¿Activar la mesa ${r.mesa.numero} antes de hora?`,
+      mensaje: `¿Marcar la llegada a la mesa ${r.mesa.numero} antes de hora?`,
       detalle: `La reserva es a las ${formatoHora(r.inicio)} (faltan ${faltan} min).`,
-      accion: 'Activar mesa',
+      accion: 'Marcar llegada',
       principal: true,
     });
     if (!ok) return;
@@ -148,11 +160,28 @@ export function ReservasPage() {
           </Boton>
         )}
       </div>
+      <div role="group" aria-label="Filtrar por estado" className="mb-4 flex flex-wrap gap-2">
+        <Chip seleccionado={estado === null} onClick={() => filtrar(() => setEstado(null))}>
+          Todas{datos && ` · ${totalConteos}`}
+        </Chip>
+        {ESTADOS_RESERVA.map((e) => (
+          <Chip key={e} seleccionado={estado === e} onClick={() => filtrar(() => setEstado(e))}>
+            {infoEstado('reserva', e).etiqueta}
+            {datos && ` · ${datos.conteos[e]}`}
+          </Chip>
+        ))}
+      </div>
       <EstadoCarga cargando={cargando && !datos} error={error} />
       <div ref={avisoRef} className="mb-3 scroll-mt-20">
         <Aviso>{mensajeError}</Aviso>
       </div>
-      {filas?.length === 0 && <p className="text-sm text-meta">No hay reservas para mostrar.</p>}
+      {filas?.length === 0 && (
+        <p className="text-sm text-meta">
+          {estado
+            ? 'No hay reservas con este estado en las fechas elegidas.'
+            : 'No hay reservas para mostrar.'}
+        </p>
+      )}
       {filas && filas.length > 0 && (
         <div className="space-y-6">
           {agruparPorDia(filas).map((dia) => (
@@ -186,30 +215,29 @@ export function ReservasPage() {
                             Tolerancia hasta {formatoHora(r.limiteLlegada)}
                           </span>
                         )}
+                        {r.estado === 'ACTIVA' && r.llegadaEn && (
+                          <span className="text-xs text-meta">
+                            Llegó {formatoHora(r.llegadaEn)}
+                          </span>
+                        )}
                       </span>
                     ),
                   },
                 ]}
                 acciones={(r) => (
                   <span className="inline-flex flex-wrap justify-end gap-2">
-                    {esActivable(r, ahora) && tienePermiso('reserva.activar') && (
-                      <Boton
-                        variante="tonal"
-                        disabled={activacion.enviando}
-                        onClick={() => activar(r)}
-                      >
-                        Activar mesa
-                      </Boton>
-                    )}
-                    {esActivableAntesDeHora(r, ahora) && tienePermiso('reserva.activar') && (
-                      <Boton
-                        variante="secundario"
-                        disabled={activacion.enviando}
-                        onClick={() => void activarAntesDeHora(r)}
-                      >
-                        Activar antes de hora
-                      </Boton>
-                    )}
+                    {(esActivable(r, ahora) || esActivableAntesDeHora(r, ahora)) &&
+                      tienePermiso('reserva.activar') && (
+                        <Boton
+                          variante="tonal"
+                          disabled={activacion.enviando}
+                          onClick={() =>
+                            void (esActivable(r, ahora) ? activar(r) : activarAntesDeHora(r))
+                          }
+                        >
+                          Marcar llegada
+                        </Boton>
+                      )}
                     {r.cerrable && r.id !== cierre.cerradaId && tienePermiso('mesa.cerrar') && (
                       <Boton
                         variante="tonal"

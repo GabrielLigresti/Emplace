@@ -78,6 +78,29 @@ describe('alertaRepository', () => {
     ).toBe(false);
   });
 
+  it('resuelve varias de la sucursal y de los tipos pedidos, nada más', async () => {
+    const stock = await sinStock();
+    const sinReceta = await alertaRepository.crearSiNoHay({
+      sucursalId: e.sucursalId,
+      tipo: 'PLATO_SIN_RECETA',
+      itemMenuId: e.aguaId,
+    });
+    const ids = [stock!.id, sinReceta!.id];
+    // Desde otra sucursal o con otros tipos no toca ninguna.
+    expect(
+      await alertaRepository.resolverVarias(e.restauranteId, e.harinaId, ids, TIPOS_STOCK),
+    ).toBe(0);
+    expect(
+      await alertaRepository.resolverVarias(e.restauranteId, e.sucursalId, ids, ['INASISTENCIA']),
+    ).toBe(0);
+    expect(
+      await alertaRepository.resolverVarias(e.restauranteId, e.sucursalId, ids, TIPOS_STOCK),
+    ).toBe(2);
+    expect(
+      await alertaRepository.listarSinResolver(e.restauranteId, e.sucursalId, TIPOS_STOCK),
+    ).toEqual([]);
+  });
+
   describe('inasistencia', () => {
     const inasistencia = async (inicio: Date) => {
       const reserva = await prisma.reserva.findUniqueOrThrow({ where: { id: e.reservaId } });

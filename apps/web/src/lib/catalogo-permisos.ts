@@ -86,8 +86,9 @@ export const CATALOGO_PERMISOS = {
     grupo: 'Reservas',
   },
   'reserva.activar': {
-    nombre: 'Activar reservas',
-    descripcion: 'Permite activar la reserva de quien llega y marcar la inasistencia.',
+    nombre: 'Marcar llegadas y cancelar reservas',
+    descripcion:
+      'Permite marcar la llegada del titular, lo que abre la mesa, y cancelar reservas pendientes.',
     grupo: 'Reservas',
   },
   'pedido.ver': {

@@ -59,7 +59,7 @@ test('del alta del comensal a su primera visita, con el personal en otra sesión
   await ingresarEmpleado(gerente, 'gerente@demo.pgim.test');
   await gerente.goto('/panel/reservas');
   const filaReserva = gerente.getByRole('row').filter({ hasText: nombre });
-  await filaReserva.getByRole('button', { name: 'Activar mesa' }).click();
+  await filaReserva.getByRole('button', { name: 'Marcar llegada' }).click();
   await expect(comensal.getByRole('heading', { name: /^Mesa \d+$/ })).toBeVisible();
 
   // 4. Pide la milanesa desde la carta.

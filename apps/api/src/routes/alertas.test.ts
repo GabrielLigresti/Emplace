@@ -12,6 +12,7 @@ jest.mock('../repositories/alerta.repository', () => ({
     crearSiNoHay: jest.fn(),
     listarSinResolver: jest.fn().mockResolvedValue([]),
     resolver: jest.fn().mockResolvedValue(false),
+    resolverVarias: jest.fn().mockResolvedValue(2),
   },
 }));
 
@@ -63,5 +64,36 @@ describe('/api/alertas', () => {
       .post(`/api/alertas/${ALERTA}/resolver`)
       .set('Cookie', cookieConPermisos(['stock.registrar']))
       .expect(404);
+  });
+
+  it('resolver varias pasa los id y los tipos que ve la sesión', async () => {
+    const otra = '01900000-0000-7000-8000-000000000092';
+    await request(app)
+      .post('/api/alertas/resolver')
+      .set('Cookie', cookieConPermisos(['reserva.ver']))
+      .send({ ids: [ALERTA, otra] })
+      .expect(200, { resueltas: 2 });
+    expect(alertaRepository.resolverVarias).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.any(String),
+      [ALERTA, otra],
+      ['INASISTENCIA'],
+    );
+  });
+
+  it('resolver varias sin id responde 400', async () => {
+    await request(app)
+      .post('/api/alertas/resolver')
+      .set('Cookie', cookieConPermisos(['stock.registrar']))
+      .send({ ids: [] })
+      .expect(400);
+  });
+
+  it('resolver varias sin permisos responde 403', async () => {
+    await request(app)
+      .post('/api/alertas/resolver')
+      .set('Cookie', cookieConPermisos(['pedido.ver']))
+      .send({ ids: [ALERTA] })
+      .expect(403);
   });
 });

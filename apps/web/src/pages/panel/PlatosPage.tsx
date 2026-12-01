@@ -1,5 +1,15 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import {
+  cloneElement,
+  useEffect,
+  useId,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { ArrowRight } from 'lucide-react';
 import {
   estaVigente,
   hoyArgentina,
@@ -22,7 +32,9 @@ import {
   Estado,
   EstadoCarga,
   Etiqueta,
+  Interruptor,
   Modal,
+  Segmentado,
   claseInput,
   propsDecimal,
 } from '../../components/ui';
@@ -32,10 +44,10 @@ import { useGuardar } from '../../lib/useGuardar';
 import { useRecurso } from '../../lib/useRecurso';
 import { EscaneoModal } from './EscaneoModal';
 import { useConfirmar } from '../../components/Confirmacion';
+import { useAvisos } from '../../components/AvisoEmergente';
 
 // CU-16: platos (con su modelo 3D) y categorías. Los menús van en su propia pantalla.
 const LIMITE_FOTO_MB = 5;
-const PREFIJO_FOTO_SUBIDA = '/api/uploads/fotos/';
 
 export function PlatosPage() {
   const { tienePermiso } = useSesion();
@@ -51,6 +63,32 @@ export function PlatosPage() {
   const hoy = hoyArgentina();
   const actuales = menusActuales(menus.datos, hoy);
   const baja = useGuardar();
+
+  // El aviso de un modelo listo llega con ?modelo=<platoId>: abre su revisión y
+  // limpia el parámetro. Si el plato no está en la lista, solo se limpia.
+  const [params, setParams] = useSearchParams();
+  const platoPedido = params.get('modelo');
+  useEffect(() => {
+    if (!platoPedido || !platos.datos) return;
+    const pedido = platos.datos.find((p) => p.id === platoPedido);
+    if (pedido) {
+      // Nunca dos modales a la vez: el escaneo reemplaza a cualquier otro abierto.
+      setPlato(null);
+      setCategoria(null);
+      setPlatoParaMenu(null);
+      setModelo(pedido);
+      // El aviso llega justo cuando cambió el modelo: la lista puede estar vieja.
+      platos.recargar();
+    }
+    setParams(
+      (actuales) => {
+        const nuevos = new URLSearchParams(actuales);
+        nuevos.delete('modelo');
+        return nuevos;
+      },
+      { replace: true },
+    );
+  }, [platoPedido, platos.datos, platos.recargar, setParams]);
 
   function recargarTodo() {
     platos.recargar();
@@ -256,6 +294,7 @@ export function PlatosPage() {
       )}
       {modelo && (
         <EscaneoModal
+          key={modelo.id}
           plato={modelo}
           onCerrar={() => setModelo(null)}
           onCambio={platos.recargar}
@@ -292,6 +331,47 @@ function Acciones({ onCerrar, enviando }: { onCerrar(): void; enviando: boolean 
   );
 }
 
+// Título de cada bloque de la ficha del plato.
+function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="space-y-3">
+      <h3 id={id} className="text-[13px] font-bold uppercase tracking-[0.04em] text-ink">
+        {titulo}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+// Fila con un interruptor y su explicación, dentro de una tarjeta.
+function FilaInterruptor({
+  nombre,
+  ayuda,
+  activo,
+  onCambiar,
+}: {
+  nombre: string;
+  ayuda: string;
+  activo: boolean;
+  onCambiar(valor: boolean): void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-3 rounded-cuadrado border border-line p-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-[15px] font-semibold text-ink">{nombre}</p>
+        <p id={id} className="text-[13px] text-meta">
+          {ayuda}
+        </p>
+      </div>
+      <Interruptor activo={activo} nombre={nombre} descritoPor={id} onCambiar={onCambiar} />
+    </div>
+  );
+}
+
+type ModoVenta = 'receta' | 'reventa';
+
 function FormularioPlato({
   plato,
   categorias,
@@ -309,28 +389,53 @@ function FormularioPlato({
   const [precio, setPrecio] = useState(plato ? String(plato.precio) : '');
   const diametroInicial = plato?.diametroCm != null ? String(plato.diametroCm) : '';
   const [diametro, setDiametro] = useState(diametroInicial);
-  const [fotoUrl, setFotoUrl] = useState(plato?.fotoUrl ?? '');
+  // La foto guardada (o recién subida) y si se pidió quitarla. Al editar, el
+  // archivo se sube apenas se elige; al crear, se guarda acá y se sube después
+  // de crear el plato, porque la subida necesita su id.
+  const [fotoGuardada, setFotoGuardada] = useState(plato?.fotoUrl ?? '');
+  const [quitada, setQuitada] = useState(false);
+  const [archivoNuevo, setArchivoNuevo] = useState<File | null>(null);
+  const [vistaPrevia, setVistaPrevia] = useState('');
+  useEffect(() => {
+    if (!archivoNuevo) {
+      setVistaPrevia('');
+      return;
+    }
+    const url = URL.createObjectURL(archivoNuevo);
+    setVistaPrevia(url);
+    return () => URL.revokeObjectURL(url);
+  }, [archivoNuevo]);
+  const fotoUrl = vistaPrevia || (quitada ? '' : fotoGuardada);
+  const { avisar } = useAvisos();
   const [disponible, setDisponible] = useState(plato?.disponible ?? true);
   const [activo, setActivo] = useState(plato?.activo ?? true);
+  const [modo, setModo] = useState<ModoVenta>(plato?.reventa ? 'reventa' : 'receta');
   const [insumoReventaId, setInsumoReventaId] = useState(plato?.reventa?.id ?? '');
   const { enviar, enviando, error } = useGuardar();
   const [subiendoFoto, setSubiendoFoto] = useState(false);
   const [errorFoto, setErrorFoto] = useState<string | null>(null);
   const { tienePermiso } = useSesion();
+  const idFormulario = useId();
+  const idAyudaModo = useId();
 
   async function subirFoto(e: ChangeEvent<HTMLInputElement>) {
     const archivo = e.target.files?.[0];
     e.target.value = '';
-    if (!archivo || !plato) return;
+    if (!archivo) return;
     setErrorFoto(null);
     if (archivo.size > LIMITE_FOTO_MB * 1024 * 1024) {
       setErrorFoto(`La foto puede pesar hasta ${LIMITE_FOTO_MB} MB`);
       return;
     }
+    if (!plato) {
+      setArchivoNuevo(archivo);
+      return;
+    }
     setSubiendoFoto(true);
     try {
       const actualizado = await subirArchivo<Plato>(`/platos/${plato.id}/foto`, archivo);
-      setFotoUrl(actualizado.fotoUrl ?? '');
+      setFotoGuardada(actualizado.fotoUrl ?? '');
+      setQuitada(false);
     } catch (err) {
       setErrorFoto(err instanceof ApiError ? err.message : 'No se pudo subir la foto');
     } finally {
@@ -342,6 +447,13 @@ function FormularioPlato({
   const porUnidad = insumos.datos?.filter(
     (i) => i.unidadBase === 'UNIDAD' && (i.activo || i.id === insumoReventaId),
   );
+  // Mismo criterio que la columna Receta de la lista. Un plato guardado como
+  // reventa todavía no admite receta.
+  const verReceta =
+    plato &&
+    !plato.reventa &&
+    tienePermiso('receta.ver') &&
+    (plato.tieneReceta || tienePermiso('receta.crear'));
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -351,153 +463,314 @@ function FormularioPlato({
       descripcion: descripcion || null,
       precio: aNumero(precio),
       diametroCm: diametro.trim() === '' ? null : aNumero(diametro),
-      // La foto subida ya está guardada y la API no acepta su ruta: se omite.
-      fotoUrl: fotoUrl.startsWith(PREFIJO_FOTO_SUBIDA) ? undefined : fotoUrl.trim() || null,
+      // Sin "Quitar" la foto no se toca: la subida ya está guardada y la API no
+      // acepta su ruta.
+      fotoUrl: quitada ? null : undefined,
       disponible,
-      // Sin permiso para ver insumos el campo no se muestra: no se toca.
-      ...(porUnidad && { insumoReventaId: insumoReventaId || null }),
+      // Sin permiso para ver insumos el bloque no se muestra: no se toca.
+      ...(porUnidad && {
+        insumoReventaId: modo === 'reventa' ? insumoReventaId || null : null,
+      }),
       ...(plato && { activo }),
     };
     const respuesta = plato
       ? await enviar<Plato>(`/platos/${plato.id}`, 'PUT', datos)
       : await enviar<Plato>('/platos', 'POST', datos);
-    if (respuesta) onGuardado(respuesta.datos, !plato);
+    if (!respuesta) return;
+    let guardado = respuesta.datos;
+    if (!plato && archivoNuevo) {
+      // El plato ya existe: si la foto falla, se avisa y se puede subir al editarlo.
+      setSubiendoFoto(true);
+      try {
+        guardado = await subirArchivo<Plato>(`/platos/${guardado.id}/foto`, archivoNuevo);
+      } catch (err) {
+        const motivo = err instanceof ApiError ? `: ${err.message}` : '';
+        avisar(`${guardado.nombre} se creó sin foto${motivo}. Podés subirla desde Editar.`);
+      } finally {
+        setSubiendoFoto(false);
+      }
+    }
+    onGuardado(guardado, !plato);
   }
 
-  return (
-    <Modal titulo={plato ? `Editar ${plato.nombre}` : 'Nuevo plato'} onCerrar={onCerrar}>
-      <form onSubmit={onSubmit} className="space-y-4">
-        <Campo etiqueta="Nombre">
-          <input
-            required
-            value={nombre}
-            onChange={(e) => setNombre(e.target.value)}
-            className={claseInput}
-          />
-        </Campo>
-        <div className="grid grid-cols-2 gap-3">
-          <Campo etiqueta="Categoría">
-            <select
-              required
-              value={categoriaId}
-              onChange={(e) => setCategoriaId(e.target.value)}
-              className={claseInput}
-            >
-              <option value="" disabled>
-                Elegí una
-              </option>
-              {categorias.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                </option>
-              ))}
-            </select>
-          </Campo>
-          <Campo etiqueta="Precio ($)">
-            <input
-              {...propsDecimal}
-              required
-              value={precio}
-              onChange={(e) => setPrecio(e.target.value)}
-              className={claseInput}
-            />
-          </Campo>
+  const pie = (
+    <div className="space-y-3">
+      <Aviso>{error}</Aviso>
+      <div className="flex justify-end gap-2">
+        {/* En el celular se cierra con la X: un solo botón a lo ancho. */}
+        <div className="hidden sm:block">
+          <Boton variante="secundario" onClick={onCerrar}>
+            Cancelar
+          </Boton>
         </div>
-        <Campo
-          etiqueta="Diámetro del plato (cm)"
-          ayuda={
-            plato?.modeloRa && diametro.trim() !== diametroInicial
-              ? 'El modelo publicado mantiene su tamaño hasta que vuelvas a escanear el plato'
-              : 'Opcional. Se usa para escanear el plato y mostrarlo a tamaño real.'
-          }
+        <Boton
+          type="submit"
+          form={idFormulario}
+          disabled={enviando || subiendoFoto}
+          className="min-h-12 w-full text-base font-semibold sm:min-h-9 sm:w-auto sm:text-sm"
         >
-          <input
-            {...propsDecimal}
-            value={diametro}
-            onChange={(e) => setDiametro(e.target.value)}
-            className={claseInput}
-          />
-        </Campo>
-        <Campo etiqueta="Descripción">
-          <textarea
-            rows={2}
-            value={descripcion}
-            onChange={(e) => setDescripcion(e.target.value)}
-            className={claseInput}
-          />
-        </Campo>
-        <Campo
-          etiqueta="Foto"
-          ayuda={
-            plato
-              ? 'Opcional. Subí una imagen JPG, PNG o WEBP de hasta 5 MB, o pegá un enlace (https://…).'
-              : 'Opcional. Pegá el enlace de una imagen (https://…). Para subirla desde la computadora, guardá el plato y editalo.'
-          }
-        >
-          <input
-            type="text"
-            value={fotoUrl}
-            onChange={(e) => setFotoUrl(e.target.value)}
-            className={claseInput}
-          />
-        </Campo>
-        {plato && (
-          <div className="flex flex-wrap items-center gap-3">
-            {fotoUrl && (
+          {enviando || (!plato && subiendoFoto)
+            ? 'Guardando…'
+            : plato
+              ? 'Guardar cambios'
+              : 'Crear plato'}
+        </Boton>
+      </div>
+    </div>
+  );
+
+  return (
+    <Modal
+      titulo={plato ? `Editar ${plato.nombre}` : 'Nuevo plato'}
+      onCerrar={onCerrar}
+      lateral
+      pie={pie}
+    >
+      <form id={idFormulario} onSubmit={onSubmit} className="space-y-7 pb-4 tabular-nums">
+        <Seccion titulo="Foto">
+          {/* Vista previa en 3:2, el mismo encuadre apaisado que usa la carta. */}
+          <div className="grid grid-cols-[144px_minmax(0,1fr)] items-center gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
+            {fotoUrl ? (
               <img
                 src={fotoUrl}
-                alt={`Foto de ${nombre}`}
-                className="size-16 rounded-control border border-line object-cover"
+                alt={`Foto de ${nombre || 'el plato'}`}
+                className="aspect-[3/2] w-full rounded-cuadrado border border-line object-cover"
+              />
+            ) : (
+              <div
+                aria-hidden
+                className="aspect-[3/2] w-full rounded-cuadrado border border-dashed border-line-strong bg-panel"
               />
             )}
-            <label className="inline-flex min-h-11 cursor-pointer items-center rounded-control border border-line-strong bg-surface px-3 text-sm font-medium text-text hover:bg-panel has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-accent/20 sm:min-h-9">
-              {subiendoFoto ? 'Subiendo…' : 'Subir foto'}
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={subiendoFoto}
-                onChange={subirFoto}
-                className="sr-only"
-              />
-            </label>
-            <Aviso>{errorFoto}</Aviso>
+            <div className="flex flex-col items-start gap-1 sm:gap-2">
+              <div className="flex flex-wrap gap-1 sm:gap-2">
+                <label className="inline-flex min-h-11 cursor-pointer items-center rounded-control border border-control bg-surface px-4 text-[15px] font-medium text-text hover:bg-panel has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-accent/20 sm:min-h-9 sm:px-3 sm:text-sm">
+                  {subiendoFoto && plato ? 'Subiendo…' : fotoUrl ? 'Cambiar foto' : 'Subir foto'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={subiendoFoto}
+                    onChange={subirFoto}
+                    className="sr-only"
+                  />
+                </label>
+                {fotoUrl && (
+                  <Boton
+                    variante="peligroFantasma"
+                    onClick={() => {
+                      // Una foto elegida y todavía sin subir solo se descarta.
+                      if (archivoNuevo) setArchivoNuevo(null);
+                      else setQuitada(true);
+                    }}
+                    className="min-h-11 text-[15px] sm:min-h-9 sm:text-sm"
+                  >
+                    Quitar
+                  </Boton>
+                )}
+              </div>
+              <p className="text-xs text-meta">
+                {plato ? '' : 'Opcional. '}JPG, PNG o WEBP de hasta {LIMITE_FOTO_MB} MB.
+              </p>
+            </div>
           </div>
-        )}
-        {porUnidad && (
-          <Campo
-            etiqueta="Se vende como viene"
-            ayuda={
-              plato?.tieneReceta
-                ? 'Tiene receta: para venderlo como viene, primero borrá la receta.'
-                : 'Para bebidas y otros productos que se venden sin preparar: cada venta descuenta 1 unidad del insumo.'
-            }
-          >
-            <select
-              value={insumoReventaId}
-              disabled={plato?.tieneReceta}
-              onChange={(e) => setInsumoReventaId(e.target.value)}
-              className={claseInput}
-            >
-              <option value="">No, se prepara con receta</option>
-              {porUnidad.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.nombre}
-                </option>
-              ))}
-            </select>
-          </Campo>
-        )}
-        <Casilla
-          etiqueta="Disponible (desmarcar si está agotado)"
-          checked={disponible}
-          onChange={setDisponible}
-        />
-        {plato && <Casilla etiqueta="Plato activo" checked={activo} onChange={setActivo} />}
+          <Aviso>{errorFoto}</Aviso>
+        </Seccion>
 
-        <Aviso>{error}</Aviso>
-        <Acciones onCerrar={onCerrar} enviando={enviando} />
+        <Seccion titulo="Datos del plato">
+          <div className="space-y-4">
+            <Campo etiqueta="Nombre">
+              <input
+                required
+                data-autofocus
+                value={nombre}
+                onChange={(e) => setNombre(e.target.value)}
+                className={claseInput}
+              />
+            </Campo>
+            <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-3 sm:grid-cols-2 sm:gap-4">
+              <Campo etiqueta="Categoría">
+                <select
+                  required
+                  value={categoriaId}
+                  onChange={(e) => setCategoriaId(e.target.value)}
+                  className={claseInput}
+                >
+                  <option value="" disabled>
+                    Elegí una
+                  </option>
+                  {categorias.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+              <Campo etiqueta="Precio">
+                <ConUnidad unidad="$" lado="izquierda">
+                  <input
+                    {...propsDecimal}
+                    required
+                    value={precio}
+                    onChange={(e) => setPrecio(e.target.value)}
+                    className={`${claseInput} pl-7 text-right`}
+                  />
+                </ConUnidad>
+              </Campo>
+            </div>
+            <Campo
+              etiqueta="Descripción"
+              ayuda="Opcional. Se muestra en la carta debajo del nombre."
+            >
+              <textarea
+                rows={2}
+                value={descripcion}
+                onChange={(e) => setDescripcion(e.target.value)}
+                className={`${claseInput} py-2`}
+              />
+            </Campo>
+          </div>
+        </Seccion>
+
+        {porUnidad && (
+          <Seccion titulo="Stock">
+            <div className="space-y-1.5">
+              <p aria-hidden className="text-sm font-medium text-text">
+                Modo de venta
+              </p>
+              <Segmentado<ModoVenta>
+                etiqueta="Modo de venta"
+                descritoPor={idAyudaModo}
+                completo
+                valor={modo}
+                onCambiar={setModo}
+                opciones={[
+                  { valor: 'receta', texto: 'Tiene receta' },
+                  {
+                    valor: 'reventa',
+                    texto: 'No tiene receta',
+                    deshabilitada: plato?.tieneReceta,
+                  },
+                ]}
+              />
+              <p id={idAyudaModo} className="text-xs text-meta">
+                {plato?.tieneReceta
+                  ? 'Tiene receta: para venderlo como viene, primero borrá la receta.'
+                  : modo === 'reventa'
+                    ? 'Se vende tal como llega, sin preparación.'
+                    : 'El stock se descuenta según los insumos de la receta.'}
+              </p>
+            </div>
+            {modo === 'reventa' ? (
+              <Campo
+                etiqueta="Insumo que se descuenta"
+                ayuda="Cada venta descuenta una unidad de este insumo."
+              >
+                <select
+                  required
+                  value={insumoReventaId}
+                  onChange={(e) => setInsumoReventaId(e.target.value)}
+                  className={claseInput}
+                >
+                  <option value="" disabled>
+                    Elegí un insumo
+                  </option>
+                  {porUnidad.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.nombre}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+            ) : (
+              verReceta && (
+                <Link
+                  to={`/panel/recetas/plato/${plato.id}`}
+                  className="inline-flex min-h-11 items-center gap-1.5 self-start rounded-control border border-control bg-surface px-3 text-[15px] font-medium text-text hover:bg-panel sm:min-h-9 sm:text-sm"
+                >
+                  {plato.tieneReceta ? 'Ver receta' : 'Configurar receta'}
+                  <ArrowRight aria-hidden className="size-4" />
+                </Link>
+              )
+            )}
+          </Seccion>
+        )}
+
+        <Seccion titulo="Ver en mi mesa">
+          <Campo
+            etiqueta="Diámetro del plato"
+            ayuda={
+              plato?.modeloRa && diametro.trim() !== diametroInicial
+                ? 'El modelo publicado mantiene su tamaño hasta que vuelvas a escanear el plato'
+                : 'Opcional. Se usa para escanear el plato y mostrarlo a tamaño real.'
+            }
+            className="max-w-[200px]"
+          >
+            <ConUnidad unidad="cm" lado="derecha">
+              <input
+                {...propsDecimal}
+                value={diametro}
+                onChange={(e) => setDiametro(e.target.value)}
+                className={`${claseInput} pr-11`}
+              />
+            </ConUnidad>
+          </Campo>
+        </Seccion>
+
+        <Seccion titulo="Estado">
+          <div className="space-y-2">
+            <FilaInterruptor
+              nombre="Disponible"
+              ayuda={
+                disponible
+                  ? 'Se puede pedir. Apagalo si se agota.'
+                  : 'Agotado: no aparece en la carta hasta que lo vuelvas a prender.'
+              }
+              activo={disponible}
+              onCambiar={setDisponible}
+            />
+            {plato && (
+              <FilaInterruptor
+                nombre="Plato activo"
+                ayuda={
+                  activo
+                    ? 'Aparece en las cartas donde está elegido.'
+                    : 'No aparece en ninguna carta hasta que lo actives.'
+                }
+                activo={activo}
+                onCambiar={setActivo}
+              />
+            )}
+          </div>
+        </Seccion>
       </form>
     </Modal>
+  );
+}
+
+// Campo con una unidad fija dentro ($ a la izquierda, cm a la derecha). Pasa
+// las props de Campo (id, descripción) al input.
+function ConUnidad({
+  unidad,
+  lado,
+  children,
+  ...props
+}: {
+  unidad: string;
+  lado: 'izquierda' | 'derecha';
+  children: ReactElement<Record<string, unknown>>;
+}) {
+  return (
+    <div className="relative">
+      {cloneElement(children, props)}
+      <span
+        aria-hidden
+        className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-[16px] text-meta sm:text-sm ${
+          lado === 'izquierda' ? 'left-3' : 'right-3'
+        }`}
+      >
+        {unidad}
+      </span>
+    </div>
   );
 }
 

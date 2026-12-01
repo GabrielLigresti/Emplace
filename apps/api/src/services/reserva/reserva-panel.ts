@@ -17,5 +17,6 @@ export function aReservaPanel(fila: FilaReservaPanel, ahora: Date): ReservaPanel
     cerrable: fila.estado === 'ACTIVA',
     pagoEnCurso: fila.estado === 'ACTIVA' && fila.pagoEnCurso,
     cancelable: fila.estado === 'PENDIENTE' && ahora <= limiteDeLlegada(ctx),
+    llegadaEn: fila.llegadaEn?.toISOString() ?? null,
   };
 }

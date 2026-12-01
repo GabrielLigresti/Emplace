@@ -1,5 +1,5 @@
 ---
-name: PGIM
+name: Emplace
 description: Gestión de restaurantes multi-sucursal; la landing, la carta del comensal y las pantallas del restaurante sobre un mismo sistema Clásico.
 colors:
   papel: "#f3f2f2"
@@ -79,10 +79,16 @@ typography:
     lineHeight: "1.06"
     letterSpacing: "-0.01em"
   texto-clasico:
-    fontFamily: "Lora, Georgia, serif"
+    fontFamily: "Urbanist Variable, ui-sans-serif, system-ui, sans-serif"
     fontSize: "17px"
     fontWeight: 400
     lineHeight: "28px"
+  etiqueta-clasica:
+    fontFamily: "Urbanist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "12px"
+    fontWeight: 600
+    lineHeight: "1"
+    letterSpacing: "0.12em"
 rounded:
   clasico: "4px"
   control: "10px"
@@ -214,7 +220,7 @@ components:
     height: "44px"
 ---
 
-# Design System: PGIM
+# Design System: Emplace
 
 ## Overview
 
@@ -224,15 +230,20 @@ Todo a mano y en su lugar. Papel gris cálido de fondo, tarjetas blancas encima,
 
 Toda la app usa el **registro Clásico**: papel, tinta y dorado. Cambia la tipografía según quién mira:
 
-- **La landing pública** (`/`) es la versión editorial: Cormorant Garamond y Lora, héroe con foto y modelos 3D (ver "Registro Clásico").
-- **El comensal** es "La mesa puesta" en el celular: Urbanist, tarjetas blancas con la foto arriba y densidad cómoda de 44 px. La carta y la ficha del plato siguen al pie de la letra el diseño de Claude Design (hoja dorada clara, Cormorant Garamond y Lora) y muestran la espera promedio del plato cuando hay pedidos suficientes.
+- **La landing pública** (`/`) es la versión editorial: títulos en Cormorant Garamond, texto en Urbanist, héroe con foto y modelos 3D (ver "Registro Clásico").
+- **El comensal** es "La mesa puesta" en el celular: Urbanist, tarjetas blancas con la foto arriba y densidad cómoda de 44 px. La carta y la ficha del plato siguen los lineamientos de la landing (hoja dorada clara, títulos en Cormorant Garamond y texto en Urbanist) y muestran la espera promedio del plato cuando hay pedidos suficientes.
 - **El restaurante** (panel, cocina y salón) sigue la filosofía de **"El buen mozo"**: claro, rápido y amable, con jerarquía tipográfica fuerte en Urbanist y la acción siguiente siempre escrita, porque se lee de pie, a distancia y con apuro.
 
 Tema claro único, sin modo oscuro.
 
+### Marca
+- **Logo Emplace** (`public/marca/emplace-logo.png`): solo donde el usuario todavía no está dentro de un restaurante. Va a 64 px de alto en el encabezado de la landing, a 80 px centrado sobre el login y a 44 px en el encabezado del comensal sin sesión, siempre sobre papel o blanco y con `alt="Emplace"`. La pestaña y la vista previa de los links usan el favicon y `og-emplace.png`.
+- **Dentro de una sucursal** no aparece el logo Emplace: el encabezado muestra el nombre del restaurante y la sucursal, o el saludo si hay sesión.
+- **Panel:** sin marca; la barra lateral no lleva logo.
+
 **Key Characteristics:**
 - Un solo acento, el Dorado Hondo, en todas las pantallas.
-- Urbanist en el panel y el comensal, hoy de 400 a 600 (700–800 pendiente, para los títulos del comensal). Cormorant Garamond y Lora en la landing, la carta y la ficha del plato.
+- Dos fuentes en toda la app: Urbanist para todo el texto, de 400 a 600 (700–800 pendiente, para los títulos del comensal), y Cormorant Garamond solo para los títulos y botones de la landing, la carta y la ficha del plato.
 - Tres densidades: compacta (36 px) en escritorio, comensal (44 px) en el celular, táctil (48 px) en cocina y salón.
 - Estados siempre con tono, ícono y texto; el OK es azul.
 - Una sola sombra, solo para lo que flota.
@@ -271,8 +282,8 @@ Papel gris cálido, tinta y un dorado para la acción, con tres tonos de estado 
 
 ### Estados
 - **Azul Listo** (#1d5fb4) sobre **#eaf1fb**: OK, Listo, Aprobado, Confirmada, mesa libre, reserva finalizada, guardado con éxito.
-- **Naranja Aviso** (#a24f00) sobre **#fff1e0**: en riesgo, demorado, inasistencia. Se parece al dorado y al rojo en luminancia, así que nunca va solo: siempre con ícono y texto (en Cocina, "Demorado" y "Muy demorado" se leen escritos). La inasistencia del comensal va en este tono, sin rojo, para no reprochar.
-- **Rojo Falta** (#b91c1c) sobre **#fef2f2**: faltante, error, cancelado, rechazado.
+- **Naranja Aviso** (#a24f00) sobre **#fff1e0**: en riesgo, demorado, reserva «No asistió». Se parece al dorado y al rojo en luminancia, así que nunca va solo: siempre con ícono y texto (en Cocina, "Demorado" y "Muy demorado" se leen escritos). La inasistencia del comensal va en este tono, sin rojo, para no reprochar.
+- **Rojo Falta** (#b91c1c) sobre **#fef2f2**: faltante, error, reserva cancelada, rechazado.
 
 ### Categoría de rol
 - **Colores de categoría de rol** (Mozo #2f6f8f, Cocinero #9b3d2b, Otro #6b5b95): punto de 12 px junto al nombre del rol; nunca texto, fondo de botón ni estado. No cambian con el tema.
@@ -289,20 +300,21 @@ Los valores de `@theme` fuera de `.tema-staff`: Verde Albahaca #16756b (hondo #1
 
 ## Registro Clásico (landing pública)
 
-La landing (`/`) es la versión más editorial del sistema: papel, tinta, el dorado para lo que se toca y dos serifs. Se apoya en el sistema "Classical" del diseño de Claude Design. Los radios propios son `radius-clasico` (4 px) y `radius-hero` (20 px).
+La landing (`/`) es la versión más editorial del sistema: papel, tinta, el dorado para lo que se toca y una serif para los títulos. La carta y la ficha del plato siguen los mismos lineamientos tipográficos. Se apoya en el sistema "Classical" del diseño de Claude Design. Los radios propios son `radius-clasico` (4 px) y `radius-hero` (20 px).
 
 ### Tipografía
-- **Títulos:** Cormorant Garamond. Display a 84 px en escritorio y 52 px en celular, siempre en peso 400; los títulos de ficha y botones, en 600. Cormorant se queda en 600 como máximo, porque es fina.
-- **Texto:** Lora, 15,5 a 17 px con interlineado de 28 px. Las etiquetas de sección van en Lora de 13 px, mayúsculas y 0,08 em de tracking, en Dorado Hondo.
-- Se cargan con `@fontsource` (pesos 400 y 600); la pila de respaldo es Georgia.
-- `/inicio` del comensal reusa el buscador de la landing con Urbanist (clase `tipografia-app`).
+- **Títulos y botones:** Cormorant Garamond, siempre en peso 400: display a 84 px en escritorio y 52 px en celular, títulos de sección, nombres de platos, modelos y restaurantes, y el texto de los botones. Se carga solo el peso 400 con `@fontsource`; la pila de respaldo es Georgia. Las cifras van de caja alta (`lining-nums`, global en `.font-titulo`), porque las de caja baja se confunden con letras, y los nombres de plato llevan `text-wrap: balance`.
+- **Texto:** Urbanist, 16 a 17 px con interlineado de 28 px. Las etiquetas de sección (y la categoría en la ficha del plato) van en Urbanist 600 de 12 px, mayúsculas y 0,12 em de tracking, en Dorado Hondo (`etiqueta-clasica`). Los campos y las pestañas de categoría de la carta también van en Urbanist: Cormorant es solo para títulos y botones; la pestaña activa se marca con peso 600 y el borde inferior, no con otra fuente.
+- `/inicio` del comensal reusa el buscador de la landing todo en Urbanist, títulos incluidos (clase `tipografia-app`); ahí los botones y nombres vuelven a peso 600.
+
+**The Two Fonts Rule.** La app usa como máximo dos familias: Urbanist y Cormorant Garamond. Una tercera fuente, aunque sea para un solo elemento, diluye la identidad; un énfasis nuevo se resuelve con tamaño, peso o color dentro de estas dos.
 
 ### Formas y componentes
-- **Botones:** esquinas de 12 px (`rounded-cuadrado`), 44 px de alto, texto en Cormorant 600 de 16 px (la acción fija de la carta y la ficha: 56 px y 18 px, como el diseño de Claude Design). Principal en Dorado Hondo con texto blanco; secundario en Papel Hondo con texto Dorado Hondo y flecha "→". Sin sombra, sin borde.
-- **Campos y fichas:** borde de 1 px en la Línea Clásica y esquina de 4 px, fondo transparente; el campo enfocado toma borde Dorado.
+- **Botones:** esquinas de 12 px (`rounded-cuadrado`), 44 px de alto, texto en Cormorant 400 de 18 px (la acción fija de la carta y la ficha: 56 px de alto). Con menos de 18 px el trazo de Cormorant 400 se pierde. Principal en Dorado Hondo con texto blanco; secundario en Papel Hondo con texto Dorado Hondo y flecha "→". Sin sombra, sin borde.
+- **Campos y fichas:** borde de 1 px en la Línea Clásica y esquina de 4 px, fondo transparente, texto en Urbanist de 16 px; el campo enfocado toma borde Dorado.
 - **Héroe:** foto a la derecha con esquinas de 20 px a la izquierda en escritorio; en celular, la foto ocupa todo el fondo con un velo oscuro y el texto va en blanco.
-- **Fichas de modelos 3D:** 300 px de alto, nombre debajo en Cormorant 24 px y botón "Ver en mi mesa" dentro del recuadro. El carrusel se desliza con el dedo en celular; las flechas existen solo en escritorio.
-- **Resultados de búsqueda:** sin tarjeta. Foto de la sucursal arriba, en 16:9 con esquina de 4 px; después, nombre en Cormorant, datos en Lora chico y dos botones. Sin foto, o si no carga, queda solo el texto.
+- **Fichas de modelos 3D:** 300 px de alto, nombre debajo en Cormorant 24 px y botón "Ver en mi mesa" dentro del recuadro. El carrusel se desliza con el dedo en celular; las flechas existen solo en escritorio. Los modelos de muestra son CC BY 4.0 y sus créditos van en el pie de la landing.
+- **Resultados de búsqueda:** sin tarjeta. Foto de la sucursal arriba, en 16:9 con esquina de 4 px; después, nombre en Cormorant, datos en Urbanist chico y dos botones. Sin foto, o si no carga, queda solo el texto.
 
 ### Reglas del registro
 **The Mobile Trim Rule.** En el celular se oculta lo que no funciona con el dedo o repite otro control (flechas del carrusel, menú sin destino, el botón "Reservar mesa" de la barra cuando el héroe ya lo tiene). No se achica ni se apila: se saca.
@@ -311,12 +323,12 @@ La landing (`/`) es la versión más editorial del sistema: papel, tinta, el dor
 
 ## Typography
 
-**Alcance:** esta sección rige el panel y el comensal; la landing, la carta y la ficha del plato usan la tipografía del registro Clásico (arriba).
+**Alcance:** esta sección rige el panel y el comensal; la landing, la carta y la ficha del plato suman Cormorant Garamond para títulos y botones (registro Clásico, arriba).
 
 **Display Font:** Urbanist Variable (con ui-sans-serif, system-ui)
 **Body Font:** Urbanist Variable (con ui-sans-serif, system-ui)
 
-**Character:** una geométrica amable de una sola familia: redonda y abierta en el texto, compacta y firme en los títulos (hoy 600; 700–800 pendiente). Las cifras van tabulares en toda la app.
+**Character:** en el panel, una geométrica amable de una sola familia (en la landing, la carta y la ficha se suma Cormorant para títulos y botones): redonda y abierta en el texto, compacta y firme en los títulos (hoy 600; 700–800 pendiente). Las cifras van tabulares en toda la app.
 
 ### Hierarchy
 - **Display** (600, 26px, 30px): títulos de las pantallas del comensal.
@@ -383,6 +395,16 @@ Esquinas suaves y consistentes: 10 px en controles, 12 px en botones de ícono, 
 - **Panel:** barra lateral blanca; el ítem activo va en Dorado Suave con texto Dorado Oscuro y el ícono en Dorado Hondo. En tablet, ícono arriba y texto chico debajo.
 - **Comensal:** pestañas inferiores blancas con borde superior, ícono y texto; la activa en Dorado Oscuro y peso 600, con un óvalo del acento al 20 % detrás del ícono. "Mi cuenta" es siempre la última.
 
+### Avisos
+- **Confirmación** (`AvisoEmergente`): píldora oscura abajo a la derecha que confirma una acción del propio usuario ("Mesa 6 activada"), con "Deshacer" si se puede revertir. Se cierra sola a los 5 s.
+- **Alerta** (`AvisosAlertas`): tarjeta blanca de 16 px, borde Línea y `shadow-flotante`, con ícono en un círculo del tono suave, etiqueta del tipo, "hace N min", título, contexto y una acción. Avisa algo que pasó sin que el usuario lo hiciera: inasistencias, faltantes de stock, platos sin receta y modelos 3D listos para revisar. No se cierra sola.
+  - **Tono por tipo, no por severidad:** stock insuficiente en Rojo Falta; plato sin receta e inasistencia en Naranja Aviso; modelo 3D en dorado, con la acción primaria y "Más tarde".
+  - **Orden:** primero las alertas y después los modelos 3D; en cada grupo, de la más nueva a la más vieja. La pila queda debajo de los modales y se esconde en el celular mientras el menú está abierto.
+  - **Escritorio:** columna de 384 px arriba a la derecha, bajo el encabezado, con hasta 3 tarjetas. Si hay más alertas, una sola tarjeta "Llegaron N alertas nuevas" con "Ver todas"; los modelos 3D no se agrupan. Si quedan avisos fuera de la pila, una línea de texto debajo ("y N avisos más", 13 px en Meta), no una tarjeta.
+  - **Celular:** una tarjeta a lo ancho con una píldora neutra "1 de N", aparte de la antigüedad, y hasta dos tarjetas apiladas detrás (10 y 20 px más abajo, con borde Línea fuerte y sombra) para que se lean como tarjetas; cerrar muestra la siguiente. Botones de 44 px.
+  - **Tarjeta:** el ícono queda a la izquierda de la etiqueta y el título; el cuerpo y los botones ocupan todo el ancho debajo.
+  - Cerrar el aviso no resuelve la alerta: el contador junto a "Alertas" (píldora del acento; campana en el encabezado del celular) cuenta las sin resolver.
+
 ### Estado
 Etiqueta en píldora con ícono, texto y tono; la única fuente es `lib/estados.ts` y ninguna pantalla elige el color a mano.
 
@@ -392,7 +414,7 @@ Etiqueta en píldora con ícono, texto y tono; la única fuente es `lib/estados.
 - **Do** usar el Dorado Hondo solo en acciones, navegación activa, foco y estados en curso.
 - **Do** usar los tokens semánticos (`accent`, `panel`, `meta`…) en las pantallas de la app y los Clásicos (`dorado-700`, `papel`…) solo en la landing, la carta y la ficha del plato.
 - **Do** acompañar cada estado con ícono y texto, y usar Azul Listo (#1d5fb4) para OK.
-- **Do** escribir la acción siguiente en el restaurante ("Marcar listo", "Activar mesa") en lugar de dejar un ícono solo.
+- **Do** escribir la acción siguiente en el restaurante ("Marcar listo", "Marcar llegada") en lugar de dejar un ícono solo.
 - **Do** apoyar las tarjetas blancas sobre el papel o el Papel Hondo.
 - **Do** respetar las alturas por densidad: 36, 44 y 48 px.
 
@@ -404,3 +426,10 @@ Etiqueta en píldora con ícono, texto y tono; la única fuente es `lib/estados.
 - **Don't** dejar el Naranja Aviso sin ícono y texto.
 - **Don't** poner sombra a tarjetas apoyadas.
 - **Don't** usar modo oscuro: el tema es claro único.
+
+## Future Expansions
+
+Fuera del alcance actual; no se implementan hasta que se decida la expansión.
+
+- **Logo del restaurante:** iría arriba de la barra lateral del panel y en el encabezado del comensal dentro de la sucursal, en lugar del nombre escrito. Sin logo cargado, se mantiene el comportamiento actual.
+- **Color del restaurante:** reemplazaría los tokens `accent`, `accent-hover`, `accent-ink` y `accent-soft` dentro de `.tema-staff` para ese restaurante, sin tocar la landing ni los estados. El color elegido tendría que pasar AA con texto blanco; si no, se queda el Dorado Hondo.
