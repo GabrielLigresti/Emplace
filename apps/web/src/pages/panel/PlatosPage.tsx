@@ -528,17 +528,18 @@ function FormularioPlato({
     >
       <form id={idFormulario} onSubmit={onSubmit} className="space-y-7 pb-4 tabular-nums">
         <Seccion titulo="Foto">
-          <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-4 sm:grid-cols-[120px_minmax(0,1fr)]">
+          {/* Vista previa en 3:2, el mismo encuadre apaisado que usa la carta. */}
+          <div className="grid grid-cols-[144px_minmax(0,1fr)] items-center gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
             {fotoUrl ? (
               <img
                 src={fotoUrl}
                 alt={`Foto de ${nombre || 'el plato'}`}
-                className="size-24 rounded-cuadrado border border-line object-cover sm:size-30"
+                className="aspect-[3/2] w-full rounded-cuadrado border border-line object-cover"
               />
             ) : (
               <div
                 aria-hidden
-                className="size-24 rounded-cuadrado border border-dashed border-line-strong bg-panel sm:size-30"
+                className="aspect-[3/2] w-full rounded-cuadrado border border-dashed border-line-strong bg-panel"
               />
             )}
             <div className="flex flex-col items-start gap-1 sm:gap-2">
