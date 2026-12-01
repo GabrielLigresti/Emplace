@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { BellOff, CircleAlert, TriangleAlert } from 'lucide-react';
 import { EVENTOS_SOCKET, tiposAlertaVisibles, type AlertaPanel } from '@pgim/shared';
 import { useSesion } from '../../auth/SesionProvider';
-import { useAvisos } from '../../components/AvisoEmergente';
 import { Aviso, Boton, EncabezadoPagina, EstadoCarga, Vacio } from '../../components/ui';
 import { ApiError, api } from '../../lib/api';
+import { TEXTOS_ALERTA, useAlertasPanel } from '../../lib/alertas';
 import { formatoHora } from '../../lib/formato';
 import { useEventoSocket } from '../../lib/socket';
 import { useRecurso } from '../../lib/useRecurso';
@@ -15,18 +15,12 @@ const SEVERIDAD = {
   INFO: { icono: CircleAlert, clase: 'text-meta', texto: 'Aviso' },
 } as const;
 
-const CONTEXTO: Record<AlertaPanel['tipo'], string> = {
-  STOCK_INSUFICIENTE: 'Se rechazó un pedido por falta de stock',
-  PLATO_SIN_RECETA: 'El pedido se confirmó sin descontar stock',
-  INASISTENCIA: 'Reserva vencida',
-};
-
 // Alertas de la sucursal de trabajo: pedidos rechazados por falta de un
 // insumo, platos que se pidieron sin receta (con stock.registrar) y reservas a
 // las que el comensal no llegó (con reserva.ver). Llegan en vivo.
 export function AlertasPage() {
   const { sesion } = useSesion();
-  const { avisar } = useAvisos();
+  const { quitar } = useAlertasPanel();
   const recurso = useRecurso<AlertaPanel[]>('/alertas');
   const [alertas, setAlertas] = useState<AlertaPanel[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +35,6 @@ export function AlertasPage() {
   useEventoSocket<AlertaPanel>(EVENTOS_SOCKET.alertaNueva, (alerta) => {
     if (!tipos.includes(alerta.tipo)) return;
     setAlertas((lista) => (lista.some((a) => a.id === alerta.id) ? lista : [alerta, ...lista]));
-    avisar(alerta.descripcion);
   });
 
   async function resolver(alerta: AlertaPanel) {
@@ -49,6 +42,7 @@ export function AlertasPage() {
     try {
       await api(`/alertas/${alerta.id}/resolver`, { method: 'POST' });
       setAlertas((lista) => lista.filter((a) => a.id !== alerta.id));
+      quitar(alerta.id);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'No se pudo marcar la alerta');
     }
@@ -96,7 +90,7 @@ export function AlertasPage() {
                     {a.descripcion}
                   </p>
                   <p className="text-sm text-meta">
-                    {CONTEXTO[a.tipo]} · {formatoHora(a.creadaEn)} h
+                    {TEXTOS_ALERTA[a.tipo].contexto} · {formatoHora(a.creadaEn)} h
                   </p>
                 </div>
                 <Boton variante="tonal" onClick={() => void resolver(a)}>

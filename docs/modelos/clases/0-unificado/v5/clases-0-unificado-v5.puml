@@ -20,6 +20,7 @@
 ' Menor (04/11): Verificador.verificar recibe los pronósticos de la semana; TipoAlerta suma INASISTENCIA (CU-21).
 ' Menor (04/11, Hito 8): Sucursal.barrio con el enum Barrio (48 barrios de CABA) para el filtro del buscador.
 ' Menor (24/11): Sucursal.fotoUrl opcional, para la foto de los resultados del buscador.
+' Menor (30/11): TareaProcesarEscaneos publica ESCANEO_EN_REVISION (TipoEvento) al dejar un escaneo listo para revisar; NotificadorStaff avisa solo al empleado que escaneó.
 ' PNG a 88 dpi (antes 96, 103, 104, 105, 110 y 125) para no superar 25 MP (límite de imágenes de Google Docs). Para imprimir o hacer zoom, usar el PDF/SVG vectorial.
 top to bottom direction
 skinparam dpi 88
@@ -748,6 +749,7 @@ package "Enumeraciones" as PEN {
     STOCK_INSUFICIENTE
     ALERTA_CREADA
     PLANIFICACION_CONFIRMADA
+    ESCANEO_EN_REVISION
     VISITA_REGISTRADA
     PUNTOS_ACREDITADOS
     BENEFICIO_DESBLOQUEADO
@@ -822,6 +824,7 @@ Reserva ..> BusEventos : publica
 Pedido ..> BusEventos : publica
 Pago ..> BusEventos : publica
 CuentaMesa ..> BusEventos : publica
+TareaProcesarEscaneos ..> BusEventos : publica ESCANEO_EN_REVISION
 BusEventos <.. CuentaFidelidad : publica progreso
 BusEventos --> EventoDominio : distribuye
 BusEventos "1" o-- "*" Suscriptor

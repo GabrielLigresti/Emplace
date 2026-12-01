@@ -395,6 +395,16 @@ Esquinas suaves y consistentes: 10 px en controles, 12 px en botones de ícono, 
 - **Panel:** barra lateral blanca; el ítem activo va en Dorado Suave con texto Dorado Oscuro y el ícono en Dorado Hondo. En tablet, ícono arriba y texto chico debajo.
 - **Comensal:** pestañas inferiores blancas con borde superior, ícono y texto; la activa en Dorado Oscuro y peso 600, con un óvalo del acento al 20 % detrás del ícono. "Mi cuenta" es siempre la última.
 
+### Avisos
+- **Confirmación** (`AvisoEmergente`): píldora oscura abajo a la derecha que confirma una acción del propio usuario ("Mesa 6 activada"), con "Deshacer" si se puede revertir. Se cierra sola a los 5 s.
+- **Alerta** (`AvisosAlertas`): tarjeta blanca de 16 px, borde Línea y `shadow-flotante`, con ícono en un círculo del tono suave, etiqueta del tipo, "hace N min", título, contexto y una acción. Avisa algo que pasó sin que el usuario lo hiciera: inasistencias, faltantes de stock, platos sin receta y modelos 3D listos para revisar. No se cierra sola.
+  - **Tono por tipo, no por severidad:** stock insuficiente en Rojo Falta; plato sin receta e inasistencia en Naranja Aviso; modelo 3D en dorado, con la acción primaria y "Más tarde".
+  - **Orden:** primero las alertas y después los modelos 3D; en cada grupo, de la más nueva a la más vieja. La pila queda debajo de los modales y se esconde en el celular mientras el menú está abierto.
+  - **Escritorio:** columna de 384 px arriba a la derecha, bajo el encabezado, con hasta 3 tarjetas. Si hay más alertas, una sola tarjeta "Llegaron N alertas nuevas" con "Ver todas"; los modelos 3D no se agrupan. Si quedan avisos fuera de la pila, una línea de texto debajo ("y N avisos más", 13 px en Meta), no una tarjeta.
+  - **Celular:** una tarjeta a lo ancho con una píldora neutra "1 de N", aparte de la antigüedad, y hasta dos tarjetas apiladas detrás (10 y 20 px más abajo, con borde Línea fuerte y sombra) para que se lean como tarjetas; cerrar muestra la siguiente. Botones de 44 px.
+  - **Tarjeta:** el ícono queda a la izquierda de la etiqueta y el título; el cuerpo y los botones ocupan todo el ancho debajo.
+  - Cerrar el aviso no resuelve la alerta: el contador junto a "Alertas" (píldora del acento; campana en el encabezado del celular) cuenta las sin resolver.
+
 ### Estado
 Etiqueta en píldora con ícono, texto y tono; la única fuente es `lib/estados.ts` y ninguna pantalla elige el color a mano.
 
