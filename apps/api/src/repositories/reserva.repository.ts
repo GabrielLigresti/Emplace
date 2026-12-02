@@ -310,7 +310,7 @@ export const reservaRepository: ReservaRepository = {
     return prisma.$transaction(async (tx) => {
       // La alta de reservas es del comensal, sin tenant: se acota por la sucursal
       // de la reserva. FOR SHARE alcanza: las altas no se bloquean entre sí y el
-      // FOR UPDATE del guardado de la sucursal sí espera a las que están en curso
+      // FOR NO KEY UPDATE del guardado de la sucursal sí espera a las que están en curso
       // (y las ve al cancelar). Va antes de releer los servicios y los días de
       // cierre, que se leen en una consulta aparte para ver lo que confirmó el guardado.
       await tx.$queryRaw`SELECT id FROM sucursal WHERE id = ${datos.sucursalId}::uuid FOR SHARE`;
