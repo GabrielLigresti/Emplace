@@ -10,10 +10,10 @@ import { fechaConDia, type DiaConVenta } from './diasPeriodo';
 import { mejorPunto, type Serie } from './seriesVentas';
 import { useAncho } from './useAncho';
 
-const MARGEN = { arriba: 24, derecha: 12, abajo: 26, izquierda: 52 };
+const MARGEN = { arriba: 28, derecha: 12, abajo: 26, izquierda: 52 };
 const SIN_VENTAS = 'Sin ventas registradas';
-// Ancho aproximado del texto de la banda, a 11 px, para no pisar un rótulo con otro.
-const ANCHO_ROTULO = 128;
+// Ancho aproximado de un carácter del rótulo "Mejor día", a 12 px y peso 600.
+const ANCHO_CARACTER = 6.8;
 
 const compacto = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 });
 const diaCorto = (fecha: string) => formatoFecha(fecha).slice(0, 5);
@@ -27,6 +27,15 @@ function escala(maximo: number): { tope: number; marcas: number[] } {
   const marcas: number[] = [];
   for (let v = 0; v < maximo + paso; v += paso) marcas.push(v);
   return { tope: marcas[marcas.length - 1] ?? 1, marcas };
+}
+
+// Cada cuántos días va una fecha en el eje: fijo según el largo del período, para que las
+// fechas no cambien de lugar al mover el ancho. Con 7 días o menos, todos; en pantallas angostas
+// el paso se duplica (salvo con 7 días o menos).
+function pasoEjeX(dias: number, angosto: boolean): number {
+  if (dias <= 7) return 1;
+  const base = dias <= 14 ? 2 : dias <= 31 ? 7 : dias <= 100 ? 14 : 30;
+  return angosto ? base * 2 : base;
 }
 
 // Tramos consecutivos de días (índices) donde `cumple` es verdadero.
@@ -44,14 +53,16 @@ function tramos(largo: number, cumple: (i: number) => boolean): [number, number]
   return resultado;
 }
 
-// Una línea por serie, cortada en los días sin pagos (no baja a cero), con la banda de esos
-// días arriba del área de trazado. Se enfoca con Tab y se recorre con las flechas; el aviso del
-// día activo es un `role="status"`, hermano del gráfico. "Ver como tabla" es la alternativa.
+// Una línea por serie, cortada en los días sin pagos (no baja a cero), con una banda de fondo
+// en esos días (la leyenda de la página explica qué es). Se enfoca con Tab y se recorre con las
+// flechas; el aviso del día activo, hermano del gráfico, solo se anuncia cuando el día se mueve
+// con el teclado. "Ver como tabla" es la alternativa.
 export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: string }) {
   const [ref, ancho] = useAncho<HTMLDivElement>(480);
   const [activo, setActivo] = useState<number | null>(null);
+  const [teclado, setTeclado] = useState(false);
   const avisoRef = useRef<HTMLDivElement>(null);
-  const [anchoAviso, setAnchoAviso] = useState(0);
+  const [medidaAviso, setMedidaAviso] = useState({ ancho: 0, alto: 0 });
 
   const alto = ancho < 420 ? 240 : 280;
   const dias = series[0]!.dias;
@@ -68,33 +79,32 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
 
   // Días sin pagos en todas las series del período: banda de fondo.
   const sinVentas = tramos(n, (i) => principales.every((s) => s.dias[i]?.monto === null));
-  const rotulos: { x: number; ancla: 'start' | 'end' }[] = [];
-  let ultimoFin = -Infinity;
-  const bandas = sinVentas.map(([a, b]) => {
-    const izq = Math.max(x(a) - paso / 2, MARGEN.izquierda);
-    const der = Math.min(x(b) + paso / 2, ancho - MARGEN.derecha);
-    // El rótulo sale por el lado con más lugar y se omite si pisaría al anterior.
-    const haciaIzquierda = (izq + der) / 2 > ancho / 2;
-    const desdeX = haciaIzquierda ? der - ANCHO_ROTULO : izq;
-    if (desdeX > ultimoFin) {
-      rotulos.push({ x: haciaIzquierda ? der : izq, ancla: haciaIzquierda ? 'end' : 'start' });
-      ultimoFin = desdeX + ANCHO_ROTULO;
-    }
-    return { izq, der };
-  });
+  const bandas = sinVentas.map(([a, b]) => ({
+    izq: Math.max(x(a) - paso / 2, MARGEN.izquierda),
+    der: Math.min(x(b) + paso / 2, ancho - MARGEN.derecha),
+  }));
 
-  // Unas cinco fechas en el eje, sin que se pisen.
-  const cantidadMarcasX = Math.min(n, ancho < 480 ? 3 : 6);
-  const indicesX =
-    n <= 1
-      ? [0]
-      : Array.from({ length: cantidadMarcasX }, (_, k) =>
-          Math.round((k * (n - 1)) / (cantidadMarcasX - 1)),
-        );
+  const pasoX = pasoEjeX(n, ancho < 480);
+  const indicesX = Array.from({ length: Math.ceil(n / pasoX) }, (_, k) => k * pasoX);
 
   const mejor = mejorPunto(series);
+  // El rótulo va arriba del punto más alto (ahí no pasa ninguna línea) y se acomoda hacia el
+  // lado con lugar, para no pisar el eje Y ni salirse de la tarjeta.
+  const rotuloMejor = mejor
+    ? `Mejor día: ${principales.length > 1 ? `${mejor.serie.nombre}, ` : ''}${fechaConDia(mejor.fecha)}`
+    : '';
+  const mitadMejor = (rotuloMejor.length * ANCHO_CARACTER) / 2;
+  const anclaMejor =
+    !mejor || n <= 1
+      ? 'middle'
+      : x(mejor.indice) - mitadMejor < MARGEN.izquierda
+        ? 'start'
+        : x(mejor.indice) + mitadMejor > ancho - MARGEN.derecha
+          ? 'end'
+          : 'middle';
 
   const alMover = (e: PointerEvent<SVGSVGElement>) => {
+    setTeclado(false);
     const caja = e.currentTarget.getBoundingClientRect();
     const rel = (e.clientX - caja.left - MARGEN.izquierda) / interior;
     setActivo(Math.min(Math.max(Math.round(rel * (n - 1)), 0), n - 1));
@@ -104,6 +114,7 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
       setActivo(null);
       return;
     }
+    setTeclado(true);
     const salto = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (e.key === 'Home') setActivo(0);
     else if (e.key === 'End') setActivo(n - 1);
@@ -116,18 +127,29 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
   };
 
   const dia = activo !== null ? dias[activo] : undefined;
-  const sinVentasActivo =
-    activo !== null && principales.every((s) => s.dias[activo]?.monto === null);
 
-  // El aviso se mide para dejarlo dentro de los bordes de la tarjeta.
+  // El aviso se mide para dejarlo junto al punto, dentro de la tarjeta y sin tapar el eje Y.
   useLayoutEffect(() => {
-    if (avisoRef.current) setAnchoAviso(avisoRef.current.offsetWidth);
+    if (avisoRef.current) {
+      setMedidaAviso({ ancho: avisoRef.current.offsetWidth, alto: avisoRef.current.offsetHeight });
+    }
   }, [activo, ancho]);
-  const mitad = anchoAviso / 2;
+  const maxAviso = Math.max(ancho - MARGEN.izquierda - 8, 0);
+  const mitad = medidaAviso.ancho / 2;
+  const minIzquierda = MARGEN.izquierda + 4 + mitad;
   const izquierdaAviso =
     activo === null
       ? 0
-      : Math.min(Math.max(x(activo), mitad + 4), Math.max(ancho - mitad - 4, mitad + 4));
+      : Math.min(Math.max(x(activo), minIzquierda), Math.max(ancho - mitad - 4, minIzquierda));
+  // Arriba del punto más alto del día; si no hay ninguno, arriba del área de trazado.
+  const montosActivo =
+    activo === null
+      ? []
+      : series.flatMap((s) => (s.dias[activo]?.monto != null ? [s.dias[activo]!.monto!] : []));
+  const arribaAviso =
+    montosActivo.length > 0
+      ? Math.max(y(Math.max(...montosActivo)) - medidaAviso.alto - 10, 0)
+      : MARGEN.arriba;
 
   return (
     <div ref={ref} className="relative min-w-0 overflow-hidden">
@@ -142,7 +164,11 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
         onPointerDown={alMover}
         onPointerLeave={() => setActivo(null)}
         onKeyDown={alTeclear}
-        onBlur={() => setActivo(null)}
+        onFocus={(e) => setTeclado(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => {
+          setActivo(null);
+          setTeclado(false);
+        }}
       >
         {bandas.map((b, i) => (
           <rect
@@ -153,18 +179,6 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
             height={altoInterior}
             fill="var(--color-panel)"
           />
-        ))}
-        {rotulos.map((r) => (
-          <text
-            key={r.x}
-            x={r.x}
-            y={MARGEN.arriba - 8}
-            textAnchor={r.ancla}
-            fontSize={11}
-            fill="var(--color-meta)"
-          >
-            {SIN_VENTAS}
-          </text>
         ))}
         {marcas.map((v) => (
           <g key={v}>
@@ -193,7 +207,7 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
             x={x(i)}
             y={alto - 8}
             textAnchor={
-              n <= 1 ? 'middle' : k === 0 ? 'start' : k === indicesX.length - 1 ? 'end' : 'middle'
+              n <= 1 ? 'middle' : k === 0 ? 'start' : x(i) > ancho - 24 ? 'end' : 'middle'
             }
             fontSize={11}
             fill="var(--color-meta)"
@@ -241,9 +255,9 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
                 strokeWidth={2}
               />
               <text
-                x={x(mejor.indice) + (x(mejor.indice) > ancho / 2 ? -10 : 10)}
-                y={y(mejor.monto) + 4}
-                textAnchor={x(mejor.indice) > ancho / 2 ? 'end' : 'start'}
+                x={x(mejor.indice)}
+                y={y(mejor.monto) - 10}
+                textAnchor={anclaMejor}
                 fontSize={12}
                 fontWeight={600}
                 fill="var(--color-ink)"
@@ -252,8 +266,7 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
                 strokeLinejoin="round"
                 paintOrder="stroke"
               >
-                Mejor día: {principales.length > 1 ? `${mejor.serie.nombre}, ` : ''}
-                {fechaConDia(mejor.fecha)}
+                {rotuloMejor}
               </text>
             </g>
           )
@@ -261,31 +274,31 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
       </svg>
       <div
         ref={avisoRef}
-        role="status"
-        className={`pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-control border border-line-strong bg-surface px-2 py-1 text-xs shadow-flotante ${
+        role={teclado ? 'status' : undefined}
+        aria-live={teclado ? 'polite' : 'off'}
+        aria-hidden={teclado ? undefined : true}
+        className={`pointer-events-none absolute z-10 -translate-x-1/2 rounded-control border border-line-strong bg-surface px-2 py-1 text-xs shadow-flotante ${
           ancho < 480 ? 'text-center' : 'whitespace-nowrap'
         } ${dia ? '' : 'opacity-0'}`}
-        style={{ left: izquierdaAviso, maxWidth: Math.max(ancho - 8, 0) }}
+        style={{ left: izquierdaAviso, top: arribaAviso, maxWidth: maxAviso }}
       >
         {dia && (
           <>
             <span className="text-meta">{fechaConDia(dia.fecha)}</span>
-            {sinVentasActivo ? (
-              <span className="text-meta"> · {SIN_VENTAS}</span>
-            ) : (
-              series.map((s) => {
-                const monto = s.dias[activo!]?.monto;
-                return (
-                  <span key={s.id}>
-                    {' · '}
-                    <span className="text-meta">{s.nombre}</span>{' '}
-                    <span className="font-semibold tabular-nums text-ink">
-                      {monto == null ? 'Sin ventas' : formatoPesosEnteros(monto)}
-                    </span>
+            {series.map((s) => {
+              const monto = s.dias[activo!]?.monto;
+              return (
+                <span key={s.id}>
+                  {' · '}
+                  <span className="text-meta">{s.nombre}</span>{' '}
+                  <span
+                    className={`tabular-nums ${monto == null ? 'text-meta' : 'font-semibold text-ink'}`}
+                  >
+                    {monto == null ? 'sin ventas' : formatoPesosEnteros(monto)}
                   </span>
-                );
-              })
-            )}
+                </span>
+              );
+            })}
           </>
         )}
       </div>
@@ -333,7 +346,8 @@ function LineaSerie({
   );
 }
 
-// "Ver como tabla": un renglón por día y una columna por serie.
+// "Ver como tabla": un renglón por día y una columna por serie, en la densidad compacta
+// (36 px en escritorio, 44 en celular).
 export function TablaVentas({ series }: { series: Serie[] }) {
   const dias = series[0]!.dias;
   return (
@@ -341,14 +355,14 @@ export function TablaVentas({ series }: { series: Serie[] }) {
       <table className="w-full text-sm">
         <thead className="sticky top-0 bg-surface">
           <tr>
-            <th scope="col" className="px-2 py-2 text-left text-xs font-semibold text-meta">
+            <th scope="col" className="h-11 px-2 text-left text-xs font-semibold text-meta sm:h-9">
               Día
             </th>
             {series.map((s) => (
               <th
                 key={s.id}
                 scope="col"
-                className="px-2 py-2 text-right text-xs font-semibold text-meta"
+                className="h-11 px-2 text-right text-xs font-semibold text-meta sm:h-9"
               >
                 {s.nombre}
               </th>
@@ -358,7 +372,7 @@ export function TablaVentas({ series }: { series: Serie[] }) {
         <tbody className="divide-y divide-line">
           {dias.map((d, i) => (
             <tr key={d.fecha}>
-              <th scope="row" className="px-2 py-1.5 text-left font-normal tabular-nums">
+              <th scope="row" className="h-11 px-2 text-left font-normal tabular-nums sm:h-9">
                 {fechaConDia(d.fecha)}
               </th>
               {series.map((s) => {
@@ -366,7 +380,7 @@ export function TablaVentas({ series }: { series: Serie[] }) {
                 return (
                   <td
                     key={s.id}
-                    className={`px-2 py-1.5 text-right tabular-nums ${monto == null ? 'text-meta' : ''}`}
+                    className={`h-11 px-2 text-right tabular-nums sm:h-9 ${monto == null ? 'text-meta' : ''}`}
                   >
                     {monto == null ? SIN_VENTAS : formatoPesosEnteros(monto)}
                   </td>

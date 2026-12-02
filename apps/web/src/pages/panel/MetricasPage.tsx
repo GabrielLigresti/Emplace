@@ -19,7 +19,7 @@ import { veredicto } from './metricas/lectura';
 import { ParteDelPeriodo } from './metricas/ParteDelPeriodo';
 import { PlatosPanel } from './metricas/PlatosPanel';
 import { SemanaQueViene } from './metricas/SemanaQueViene';
-import { construirSeries, mejorPunto, type Serie } from './metricas/seriesVentas';
+import { construirSeries, hayDiasSinVentas, mejorPunto, type Serie } from './metricas/seriesVentas';
 import { useMetricas } from './metricas/useMetricas';
 import { useVerComoTabla } from './metricas/VerComoTabla';
 
@@ -289,7 +289,9 @@ function Contenido({
         >
           {hayVentas ? (
             <>
-              {!tablaVentas.tabular && <Leyenda series={series} />}
+              {!tablaVentas.tabular && (
+                <Leyenda series={series} conBanda={hayDiasSinVentas(series)} />
+              )}
               {tablaVentas.tabular ? (
                 <TablaVentas series={series} />
               ) : (
@@ -304,7 +306,7 @@ function Contenido({
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <PlatosPanel platos={m.platos} className="min-w-0" />
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-rows-[auto_1fr] md:max-[1099px]:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:content-start md:max-[1099px]:grid-cols-2 md:max-[1099px]:items-start">
           <CuandoSeVende m={m} className="min-w-0" />
           <SemanaQueViene m={m} className="min-w-0" />
         </div>
@@ -313,8 +315,9 @@ function Contenido({
   );
 }
 
-// Qué es cada línea del gráfico, con su muestra de trazo (sólida o punteada).
-function Leyenda({ series }: { series: Serie[] }) {
+// Qué es cada línea del gráfico, con su muestra de trazo (sólida o punteada), y la banda de los
+// días sin ventas si hay alguno.
+function Leyenda({ series, conBanda }: { series: Serie[]; conBanda: boolean }) {
   return (
     <ul className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-meta">
       {series.map((s) => (
@@ -327,6 +330,12 @@ function Leyenda({ series }: { series: Serie[] }) {
           {s.nombre}
         </li>
       ))}
+      {conBanda && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="h-3 w-4 rounded-sm border border-line bg-panel" />
+          Sin ventas registradas
+        </li>
+      )}
     </ul>
   );
 }

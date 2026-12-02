@@ -73,3 +73,11 @@ export function mejorPunto(series: Serie[]): MejorPunto | null {
   }
   return mejor;
 }
+
+// Hay días sin pagos en todas las series del período: el gráfico los marca con una banda.
+export function hayDiasSinVentas(series: Serie[]): boolean {
+  const principales = series.filter((s) => !s.referencia);
+  return (principales[0]?.dias ?? []).some((_, i) =>
+    principales.every((s) => s.dias[i]?.monto === null),
+  );
+}
