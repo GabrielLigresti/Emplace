@@ -2,11 +2,15 @@ import {
   administraModulo,
   errorDePeriodo,
   hoyArgentina,
+  periodoAnterior,
   resolverPeriodo,
   type CodigoPermiso,
   type ConsultaMetricas,
   type Franja,
   type Metricas,
+  type PlatoVendido,
+  type ResumenPeriodo,
+  type VentaDia,
   type Referencia,
 } from '@pgim/shared';
 import { capacidadDeFranja, horasDeFranja } from '../../domain/capacidad/capacidad';
@@ -63,7 +67,7 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
     desde: string,
     hastaPedido: string,
     ahora: Date,
-  ): Promise<Metricas['ocupacion']> {
+  ): Promise<ResumenPeriodo['ocupacion']> {
     // Solo cuentan los días ya cerrados: hoy y el futuro no tienen reservas
     // finalizadas y bajarían el porcentaje.
     const ayer = sumarDias(hoyArgentina(ahora), -1);
@@ -127,6 +131,83 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
     return { total: deCentavos(total), semanaDesde, excluidas, sinPronostico };
   }
 
+  // Todo lo que depende del período: resumen, ventas por día, platos y merma.
+  // `hayPagos` dice si el rango tuvo pagos aprobados (punto de comparación).
+  async function calcularPeriodo(
+    ctx: ContextoMetricas,
+    ids: string[],
+    desde: string,
+    hasta: string,
+    ahora: Date,
+  ) {
+    const r = ctx.restauranteId;
+    // Sin sucursales no hay nada que consultar: ceros y listas vacías.
+    const [pagos, lineas, merma] = ids.length
+      ? await Promise.all([
+          repo.pagosAprobados(r, ids, desde, hasta),
+          repo.lineasEntregadas(r, ids, desde, hasta),
+          repo.mermaPorMotivo(r, ids, desde, hasta),
+        ])
+      : [[], [], []];
+    const costos = await repo.costosDePlatos(
+      r,
+      lineas.map((l) => l.itemMenuId),
+    );
+
+    const porDiaCentavos = new Map<string, number>();
+    for (const p of pagos) {
+      const dia = fechaDe(p.fecha);
+      porDiaCentavos.set(dia, (porDiaCentavos.get(dia) ?? 0) + aCentavos(p.monto));
+    }
+    const totalVentas = [...porDiaCentavos.values()].reduce((a, b) => a + b, 0);
+    const porDia: VentaDia[] = [...porDiaCentavos]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([fecha, monto]) => ({ fecha, monto: deCentavos(monto) }));
+
+    const platos: PlatoVendido[] = lineas.map((l) => {
+      const costo = costos.get(l.itemMenuId) ?? null;
+      const precioPromedio = l.unidades > 0 ? l.ingresos / l.unidades : 0;
+      return {
+        itemMenuId: l.itemMenuId,
+        nombre: l.nombre,
+        unidades: l.unidades,
+        precioPromedio: redondear(precioPromedio, 2),
+        costo: costo === null ? null : redondear(costo, 2),
+        margenUnitario: costo === null ? null : redondear(precioPromedio - costo, 2),
+        margenTotal: costo === null ? null : redondear(l.ingresos - costo * l.unidades, 2),
+      };
+    });
+    platos.sort((a, b) => b.unidades - a.unidades || a.nombre.localeCompare(b.nombre));
+
+    const conCosto = platos.filter((p) => p.margenTotal !== null);
+    const margen = conCosto.length
+      ? redondear(
+          conCosto.reduce((suma, p) => suma + aCentavos(p.margenTotal ?? 0), 0) / 100,
+          2,
+        )
+      : null;
+    const totalMerma = merma.reduce((suma, m) => suma + m.valor, 0);
+
+    const resumen: ResumenPeriodo = {
+      ventas: deCentavos(totalVentas),
+      margen,
+      platosSinCosto: platos.length - conCosto.length,
+      merma: redondear(totalMerma, 2),
+      ocupacion: ids.length
+        ? await ocupacion(ctx, ids, desde, hasta, ahora)
+        : { porcentaje: null, porFranja: [] },
+    };
+    return {
+      resumen,
+      porDia,
+      platos,
+      mermaPorMotivo: merma
+        .map((m) => ({ motivo: m.motivo, valor: redondear(m.valor, 2) }))
+        .sort((a, b) => b.valor - a.valor),
+      hayPagos: pagos.length > 0,
+    };
+  }
+
   return {
     async consultar(
       ctx: ContextoMetricas,
@@ -145,77 +226,37 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
         seleccion = [elegida];
       }
       const ids = seleccion.map((s) => s.id);
-      const { desde, hasta } = periodo;
-      const r = ctx.restauranteId;
+      const anterior = periodoAnterior(periodo.desde, periodo.hasta);
 
-      // Sin sucursales no hay nada que consultar: ceros y listas vacías.
-      const [pagos, lineas, merma] = ids.length
-        ? await Promise.all([
-            repo.pagosAprobados(r, ids, desde, hasta),
-            repo.lineasEntregadas(r, ids, desde, hasta),
-            repo.mermaPorMotivo(r, ids, desde, hasta),
-          ])
-        : [[], [], []];
-      const costos = await repo.costosDePlatos(
-        r,
-        lineas.map((l) => l.itemMenuId),
-      );
+      const actual = await calcularPeriodo(ctx, ids, periodo.desde, periodo.hasta, ahora);
+      const previo = await calcularPeriodo(ctx, ids, anterior.desde, anterior.hasta, ahora);
 
-      const porDia = new Map<string, number>();
-      for (const p of pagos) {
-        const dia = fechaDe(p.fecha);
-        porDia.set(dia, (porDia.get(dia) ?? 0) + aCentavos(p.monto));
-      }
-      const totalVentas = [...porDia.values()].reduce((a, b) => a + b, 0);
-
-      const porUnidades = [...lineas].sort(
-        (a, b) => b.unidades - a.unidades || a.nombre.localeCompare(b.nombre),
-      );
-
-      const margen = lineas.map((l) => {
-        const costo = costos.get(l.itemMenuId) ?? null;
-        const precioPromedio = l.unidades > 0 ? l.ingresos / l.unidades : 0;
-        return {
-          itemMenuId: l.itemMenuId,
-          nombre: l.nombre,
-          unidades: l.unidades,
-          precioPromedio: redondear(precioPromedio, 2),
-          costo: costo === null ? null : redondear(costo, 2),
-          margenUnitario: costo === null ? null : redondear(precioPromedio - costo, 2),
-          margenTotal: costo === null ? null : redondear(l.ingresos - costo * l.unidades, 2),
-        };
-      });
-      margen.sort((a, b) => {
-        if (a.margenTotal === null || b.margenTotal === null) {
-          return Number(a.margenTotal === null) - Number(b.margenTotal === null);
+      // Desglose: una tanda de consultas por sucursal y período. Si el total
+      // pasa a ser lento, acá es donde se agrupa en el repositorio.
+      let porSucursal: Metricas['porSucursal'] = null;
+      if (alcance.etiquetaTotal !== null && !consulta.sucursalId) {
+        porSucursal = [];
+        for (const s of seleccion) {
+          const act = await calcularPeriodo(ctx, [s.id], periodo.desde, periodo.hasta, ahora);
+          const ant = await calcularPeriodo(ctx, [s.id], anterior.desde, anterior.hasta, ahora);
+          porSucursal.push({
+            sucursal: s,
+            actual: act.resumen,
+            anterior: ant.hayPagos ? ant.resumen : null,
+            porDia: act.porDia,
+          });
         }
-        return b.margenTotal - a.margenTotal;
-      });
-
-      const totalMerma = merma.reduce((suma, m) => suma + m.valor, 0);
+      }
 
       return {
         periodo,
+        periodoAnterior: anterior,
         alcance: { sucursales: alcance.sucursales, etiquetaTotal: alcance.etiquetaTotal },
-        ventas: {
-          total: deCentavos(totalVentas),
-          porDia: [...porDia]
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([fecha, monto]) => ({ fecha, monto: deCentavos(monto) })),
-        },
-        platosMasPedidos: porUnidades
-          .slice(0, 10)
-          .map(({ itemMenuId, nombre, unidades }) => ({ itemMenuId, nombre, unidades })),
-        margenPorPlato: margen,
-        merma: {
-          total: redondear(totalMerma, 2),
-          porMotivo: merma
-            .map((m) => ({ motivo: m.motivo, valor: redondear(m.valor, 2) }))
-            .sort((a, b) => b.valor - a.valor),
-        },
-        ocupacion: ids.length
-          ? await ocupacion(ctx, ids, desde, hasta, ahora)
-          : { porcentaje: null, porFranja: [] },
+        resumen: { actual: actual.resumen, anterior: previo.hayPagos ? previo.resumen : null },
+        ventas: { porDia: actual.porDia, porDiaAnterior: previo.porDia },
+        porSucursal,
+        platos: actual.platos,
+        merma: { porMotivo: actual.mermaPorMotivo },
         proyeccion: await proyeccion(ctx, seleccion, ahora),
       };
     },
