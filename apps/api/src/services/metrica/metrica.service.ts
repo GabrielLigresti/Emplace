@@ -225,24 +225,29 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
       const ids = seleccion.map((s) => s.id);
       const anterior = periodoAnterior(periodo.desde, periodo.hasta);
 
-      const actual = await calcularPeriodo(ctx, ids, periodo.desde, periodo.hasta, ahora);
-      const previo = await calcularPeriodo(ctx, ids, anterior.desde, anterior.hasta, ahora);
+      const [actual, previo] = await Promise.all([
+        calcularPeriodo(ctx, ids, periodo.desde, periodo.hasta, ahora),
+        calcularPeriodo(ctx, ids, anterior.desde, anterior.hasta, ahora),
+      ]);
 
       // Desglose: una tanda de consultas por sucursal y período. Si el total
       // pasa a ser lento, acá es donde se agrupa en el repositorio.
       let porSucursal: Metricas['porSucursal'] = null;
       if (alcance.etiquetaTotal !== null && !consulta.sucursalId) {
-        porSucursal = [];
-        for (const s of seleccion) {
-          const act = await calcularPeriodo(ctx, [s.id], periodo.desde, periodo.hasta, ahora);
-          const ant = await calcularPeriodo(ctx, [s.id], anterior.desde, anterior.hasta, ahora);
-          porSucursal.push({
-            sucursal: s,
-            actual: act.resumen,
-            anterior: ant.hayPagos ? ant.resumen : null,
-            porDia: act.porDia,
-          });
-        }
+        porSucursal = await Promise.all(
+          seleccion.map(async (s) => {
+            const [act, ant] = await Promise.all([
+              calcularPeriodo(ctx, [s.id], periodo.desde, periodo.hasta, ahora),
+              calcularPeriodo(ctx, [s.id], anterior.desde, anterior.hasta, ahora),
+            ]);
+            return {
+              sucursal: s,
+              actual: act.resumen,
+              anterior: ant.hayPagos ? ant.resumen : null,
+              porDia: act.porDia,
+            };
+          }),
+        );
       }
 
       return {
