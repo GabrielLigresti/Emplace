@@ -1,12 +1,11 @@
 import type { Metricas } from '@pgim/shared';
 import { Panel } from '../../../components/ui';
-import { formatoPesosEnteros } from '../../../lib/formato';
+import { formatoCifraCorta, formatoPesosEnteros } from '../../../lib/formato';
 import { NOMBRE_FRANJA } from '../apertura/semana';
-import { DIAS_SEMANA, DIAS_SEMANA_CORTO } from './diasPeriodo';
+import { DIAS_SEMANA, DIAS_SEMANA_CORTO, cantidadDias } from './diasPeriodo';
 import { promedioPorDiaSemana } from './lectura';
 
 const ALTO_BARRAS = 72;
-const compacto = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 });
 const decimal = (valor: number) =>
   valor.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -16,39 +15,49 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
   const maximo = Math.max(...promedios.map((p) => p ?? 0), 0);
   const indiceMejor = maximo > 0 ? promedios.indexOf(maximo) : -1;
   const { porFranja } = m.resumen.actual.ocupacion;
+  const periodoCorto = cantidadDias(m.periodo.desde, m.periodo.hasta) <= 7;
 
   return (
     <Panel titulo="Cuándo se vende" className={className}>
       <p className="-mt-2 text-xs leading-[17px] text-meta">
-        Promedio de ventas por día de la semana, sin contar los días sin ventas
+        Promedio de ventas por día de la semana, en pesos y sin contar los días sin ventas
       </p>
+      {periodoCorto && (
+        <p className="mt-1 text-xs leading-[17px] text-meta">
+          Con un período tan corto, cada día de la semana tiene una sola muestra.
+        </p>
+      )}
       <ul className="mt-3 grid grid-cols-7 gap-1.5">
         {promedios.map((promedio, i) => {
           const mejor = i === indiceMejor;
           const alto =
             promedio !== null && maximo > 0 ? Math.max((promedio / maximo) * ALTO_BARRAS, 2) : 0;
+          const detalle = `${DIAS_SEMANA[i]}: ${promedio === null ? 'sin ventas' : `${formatoPesosEnteros(promedio)} de promedio`}`;
           return (
             <li
               key={DIAS_SEMANA[i]}
-              title={`${DIAS_SEMANA[i]}: ${promedio === null ? 'sin ventas' : `${formatoPesosEnteros(promedio)} de promedio`}`}
+              title={detalle}
               className={`grid justify-items-center gap-1 text-xs ${mejor ? 'font-semibold text-ink' : 'text-meta'}`}
             >
+              <span className="sr-only">{detalle}</span>
               <span
+                aria-hidden
                 className="flex w-full flex-col items-center justify-end"
                 style={{ height: ALTO_BARRAS + 28 }}
               >
-                <span className="mb-1 text-center tabular-nums">
-                  {promedio === null ? 'Sin ventas' : `$ ${compacto.format(promedio)}`}
+                <span
+                  className={`mb-1 text-center tabular-nums ${promedio === null ? '' : 'whitespace-nowrap'}`}
+                >
+                  {promedio === null ? 'Sin ventas' : formatoCifraCorta(promedio)}
                 </span>
                 {alto > 0 && (
                   <span
-                    aria-hidden
                     className="block w-full max-w-7 rounded-t bg-accent"
                     style={{ height: alto }}
                   />
                 )}
               </span>
-              <span aria-label={DIAS_SEMANA[i]}>{DIAS_SEMANA_CORTO[i]}</span>
+              <span aria-hidden>{DIAS_SEMANA_CORTO[i]}</span>
             </li>
           );
         })}

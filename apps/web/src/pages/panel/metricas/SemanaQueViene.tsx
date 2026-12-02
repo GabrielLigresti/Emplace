@@ -12,7 +12,7 @@ export function SemanaQueViene({ m, className = '' }: { m: Metricas; className?:
   const { total, semanaDesde, excluidas, sinPronostico } = m.proyeccion;
 
   return (
-    <Panel titulo="La semana que viene" className={`flex flex-col ${className}`}>
+    <Panel titulo="La semana que viene" className={className}>
       <p className="-mt-2 text-xs leading-[17px] text-meta">
         Del {formatoFecha(semanaDesde)} al {formatoFecha(sumarDias(semanaDesde, 6))}, según el
         historial de ventas
@@ -33,7 +33,7 @@ export function SemanaQueViene({ m, className = '' }: { m: Metricas; className?:
         </p>
       )}
       {tienePermiso('apertura.consultar') && (
-        <div className="mt-auto pt-4">
+        <div className="mt-4">
           <Link
             to="/panel/apertura"
             className={`${claseBoton('tonal')} max-sm:w-full max-sm:!whitespace-normal`}
