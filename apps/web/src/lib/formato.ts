@@ -151,5 +151,9 @@ const millones = new Intl.NumberFormat('es-AR', {
   maximumFractionDigits: 1,
 });
 
-// Montos grandes en millones, para titulares: 23_000_000 → "$ 23,0 M".
-export const formatoMillones = (valor: number) => `$ ${millones.format(valor / 1_000_000)} M`;
+// Montos grandes en millones, para titulares: 23_000_000 → "$ 23,0 M". Debajo del millón,
+// "$ 1,0 M" no distingue nada: se muestra el importe en pesos enteros.
+export const formatoMillones = (valor: number) =>
+  Math.abs(valor) >= 1_000_000
+    ? `$ ${millones.format(valor / 1_000_000)} M`
+    : formatoPesosEnteros(valor);

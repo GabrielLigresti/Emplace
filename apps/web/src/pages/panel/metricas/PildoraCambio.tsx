@@ -24,6 +24,9 @@ export function PildoraCambio({ cambio }: { cambio: Cambio | null }) {
       className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${CLASE_TONO[cambio.tono]}`}
     >
       <Icono aria-hidden className="size-3" strokeWidth={2} />
+      {cambio.tono !== 'igual' && (
+        <span className="sr-only">{cambio.tono === 'ok' ? 'mejoró ' : 'empeoró '}</span>
+      )}
       {cambio.texto}
     </span>
   );

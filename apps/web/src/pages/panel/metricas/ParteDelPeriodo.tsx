@@ -9,7 +9,7 @@ import {
 import { Panel } from '../../../components/ui';
 import { formatoMillones, formatoPesosEnteros } from '../../../lib/formato';
 import { NOMBRE_FRANJA } from '../apertura/semana';
-import { cambio as calcularCambio, type Cambio } from './lectura';
+import { cambio as calcularCambio, porDiaConVentas, UMBRAL, type Cambio } from './lectura';
 import { PildoraCambio } from './PildoraCambio';
 
 const SIN_DATO = 'Sin dato';
@@ -34,8 +34,11 @@ interface Columna {
 interface Celda {
   valor: string;
   titulo?: string;
+  // Línea chica bajo la cifra (ventas: lo que compara la píldora, por día con ventas).
+  sub?: string;
   cambio: Cambio | null;
   antes: string;
+  subAntes?: string;
 }
 
 interface Fila {
@@ -48,18 +51,31 @@ interface Fila {
 
 // Ventas, ocupación y margen se leen igual en los dos modos; la merma cambia: con una sucursal
 // se muestra el importe (y el porcentaje debajo), con varias solo el porcentaje sobre las ventas.
+const textoPorDia = (resumen: ResumenPeriodo): string | undefined => {
+  const porDia = porDiaConVentas(resumen);
+  return porDia ? `por día con ventas: ${formatoPesosEnteros(porDia.ventas)}` : undefined;
+};
+
+// Los montos se muestran como totales reales, pero la píldora compara el promedio por día con
+// ventas de cada período (decisión 10), para que un día sin pagos no parezca una caída.
 function celdaVentas({ actual, anterior }: Columna): Celda {
+  const ahora = porDiaConVentas(actual);
+  const antes = anterior ? porDiaConVentas(anterior) : null;
   return {
     valor: formatoMillones(actual.ventas),
     titulo: formatoPesosEnteros(actual.ventas),
-    cambio: anterior
-      ? calcularCambio(actual.ventas, anterior.ventas, {
-          masEsMejor: true,
-          unidad: 'porcentaje',
-          decimales: 0,
-        })
-      : null,
+    sub: textoPorDia(actual),
+    cambio:
+      ahora && antes
+        ? calcularCambio(ahora.ventas, antes.ventas, {
+            masEsMejor: true,
+            unidad: 'porcentaje',
+            decimales: 0,
+            umbral: UMBRAL.ventas,
+          })
+        : null,
     antes: anterior ? formatoMillones(anterior.ventas) : SIN_DATOS,
+    subAntes: anterior ? textoPorDia(anterior) : undefined,
   };
 }
 
@@ -70,22 +86,30 @@ function celdaOcupacion({ actual, anterior }: Columna): Celda {
     valor: porcentaje(ahora, 1),
     cambio:
       ahora !== null && antes !== null
-        ? calcularCambio(ahora, antes, { masEsMejor: true, unidad: 'puntos', decimales: 1 })
+        ? calcularCambio(ahora, antes, {
+            masEsMejor: true,
+            unidad: 'puntos',
+            decimales: 1,
+            umbral: UMBRAL.ocupacion,
+          })
         : null,
     antes: anterior ? porcentaje(antes, 1) : SIN_DATOS,
   };
 }
 
 function celdaMargen({ actual, anterior }: Columna): Celda {
+  const ahora = porDiaConVentas(actual)?.margen ?? null;
+  const antes = anterior ? (porDiaConVentas(anterior)?.margen ?? null) : null;
   return {
     valor: actual.margen === null ? SIN_DATO : formatoMillones(actual.margen),
     titulo: actual.margen === null ? undefined : formatoPesosEnteros(actual.margen),
     cambio:
-      actual.margen !== null && anterior?.margen != null
-        ? calcularCambio(actual.margen, anterior.margen, {
+      ahora !== null && antes !== null
+        ? calcularCambio(ahora, antes, {
             masEsMejor: true,
             unidad: 'porcentaje',
             decimales: 0,
+            umbral: UMBRAL.margen,
           })
         : null,
     antes: !anterior
@@ -101,7 +125,12 @@ function celdaMerma({ actual, anterior }: Columna, comoPorcentaje: boolean): Cel
   const antes = anterior ? sobreVentas(anterior.merma, anterior.ventas) : null;
   const cambioPuntos =
     ahora !== null && antes !== null
-      ? calcularCambio(ahora, antes, { masEsMejor: false, unidad: 'puntos', decimales: 2 })
+      ? calcularCambio(ahora, antes, {
+          masEsMejor: false,
+          unidad: 'puntos',
+          decimales: 2,
+          umbral: UMBRAL.merma,
+        })
       : null;
   if (comoPorcentaje) {
     return {
@@ -137,6 +166,12 @@ function detalleMargen({ actual }: Columna): string | undefined {
   return partes.join(' · ') || undefined;
 }
 
+function detalleMerma({ actual }: Columna): string | undefined {
+  if (actual.merma === 0) return 'Sin merma registrada';
+  const parte = sobreVentas(actual.merma, actual.ventas);
+  return parte === null ? undefined : `${porcentaje(parte, 2)} de las ventas`;
+}
+
 function construirFilas(columnas: Columna[], unaSola: boolean): Fila[] {
   const [primera] = columnas;
   return [
@@ -156,11 +191,7 @@ function construirFilas(columnas: Columna[], unaSola: boolean): Fila[] {
     {
       clave: 'merma',
       nombre: 'Merma',
-      detalle: unaSola
-        ? primera && sobreVentas(primera.actual.merma, primera.actual.ventas) !== null
-          ? `${porcentaje(sobreVentas(primera.actual.merma, primera.actual.ventas), 2)} de las ventas`
-          : undefined
-        : 'Sobre las ventas',
+      detalle: unaSola && primera ? detalleMerma(primera) : 'Sobre las ventas',
       celdas: columnas.map((c) => celdaMerma(c, !unaSola)),
     },
   ];
@@ -181,6 +212,7 @@ function Cifra({ celda, lider, alta }: { celda: Celda; lider?: boolean; alta: bo
       >
         {celda.valor}
       </span>
+      {celda.sub && <span className="text-xs leading-4 text-meta">{celda.sub}</span>}
       <PildoraCambio cambio={celda.cambio} />
     </div>
   );
@@ -203,7 +235,7 @@ export function ParteDelPeriodo({
 
   const total: Columna = {
     clave: 'total',
-    nombre: m.alcance.etiquetaTotal === 'Mis sucursales' ? 'Mis sucursales' : 'Total',
+    nombre: 'Total',
     actual: m.resumen.actual,
     anterior: m.resumen.anterior,
   };
@@ -215,7 +247,7 @@ export function ParteDelPeriodo({
           actual: s.actual,
           anterior: s.anterior,
         })),
-        { ...total, nombre: 'Total' },
+        total,
       ]
     : [total];
   const filas = construirFilas(columnas, !varias);
@@ -243,7 +275,7 @@ export function ParteDelPeriodo({
       <table className="w-full tabular-nums">
         <thead className={varias ? 'max-sm:hidden' : undefined}>
           <tr>
-            <th scope="col" className={`${encabezado} !pl-0 !text-left`}>
+            <th scope="col" className={`${encabezado} !pl-0 !text-left ${varias ? 'sm:w-36' : ''}`}>
               Indicador
             </th>
             {varias ? (
@@ -308,7 +340,7 @@ function FilaParte({
           scope="row"
           className={`py-3 pr-2 text-left align-top text-sm font-semibold text-ink ${varias ? 'max-sm:col-span-full max-sm:p-0' : ''}`}
         >
-          {fila.nombre}
+          <span className="whitespace-nowrap">{fila.nombre}</span>
           {fila.detalle && (
             <span className="mt-0.5 block text-xs font-normal leading-[17px] text-meta">
               {fila.detalle}
@@ -331,6 +363,9 @@ function FilaParte({
             className={`${celdaBase} whitespace-nowrap text-sm text-meta ${fila.lider ? 'sm:leading-7' : 'leading-[22px]'}`}
           >
             {fila.celdas[0]!.antes}
+            {fila.celdas[0]!.subAntes && (
+              <span className="mt-1 block text-xs leading-4">{fila.celdas[0]!.subAntes}</span>
+            )}
           </td>
         )}
       </tr>
