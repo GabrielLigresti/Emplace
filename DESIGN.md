@@ -405,6 +405,18 @@ Esquinas suaves y consistentes: 10 px en controles, 12 px en botones de ícono, 
   - **Tarjeta:** el ícono queda a la izquierda de la etiqueta y el título; el cuerpo y los botones ocupan todo el ancho debajo.
   - Cerrar el aviso no resuelve la alerta: el contador junto a "Alertas" (píldora del acento; campana en el encabezado del celular) cuenta las sin resolver.
 
+### Métricas
+La pantalla se lee como un parte de cierre: primero la frase del período, después el detalle. Sin tarjetas de cifras sueltas.
+- **Veredicto:** párrafo de 25/34 px (19/27 en celular), en `ink`, peso 500 con énfasis en 600. La alerta va en `warn` con ícono y texto, nunca solo color.
+- **Píldora de cambio:** píldora con el cambio contra el período anterior, siempre con ícono y texto. Mejora en `ok` con flecha, empeora en `warn` con triángulo (el sentido depende del indicador: más merma es peor), sin cambio en `panel` y `meta` con "Sin cambios". Sin período anterior no hay píldora.
+- **Tabla "parte":** Indicador / Este período / Antes; con varias sucursales, una columna por sucursal y el total, y en celular un bloque por indicador. La cifra líder (ventas) va a 22 px, las demás a 17 px, y el detalle debajo del nombre en `meta` de 12 px. Las cifras largas se abrevian en millones y el importe exacto queda en el `title`.
+- **Series del gráfico:** el período en `accent` a 2,5 px; el período anterior punteado en `control`; en "Todas", una línea por sucursal, la segunda en `ink` (sin segundo acento) y la tercera en adelante en `meta` y `control`. La leyenda es una lista con la muestra del trazo.
+- **Días sin ventas:** un día sin pagos no es un cero. La línea se corta (no baja al eje) y el tramo lleva una banda `panel` con "Sin ventas registradas" arriba del área de trazado, donde ninguna línea lo tacha. En la tabla, la celda dice lo mismo.
+- **Mejor día:** punto y rótulo sobre la línea, con un halo del color de la tarjeta (`paint-order: stroke`) para que se lea sobre las líneas.
+- **Foco y aviso:** el gráfico se enfoca con Tab y se recorre con las flechas (Inicio y Fin saltan a los extremos). El aviso del día es un `role="status"` hermano del gráfico, siempre montado, que se mide para quedar dentro de los bordes de la tarjeta.
+- **Barras de datos:** `accent` pleno sobre una pista `panel` (unidades por plato, ocupación por servicio, promedio por día de la semana). Un día de la semana sin ventas dice "Sin ventas" y no lleva barra.
+- **Alturas:** las tarjetas de una fila terminan a la misma altura (la última de la columna derecha se estira). El gráfico mide 280 px, 240 en celular, y los controles de la pantalla, 44 px.
+
 ### Estado
 Etiqueta en píldora con ícono, texto y tono; la única fuente es `lib/estados.ts` y ninguna pantalla elige el color a mano.
 
