@@ -67,7 +67,7 @@ export function ReservarPage() {
     if (franja === null || franjaVigente) return;
     setFranja(null);
     setMesaId(null);
-    setError(`La franja de las ${formatoHora(franja)} ya empezó. Elegí otro horario.`);
+    setError(`El turno de las ${formatoHora(franja)} ya empezó. Elegí otro horario.`);
   }, [franja, franjaVigente, setError]);
   // Día que la sucursal no abre: se avisa en lugar del mensaje genérico de "sin mesas".
   const cerrado = Boolean(sucursal && fecha && !abreEl(sucursal.diasCierre, fecha));

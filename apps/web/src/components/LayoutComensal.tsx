@@ -16,7 +16,6 @@ import { useSalir } from '../auth/useSalir';
 import { useCarrito } from '../lib/carrito';
 import { useMiMesa } from '../lib/miMesa';
 import { useTemaStaff } from '../lib/useTemaStaff';
-import { AvisosComensal } from './AvisosComensal';
 
 const PESTANIAS = [
   { a: '/inicio', texto: 'Inicio', icono: House },
@@ -131,8 +130,6 @@ export function LayoutComensal({
           )}
         </div>
       </header>
-
-      <AvisosComensal />
 
       <main
         className={

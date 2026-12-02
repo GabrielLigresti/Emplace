@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EVENTOS_SOCKET, type CambioReserva } from '@pgim/shared';
 import { CalendarX } from 'lucide-react';
 import { useSesion } from '../auth/SesionProvider';
-import { formatoHora } from '../lib/formato';
+import { formatoDiaYHora } from '../lib/formato';
 import { useEventoSocket } from '../lib/socket';
 import { Tarjeta, useEscritorio, type Aviso } from './TarjetaAviso';
 
@@ -14,14 +14,7 @@ import { Tarjeta, useEscritorio, type Aviso } from './TarjetaAviso';
 
 const MAXIMO_ESCRITORIO = 3;
 
-const formatoDia = new Intl.DateTimeFormat('es-AR', {
-  timeZone: 'America/Argentina/Buenos_Aires',
-  weekday: 'long',
-  day: 'numeric',
-});
-
 function avisoDeCancelacion(cambio: CambioReserva): Aviso {
-  const dia = formatoDia.format(new Date(cambio.inicio)).replace(',', '');
   const motivo = cambio.motivoCancelacion ?? 'La canceló el restaurante.';
   return {
     clave: `reserva:${cambio.id}`,
@@ -30,12 +23,12 @@ function avisoDeCancelacion(cambio: CambioReserva): Aviso {
     etiqueta: 'Reserva cancelada',
     desde: new Date().toISOString(),
     titulo: 'Se canceló tu reserva',
-    cuerpo: `${cambio.sucursal}, ${dia} a las ${formatoHora(cambio.inicio)}. ${motivo}`,
+    cuerpo: `${cambio.sucursal}, ${formatoDiaYHora(cambio.inicio)} h. ${motivo}`,
     accion: { texto: 'Ver mis reservas', ruta: '/reservas', primaria: true },
   };
 }
 
-// Se monta en el marco del comensal; sin sesión de comensal no abre el socket.
+// Se monta una sola vez en App, fuera de las páginas, para que navegar no pierda los avisos; sin sesión de comensal no abre el socket.
 export function AvisosComensal() {
   const { sesion } = useSesion();
   if (sesion?.usuario.tipo !== 'COMENSAL') return null;
@@ -74,7 +67,7 @@ function AvisosConSocket() {
   return (
     <section
       aria-label="Avisos"
-      className="pointer-events-none fixed inset-x-3 top-[4.5rem] z-[25] mx-auto flex max-w-[480px] flex-col gap-3 md:inset-x-auto md:right-4 md:mx-0 md:w-96"
+      className="pointer-events-none fixed inset-x-3 top-[3.75rem] z-[25] md:top-[4.5rem] mx-auto flex max-w-[480px] flex-col gap-3 md:inset-x-auto md:right-4 md:mx-0 md:w-96"
     >
       <div className="relative isolate">
         {detras >= 1 && (
