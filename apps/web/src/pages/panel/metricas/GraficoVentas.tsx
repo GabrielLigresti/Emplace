@@ -11,12 +11,19 @@ import { fechaConDia, type DiaConVenta } from './diasPeriodo';
 import { mejorPunto, type Serie } from './seriesVentas';
 import { useAncho } from './useAncho';
 
-const MARGEN = { arriba: 28, derecha: 12, abajo: 26, izquierda: 52 };
+const MARGEN = { arriba: 28, derecha: 12, abajo: 26, izquierda: 62 };
 const SIN_VENTAS = 'Sin ventas registradas';
 // Ancho aproximado de un carácter del rótulo "Mejor día", a 12 px y peso 600.
 const ANCHO_CARACTER = 6.8;
 
-const compacto = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 });
+const unDecimal = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+// Marca del eje: "$ 500", "$ 2,5 mil", "$ 1,2 M". Como "Cuándo se vende", sin "k"; con un decimal
+// porque los topes del eje no siempre son múltiplos de mil (2.500, 12.500).
+function marcaEje(valor: number): string {
+  if (valor >= 1_000_000) return `$ ${unDecimal.format(valor / 1_000_000)} M`;
+  if (valor >= 1000) return `$ ${unDecimal.format(valor / 1000)} mil`;
+  return `$ ${unDecimal.format(valor)}`;
+}
 const diaCorto = (fecha: string) => formatoFecha(fecha).slice(0, 5);
 
 // Marcas del eje vertical: cuatro tramos con un tope "redondo" por encima del máximo.
@@ -213,7 +220,7 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
               fontSize={11}
               fill="var(--color-meta)"
             >
-              {v === 0 ? '0' : `$ ${compacto.format(v)}`}
+              {v === 0 ? '0' : marcaEje(v)}
             </text>
           </g>
         ))}
@@ -372,7 +379,7 @@ export function TablaVentas({ series }: { series: Serie[] }) {
   const [hayMas, setHayMas] = useState(false);
   const medir = () => {
     const c = cajaRef.current;
-    if (c) setHayMas(c.scrollHeight - c.scrollTop - c.clientHeight > 4);
+    if (c) setHayMas(c.scrollHeight - c.scrollTop - c.clientHeight > 2);
   };
   useLayoutEffect(medir, [dias.length, series.length]);
   // Si cambia el ancho o el alto de la caja (otra ventana, otra columna), se vuelve a medir.
@@ -441,7 +448,7 @@ export function TablaVentas({ series }: { series: Serie[] }) {
       {hayMas && (
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-12 rounded-b-control bg-linear-to-t from-surface to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-6 rounded-b-control bg-linear-to-t from-surface to-transparent"
         />
       )}
     </div>

@@ -42,12 +42,12 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
               {/* El alto de las barras sigue al de la tarjeta: son un porcentaje del área libre. */}
               <span
                 aria-hidden
-                className="flex w-full flex-col justify-end pt-5"
+                className="flex w-full flex-col justify-end pt-6"
                 style={{ minHeight: ALTO_BARRAS + 28 }}
               >
                 <span className="relative block w-full flex-1">
                   <span
-                    className={`absolute inset-x-0 text-center tabular-nums ${promedio === null ? 'bottom-0' : 'whitespace-nowrap'}`}
+                    className={`absolute left-1/2 w-max -translate-x-1/2 text-center tabular-nums ${promedio === null ? 'bottom-0' : 'whitespace-nowrap'}`}
                     style={promedio === null ? undefined : { bottom: `calc(${alto}% + 4px)` }}
                   >
                     {promedio === null ? '—' : formatoCifraCorta(promedio)}
