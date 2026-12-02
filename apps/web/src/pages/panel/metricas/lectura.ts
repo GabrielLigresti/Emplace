@@ -88,11 +88,11 @@ export function primeraAlerta(
   if (
     mermaActual !== null &&
     mermaAnterior !== null &&
-    redondear(mermaActual, 1) > redondear(mermaAnterior, 1)
+    redondear(mermaActual, 2) > redondear(mermaAnterior, 2)
   ) {
     return {
       tipo: 'merma',
-      completa: `La merma subió a ${decimal(mermaActual, 1)} % de las ventas (era ${decimal(mermaAnterior, 1)} %).`,
+      completa: `La merma subió a ${decimal(mermaActual, 2)} % de las ventas (era ${decimal(mermaAnterior, 2)} %).`,
       corta: 'subió la merma',
     };
   }
@@ -100,11 +100,11 @@ export function primeraAlerta(
   const ocupacionActual = actual.ocupacion.porcentaje;
   const ocupacionAnterior = anterior.ocupacion.porcentaje;
   if (ocupacionActual !== null && ocupacionAnterior !== null) {
-    const puntos = redondear(ocupacionAnterior - ocupacionActual, 0);
+    const puntos = redondear(ocupacionAnterior - ocupacionActual, 1);
     if (puntos > 0) {
       return {
         tipo: 'ocupacion',
-        completa: `La ocupación bajó ${puntos} ${puntos === 1 ? 'punto' : 'puntos'}.`,
+        completa: `La ocupación bajó ${decimal(puntos, 1)} ${puntos === 1 ? 'punto' : 'puntos'}.`,
         corta: 'bajó la ocupación',
       };
     }
@@ -153,7 +153,7 @@ const SIN_ALERTAS: ParteVeredicto = { texto: 'Sin alertas en margen, merma ni oc
 // Frase principal de la pantalla, en partes para armar el JSX sin HTML en strings.
 // Una sucursal, con ventas y comparación:
 //   [{ texto: 'Barracas vendió ' }, { texto: '$ 1.200.000', enfasis: true }, { texto: ', un ' },
-//    { texto: '20,0 % más', enfasis: true }, { texto: ' que los 30 días anteriores.' },
+//    { texto: '20 % más', enfasis: true }, { texto: ' que los 30 días anteriores.' },
 //    { texto: ' ' }, { texto: 'La ocupación bajó 3 puntos.', tono: 'warn' }]
 // Sin período anterior: "Barracas vendió $ 1.200.000. No hay un período anterior para comparar."
 // Sin ventas: "Barracas no registró ventas en este período."
@@ -165,7 +165,7 @@ export function veredicto(m: Metricas, vista: VistaVeredicto): ParteVeredicto[] 
     ? cambio(actual.ventas, anterior.ventas, {
         masEsMejor: true,
         unidad: 'porcentaje',
-        decimales: 1,
+        decimales: 0,
       })
     : null;
 
@@ -187,8 +187,10 @@ export function veredicto(m: Metricas, vista: VistaVeredicto): ParteVeredicto[] 
     { texto: formatoPesosEnteros(actual.ventas), enfasis: true },
   ];
 
+  // Sin período anterior no hay alertas que dar: no se agrega la segunda oración.
   if (!comparacion) {
     partes.push({ texto: '. No hay un período anterior para comparar.' });
+    return partes;
   } else if (comparacion.direccion === 'igual') {
     partes.push({ texto: `, igual que los ${dias} días anteriores.` });
   } else {
@@ -202,7 +204,7 @@ export function veredicto(m: Metricas, vista: VistaVeredicto): ParteVeredicto[] 
       if (lider) {
         partes.push(
           { texto: ` que los ${dias} días anteriores; ${lider.nombre} creció más (` },
-          { texto: `${decimal(lider.crecimiento, 1)} %`, enfasis: true },
+          { texto: `${decimal(lider.crecimiento, 0)} %`, enfasis: true },
           { texto: `) y aporta el ${decimal(lider.aporte, 0)} %.` },
         );
       } else {
