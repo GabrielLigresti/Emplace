@@ -498,7 +498,7 @@ function generar(
         escasos: escasos.get(s.id)!,
         mermas,
         nombresPlato,
-        diasCierre: s.diasCierre ?? [],
+        diasCierre: s.estructura.diasCierre ?? [],
       });
       for (const m of salida.movimientos) stock.movimientos.push(m);
       for (const t of salida.tandas) stock.tandas.push(t);
