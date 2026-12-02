@@ -73,6 +73,18 @@ describe('apertura: historial', () => {
     expect(h.items).toEqual([{ id: e.pizzaId, nombre: 'Pizza', precio: 1000 }]);
   });
 
+  it('el historial trae los días de cierre de la sucursal y filtra por restaurante', async () => {
+    await prisma.sucursal.update({
+      where: { id: e.sucursalId },
+      data: { diasCierre: ['LUNES', 'MARTES'] },
+    });
+    const h = await aperturaRepository.historial(e.restauranteId, e.sucursalId);
+    expect(h.diasCierre).toEqual(['LUNES', 'MARTES']);
+    const otro = await crearEscenario();
+    const ajeno = await aperturaRepository.historial(otro.restauranteId, e.sucursalId);
+    expect(ajeno.diasCierre).toEqual([]);
+  });
+
   it('lee y actualiza la configuración filtrando por restaurante', async () => {
     await prisma.configuracionApertura.create({
       data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },

@@ -1,4 +1,4 @@
-import type { CodigoPermiso } from '@pgim/shared';
+import type { CodigoPermiso, DiaSemana } from '@pgim/shared';
 import type { AperturaRepository } from '../../repositories/apertura.repository';
 import type { MetricaRepository } from '../../repositories/metrica.repository';
 import { AppError } from '../../lib/errors';
@@ -119,10 +119,16 @@ describe('ranking por margen', () => {
 });
 
 describe('ocupación', () => {
-  const datos = (reservas: { inicio: Date; cantidadPersonas: number }[]) => [
+  const datos = (
+    reservas: { inicio: Date; cantidadPersonas: number }[],
+    diasCierre: DiaSemana[] = [],
+  ) => [
     {
       sucursalId: 's1',
-      horarios: [{ franja: 'ALMUERZO' as const, horaInicio: '12:00', horaFin: '14:00' }],
+      horarios: [
+        { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '14:00' },
+      ],
+      diasCierre,
       capacidadesMesas: [4],
       reservas,
     },
@@ -148,5 +154,49 @@ describe('ocupación', () => {
     r.datosDeOcupacion.mockResolvedValue(datos([]));
     const m = await consultar(r, { desde: '2026-11-04', hasta: '2026-11-10' });
     expect(m.ocupacion).toEqual({ porcentaje: null, porFranja: [] });
+  });
+
+  it('un día de cierre no cuenta en la capacidad ni sus reservas en los cubiertos', async () => {
+    const r = repo();
+    const reservas = [
+      { inicio: new Date('2026-11-02T15:30:00Z'), cantidadPersonas: 4 }, // lunes
+      { inicio: new Date('2026-11-03T15:30:00Z'), cantidadPersonas: 4 }, // martes
+    ];
+    r.datosDeOcupacion.mockResolvedValue(datos(reservas));
+    const abierto = await consultar(r, { desde: '2026-11-02', hasta: '2026-11-03' });
+    expect(abierto.ocupacion.porcentaje).toBe(50); // 8 / 16
+
+    r.datosDeOcupacion.mockResolvedValue(datos(reservas, ['LUNES']));
+    const cerrado = await consultar(r, { desde: '2026-11-02', hasta: '2026-11-03' });
+    expect(cerrado.ocupacion).toEqual({
+      porcentaje: 50, // 4 / 8: solo cuenta el martes
+      porFranja: [{ franja: { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0 }, porcentaje: 50 }],
+    });
+  });
+
+  it('con varias sucursales junta los servicios por nombre y los ordena', async () => {
+    const r = repo();
+    const sucursal = (id: string, franjas: [string, string, number][]) => ({
+      sucursalId: id,
+      horarios: franjas.map(([fid, nombre, orden]) => ({
+        id: fid,
+        nombre,
+        orden,
+        horaInicio: orden === 0 ? '12:00' : '17:00',
+        horaFin: orden === 0 ? '14:00' : '19:00',
+      })),
+      diasCierre: [],
+      capacidadesMesas: [4],
+      reservas: [],
+    });
+    r.datosDeOcupacion.mockResolvedValue([
+      sucursal('s1', [['a1', 'Almuerzo', 0]]),
+      sucursal('s2', [
+        ['a2', 'almuerzo', 0],
+        ['m2', 'Merienda', 1],
+      ]),
+    ]);
+    const m = await consultar(r, { desde: '2026-11-02', hasta: '2026-11-03' });
+    expect(m.ocupacion.porFranja.map((f) => f.franja.nombre)).toEqual(['Almuerzo', 'Merienda']);
   });
 });

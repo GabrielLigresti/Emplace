@@ -5,6 +5,7 @@ import {
   minutosInicio,
   type AlertaSimulador,
   type Arquetipo,
+  type DiaSemana,
   type DotacionFranja,
   type EstadoPlanificacion,
   type FranjaRef,
@@ -56,6 +57,7 @@ export interface FasesPlanificacion {
 // Todo lo que leen los verificadores y la asignación, en pocas consultas.
 export interface ContextoPlanificacion {
   horarios: HorarioServicioDatos[];
+  diasCierre: DiaSemana[]; // días en que la sucursal no abre
   recetas: Map<string, Receta>; // por itemMenuId, solo platos activos con receta
   existencias: ContextoStock['existencias'];
   conReceta: Set<string>; // ítems cuya categoría exige receta (cuentan para los cocineros)
@@ -167,8 +169,7 @@ async function leerPronosticos(
     }))
     .sort(
       (a, b) =>
-        (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0) ||
-        a.franja.orden - b.franja.orden,
+        (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0) || a.franja.orden - b.franja.orden,
     );
 }
 
@@ -416,6 +417,11 @@ export const planificacionRepository: PlanificacionRepository = {
       horaFin: aHora(h.horaFin),
     }));
 
+    const sucursal = await db.sucursal.findFirst({
+      where: { id: sucursalId, restauranteId },
+      select: { diasCierre: true },
+    });
+
     const catalogo = await recetaRepository.cargarCatalogo(restauranteId, db);
     const platos = await db.itemMenu.findMany({
       where: { restauranteId, activo: true, receta: { isNot: null } },
@@ -543,6 +549,7 @@ export const planificacionRepository: PlanificacionRepository = {
 
     return {
       horarios,
+      diasCierre: sucursal?.diasCierre ?? [],
       recetas,
       existencias,
       conReceta: new Set(exigen.map((i) => i.id)),

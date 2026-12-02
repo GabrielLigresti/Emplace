@@ -1,11 +1,12 @@
 import {
+  abreEl,
   administraModulo,
   errorDePeriodo,
   hoyArgentina,
   resolverPeriodo,
   type CodigoPermiso,
   type ConsultaMetricas,
-  type Franja,
+  type FranjaRef,
   type Metricas,
   type Referencia,
 } from '@pgim/shared';
@@ -30,7 +31,6 @@ export interface ContextoMetricas {
   sucursales: Referencia[];
 }
 
-const FRANJAS_EN_ORDEN: Franja[] = ['ALMUERZO', 'CENA'];
 const aCentavos = (monto: number) => Math.round(monto * 100);
 const deCentavos = (centavos: number) => centavos / 100;
 const redondear = (n: number, decimales: number) => {
@@ -70,27 +70,39 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
     const hasta = hastaPedido < ayer ? hastaPedido : ayer;
     if (desde > hasta) return { porcentaje: null, porFranja: [] };
     const dias = diasDelPeriodo(desde, hasta);
-    const cubiertos = new Map<Franja, number>();
-    const capacidad = new Map<Franja, number>();
+    // Los servicios son de cada sucursal: para el total de varias se juntan por
+    // nombre (sin distinguir mayúsculas) y queda la referencia de la primera.
+    const claveDe = (f: FranjaRef) => f.nombre.trim().toLocaleLowerCase('es');
+    const refs = new Map<string, FranjaRef>();
+    const cubiertos = new Map<string, number>();
+    const capacidad = new Map<string, number>();
     for (const s of await repo.datosDeOcupacion(ctx.restauranteId, ids, desde, hasta)) {
+      // Un día cerrado tiene capacidad 0: no entra en el denominador.
+      const diasAbiertos = dias.filter((d) => abreEl(s.diasCierre, d)).length;
       for (const h of s.horarios) {
+        const clave = claveDe(h);
         const porDia = capacidadDeFranja(s.capacidadesMesas, horasDeFranja(h));
-        capacidad.set(h.franja, (capacidad.get(h.franja) ?? 0) + porDia * dias.length);
-        cubiertos.set(h.franja, cubiertos.get(h.franja) ?? 0);
+        if (!refs.has(clave)) refs.set(clave, { id: h.id, nombre: h.nombre, orden: h.orden });
+        capacidad.set(clave, (capacidad.get(clave) ?? 0) + porDia * diasAbiertos);
+        cubiertos.set(clave, cubiertos.get(clave) ?? 0);
       }
       for (const r of s.reservas) {
         const servicio = servicioDeReserva(r.inicio, s.horarios);
         if (!servicio || servicio.fecha < desde || servicio.fecha > hasta) continue;
-        cubiertos.set(servicio.franja, (cubiertos.get(servicio.franja) ?? 0) + r.cantidadPersonas);
+        if (!abreEl(s.diasCierre, servicio.fecha)) continue;
+        const clave = claveDe(servicio.franja);
+        cubiertos.set(clave, (cubiertos.get(clave) ?? 0) + r.cantidadPersonas);
       }
     }
-    const suma = (m: Map<Franja, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+    const suma = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
     return {
       porcentaje: porcentaje(suma(cubiertos), suma(capacidad)),
-      porFranja: FRANJAS_EN_ORDEN.filter((f) => capacidad.has(f)).map((franja) => ({
-        franja,
-        porcentaje: porcentaje(cubiertos.get(franja) ?? 0, capacidad.get(franja) ?? 0),
-      })),
+      porFranja: [...refs]
+        .sort(([, a], [, b]) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, 'es'))
+        .map(([clave, franja]) => ({
+          franja,
+          porcentaje: porcentaje(cubiertos.get(clave) ?? 0, capacidad.get(clave) ?? 0),
+        })),
     };
   }
 
@@ -121,8 +133,10 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
         continue;
       }
       const filas = await apertura.pronosticosDeSemana(ctx.restauranteId, s.id, semanaDesde);
-      if (filas.length === 0) sinPronostico.push(s.nombre);
-      for (const f of filas) total += aCentavos(f.ingresoEstimado);
+      // Un pronóstico viejo de un día que la sucursal ya no abre no suma.
+      const abiertas = filas.filter((f) => abreEl(historial.diasCierre, f.fecha));
+      if (abiertas.length === 0) sinPronostico.push(s.nombre);
+      for (const f of abiertas) total += aCentavos(f.ingresoEstimado);
     }
     return { total: deCentavos(total), semanaDesde, excluidas, sinPronostico };
   }

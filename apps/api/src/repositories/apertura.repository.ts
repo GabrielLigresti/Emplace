@@ -96,6 +96,10 @@ export const aperturaRepository: AperturaRepository = {
       where: { sucursalId, activa: true, sucursal: { restauranteId } },
       orderBy: { orden: 'asc' },
     });
+    const sucursal = await db.sucursal.findFirst({
+      where: { id: sucursalId, restauranteId },
+      select: { diasCierre: true },
+    });
     // Ítems activos del menú activo de la sucursal, con su precio vigente.
     const items = await db.itemMenu.findMany({
       where: {
@@ -121,6 +125,7 @@ export const aperturaRepository: AperturaRepository = {
         horaInicio: aHora(h.horaInicio),
         horaFin: aHora(h.horaFin),
       })),
+      diasCierre: sucursal?.diasCierre ?? [],
       items: items.map<ItemPronostico>((i) => ({
         id: i.id,
         nombre: i.nombre,
