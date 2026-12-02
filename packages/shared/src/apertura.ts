@@ -3,7 +3,7 @@ import { emailSchema, passwordSchema } from './auth';
 import { nombreSchema } from './comun';
 import type { Severidad } from './alerta';
 import type { Arquetipo } from './permisos';
-import { sucursalRegistroSchema, type Franja } from './sucursal';
+import { sucursalRegistroSchema, type DiaSemana, type FranjaRef } from './sucursal';
 
 // Debe coincidir con el enum MetodoPronostico de Prisma.
 export const METODOS_PRONOSTICO = [
@@ -62,7 +62,7 @@ export interface ProgresoDatos {
 
 export interface PronosticoFranja {
   fecha: string; // AAAA-MM-DD
-  franja: Franja;
+  franja: FranjaRef;
   cubiertosEstimados: number;
   limiteInferior: number;
   limiteSuperior: number;
@@ -86,14 +86,14 @@ export interface AlertaSimulador {
   severidad: Severidad;
   descripcion: string;
   fecha: string | null; // AAAA-MM-DD
-  franja: Franja | null;
+  franja: FranjaRef | null;
   arquetipo: Arquetipo | null;
   cantidad: number | null;
 }
 
 export interface TurnoPlanificado {
   fecha: string; // AAAA-MM-DD
-  franja: Franja;
+  franja: FranjaRef;
   empleadoId: string;
   nombre: string;
   arquetipo: Arquetipo;
@@ -101,7 +101,7 @@ export interface TurnoPlanificado {
 
 export interface DotacionFranja {
   fecha: string; // AAAA-MM-DD
-  franja: Franja;
+  franja: FranjaRef;
   arquetipo: 'MOZO' | 'COCINERO';
   cantidad: number;
 }
@@ -121,6 +121,9 @@ export interface AsistenteApertura {
   semanaDesde: string; // AAAA-MM-DD
   progreso: ProgresoDatos;
   pronosticos: PronosticoFranja[];
+  // Servicios activos por orden, y días sin servicio: la grilla los muestra como "Cerrado".
+  franjas: FranjaRef[];
+  diasCierre: DiaSemana[];
   // null si el historial no alcanza todavía.
   planificacion: PlanificacionSemana | null;
 }
@@ -128,8 +131,8 @@ export interface AsistenteApertura {
 // Un turno confirmado del empleado, con el horario de su franja en la sucursal.
 export interface MiTurno {
   fecha: string; // AAAA-MM-DD
-  franja: Franja;
+  franja: FranjaRef;
   sucursal: string;
-  horaInicio: string; // HH:mm; vacío si la franja ya no tiene horario
+  horaInicio: string; // HH:mm
   horaFin: string; // HH:mm
 }

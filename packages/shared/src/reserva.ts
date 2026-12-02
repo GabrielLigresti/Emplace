@@ -74,6 +74,8 @@ export interface ReservaComensal {
   estado: EstadoReserva;
   limiteLlegada: string;
   cancelable: boolean;
+  // Solo CANCELADA: por qué la canceló el restaurante (por ejemplo, el local cierra ese día).
+  motivoCancelacion: string | null;
 }
 
 const esVigente = (r: { estado: EstadoReserva }) =>
@@ -138,6 +140,12 @@ export interface MapaEditado {
 export interface CambioReserva {
   id: string;
   estado: EstadoReserva;
+  inicio: string;
+  sucursal: string; // nombre
+  motivoCancelacion: string | null;
+  // CANCELADA por el restaurante (staff, día de cierre o cambio de horario):
+  // el comensal ve un aviso emergente. Si la canceló él, no.
+  porRestaurante: boolean;
 }
 
 export const salaSucursal = (id: string) => `sucursal:${id}`;
@@ -172,6 +180,7 @@ export interface ReservaPanel {
   pagoEnCurso: boolean;
   // PENDIENTE y todavía dentro de la tolerancia: el staff la puede cancelar.
   cancelable: boolean;
+  motivoCancelacion: string | null;
   // ISO de la apertura de la cuenta de mesa; null si la reserva nunca se activó.
   llegadaEn: string | null;
 }

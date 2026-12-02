@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fechaSchema, type Referencia } from './comun';
 import type { MotivoMerma } from './stock';
-import type { Franja } from './sucursal';
+import type { FranjaRef } from './sucursal';
 
 // Consulta de métricas (CU-19). Las fechas son AAAA-MM-DD de Argentina.
 
@@ -73,7 +73,7 @@ export interface Metricas {
   merma: { total: number; porMotivo: { motivo: MotivoMerma; valor: number }[] };
   ocupacion: {
     porcentaje: number | null;
-    porFranja: { franja: Franja; porcentaje: number | null }[];
+    porFranja: { franja: FranjaRef; porcentaje: number | null }[];
   };
   proyeccion: {
     total: number;
