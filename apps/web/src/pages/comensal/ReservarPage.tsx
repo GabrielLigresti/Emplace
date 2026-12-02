@@ -3,6 +3,9 @@ import { Link, useParams } from 'react-router';
 import {
   DIAS_ANTICIPACION_RESERVA,
   MAX_PERSONAS_RESERVA,
+  NOMBRE_DIA,
+  abreEl,
+  diaSemanaDe,
   hoyArgentina,
   EVENTOS_SOCKET,
   type CambioSalon,
@@ -20,6 +23,12 @@ import { useEventoSocket } from '../../lib/socket';
 import { useAhora } from '../../lib/useAhora';
 import { useGuardar } from '../../lib/useGuardar';
 import { useRecurso } from '../../lib/useRecurso';
+
+// "lunes" → "lunes"; "sábado" → "sábados" (el resto ya termina en s).
+function diaPlural(fecha: string): string {
+  const dia = NOMBRE_DIA[diaSemanaDe(fecha)];
+  return dia.endsWith('s') ? dia : `${dia}s`;
+}
 
 // La leyenda lista solo los estados que el plano muestra. Para el comensal,
 // ocupada e inasistencia se ven como «No disponible» (reservada).
@@ -60,6 +69,8 @@ export function ReservarPage() {
     setMesaId(null);
     setError(`La franja de las ${formatoHora(franja)} ya empezó. Elegí otro horario.`);
   }, [franja, franjaVigente, setError]);
+  // Día que la sucursal no abre: se avisa en lugar del mensaje genérico de "sin mesas".
+  const cerrado = Boolean(sucursal && fecha && !abreEl(sucursal.diasCierre, fecha));
   const mapa = useRecurso<MapaDeFranja>(
     franja ? `${base}/mapa?inicio=${encodeURIComponent(franja)}&personas=${personas}` : null,
   );
@@ -208,7 +219,12 @@ export function ReservarPage() {
       </div>
 
       <EstadoCarga cargando={franjas.cargando && !franjas.datos} error={franjas.error} />
-      {ofrecidas?.length === 0 && (
+      {ofrecidas?.length === 0 && cerrado && (
+        <p className="rounded-panel border border-line bg-surface p-4 text-sm text-meta">
+          La sucursal no abre los {diaPlural(fecha)}. Probá con otra fecha.
+        </p>
+      )}
+      {ofrecidas?.length === 0 && !cerrado && (
         <p className="rounded-panel border border-line bg-surface p-4 text-sm text-meta">
           No hay mesas disponibles para esa fecha y cantidad de personas. Probá con otra fecha.
         </p>
