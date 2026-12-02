@@ -17,10 +17,9 @@ const valido = {
     nombre: 'Casa central',
     direccion: 'Calle Falsa 123',
     barrio: 'SAN_NICOLAS',
-    horarioApertura: '12:00',
-    horarioCierre: '23:30',
     toleranciaNoShowMin: 15,
-    horariosServicio: [{ franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' }],
+    franjas: [{ nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' }],
+    diasCierre: [],
   },
   administrador: { nombreCompleto: 'Ana Pérez', email: 'ana@demo.test', password: 'clave1234' },
 };

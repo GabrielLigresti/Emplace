@@ -119,10 +119,9 @@ describe('/api/sucursales: barrio', () => {
   const datos = {
     nombre: 'Norte',
     direccion: 'Calle Falsa 456',
-    horarioApertura: '12:00',
-    horarioCierre: '23:00',
     toleranciaNoShowMin: 15,
-    horariosServicio: [],
+    franjas: [{ nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' }],
+    diasCierre: [],
   };
 
   it('el alta sin barrio responde 400', async () => {
