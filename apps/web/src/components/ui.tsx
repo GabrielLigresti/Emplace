@@ -9,7 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { TriangleAlert, CircleCheck, Info, X, type LucideIcon } from 'lucide-react';
+import { TriangleAlert, CircleCheck, Info, Loader2, X, type LucideIcon } from 'lucide-react';
 import { infoEstado, type EntidadConEstado, type Publico, type Tono } from '../lib/estados';
 
 // Piezas visuales comunes. Los colores salen de los tokens de index.css.
@@ -236,7 +236,11 @@ export function EncabezadoPagina({
           <h1 className="min-w-0 text-xl font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
             {titulo}
           </h1>
-          <span role="status" className="shrink-0 whitespace-nowrap text-sm text-meta">
+          <span
+            role="status"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-accent"
+          >
+            {estado && <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />}
             {estado}
           </span>
         </div>

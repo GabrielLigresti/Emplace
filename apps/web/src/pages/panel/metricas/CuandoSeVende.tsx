@@ -27,35 +27,38 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
           Con un período tan corto, cada día de la semana tiene una sola muestra.
         </p>
       )}
-      <ul className="mt-3 grid grid-cols-7 gap-1.5">
+      <ul className="mt-3 grid flex-1 grid-cols-7 gap-1.5">
         {promedios.map((promedio, i) => {
           const mejor = i === indiceMejor;
-          const alto =
-            promedio !== null && maximo > 0 ? Math.max((promedio / maximo) * ALTO_BARRAS, 2) : 0;
+          const alto = promedio !== null && maximo > 0 ? Math.max((promedio / maximo) * 100, 2) : 0;
           const detalle = `${DIAS_SEMANA[i]}: ${promedio === null ? 'sin ventas' : `${formatoPesosEnteros(promedio)} de promedio`}`;
           return (
             <li
               key={DIAS_SEMANA[i]}
               title={detalle}
-              className={`grid justify-items-center gap-1 text-xs ${mejor ? 'font-semibold text-ink' : 'text-meta'}`}
+              className={`grid grid-rows-[1fr_auto] justify-items-center gap-1 text-xs ${mejor ? 'font-semibold text-ink' : 'text-meta'}`}
             >
               <span className="sr-only">{detalle}</span>
+              {/* El alto de las barras sigue al de la tarjeta: son un porcentaje del área libre. */}
               <span
                 aria-hidden
-                className="flex w-full flex-col items-center justify-end"
-                style={{ height: ALTO_BARRAS + 28 }}
+                className="flex w-full flex-col justify-end pt-5"
+                style={{ minHeight: ALTO_BARRAS + 28 }}
               >
-                <span
-                  className={`mb-1 text-center tabular-nums ${promedio === null ? '' : 'whitespace-nowrap'}`}
-                >
-                  {promedio === null ? '—' : formatoCifraCorta(promedio)}
-                </span>
-                {alto > 0 && (
+                <span className="relative block w-full flex-1">
                   <span
-                    className="block w-full max-w-7 rounded-t bg-accent"
-                    style={{ height: alto }}
-                  />
-                )}
+                    className={`absolute inset-x-0 text-center tabular-nums ${promedio === null ? 'bottom-0' : 'whitespace-nowrap'}`}
+                    style={promedio === null ? undefined : { bottom: `calc(${alto}% + 4px)` }}
+                  >
+                    {promedio === null ? '—' : formatoCifraCorta(promedio)}
+                  </span>
+                  {alto > 0 && (
+                    <span
+                      className="absolute bottom-0 left-1/2 block w-full max-w-7 -translate-x-1/2 rounded-t bg-accent"
+                      style={{ height: `${alto}%` }}
+                    />
+                  )}
+                </span>
               </span>
               <span aria-hidden>{DIAS_SEMANA_CORTO[i]}</span>
             </li>

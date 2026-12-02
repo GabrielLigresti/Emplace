@@ -223,7 +223,7 @@ export function MetricasPage() {
         titulo={`Métricas de ${nombreSucursal ?? nombreTotal}`}
         descripcion={subtitulo}
         accion={filtros}
-        estado={m && actualizando ? 'Actualizando…' : undefined}
+        estado={m && actualizando ? 'Actualizando…' : ''}
       />
       {fechas}
 
@@ -299,7 +299,7 @@ function Contenido({
       {/* Con una sucursal, el parte entra como tabla al lado del gráfico; con el desglose
           (columnas por sucursal más Total) necesita la fila entera y el gráfico va debajo. */}
       <div
-        className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${m.porSucursal ? '' : 'min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]'}`}
+        className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${m.porSucursal ? '' : 'min-[1200px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]'}`}
       >
         <ParteDelPeriodo m={m} sucursalId={sucursalId} className="min-w-0" />
         <Panel
@@ -324,10 +324,10 @@ function Contenido({
         </Panel>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 min-[1200px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <PlatosPanel platos={m.platos} className="min-w-0" />
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:content-start md:max-[1099px]:grid-cols-2 md:max-[1099px]:items-start">
-          <CuandoSeVende m={m} className="min-w-0" />
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1200px]:grid-rows-[1fr_auto] md:max-[1199px]:grid-cols-2 md:max-[1199px]:items-start">
+          <CuandoSeVende m={m} className="min-w-0 min-[1200px]:flex min-[1200px]:flex-col" />
           <SemanaQueViene m={m} className="min-w-0" />
         </div>
       </div>
