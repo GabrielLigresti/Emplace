@@ -267,12 +267,22 @@ describe('sucursalRepository.actualizarCancelando', () => {
   it('si una cancelación falla revierte la sucursal y las demás reservas', async () => {
     const a = await reservar(e.sucursalId, e.comensalId, '2030-01-08T16:00:00Z');
     const antes = await datosActuales(e.sucursalId);
+    const franjasAntes = (await sucursalRepository.buscar(e.restauranteId, e.sucursalId))!.franjas;
 
     await expect(
       sucursalRepository.actualizarCancelando(
         e.restauranteId,
         e.sucursalId,
-        { ...antes, diasCierre: ['MARTES'], direccion: 'Otra calle 1' },
+        {
+          ...antes,
+          diasCierre: ['MARTES'],
+          direccion: 'Otra calle 1',
+          // Cambia los servicios: se quita el primero y se agrega uno nuevo.
+          franjas: [
+            ...antes.franjas.slice(1),
+            { nombre: 'Merienda tardía', horaInicio: '17:00', horaFin: '19:00' },
+          ],
+        },
         DESDE,
         (pendientes) => [
           ...pendientes.map((r) => ({ id: r.id, motivo: 'El local cierra ese día' })),
@@ -287,6 +297,10 @@ describe('sucursalRepository.actualizarCancelando', () => {
     const sucursal = (await sucursalRepository.buscar(e.restauranteId, e.sucursalId))!;
     expect(sucursal.diasCierre).toEqual([]);
     expect(sucursal.direccion).toBe(antes.direccion);
+    expect(sucursal.franjas).toEqual(franjasAntes);
+    expect(await prisma.franjaServicio.count({ where: { sucursalId: e.sucursalId } })).toBe(
+      franjasAntes.length,
+    );
   });
 
   it('no cancela reservas de otro restaurante ni las anteriores a la fecha de corte', async () => {
