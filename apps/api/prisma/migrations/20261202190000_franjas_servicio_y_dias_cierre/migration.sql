@@ -32,6 +32,13 @@ SELECT gen_random_uuid(), h."sucursal_id",
        true
 FROM "horario_servicio" h;
 
+-- 3b. Una sucursal sin horarios de servicio igual recibía reservas con su
+-- horario de apertura y cierre: ese horario pasa a ser su único servicio.
+INSERT INTO "franja_servicio" ("id", "sucursal_id", "nombre", "hora_inicio", "hora_fin", "orden", "activa")
+SELECT gen_random_uuid(), s."id", 'Horario', s."horario_apertura", s."horario_cierre", 0, true
+FROM "sucursal" s
+WHERE NOT EXISTS (SELECT 1 FROM "horario_servicio" h WHERE h."sucursal_id" = s."id");
+
 -- 4. Franjas del historial sin horario configurado: inactivas, para no perderlo.
 INSERT INTO "franja_servicio" ("id", "sucursal_id", "nombre", "hora_inicio", "hora_fin", "orden", "activa")
 SELECT gen_random_uuid(), u."sucursal_id",
