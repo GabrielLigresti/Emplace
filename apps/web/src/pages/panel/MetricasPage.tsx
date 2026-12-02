@@ -9,7 +9,6 @@ import {
 import { Campo, EncabezadoPagina, EstadoCarga, Kpi, Panel, claseInput } from '../../components/ui';
 import { formatoFecha, formatoLista, formatoPesos, formatoPesosEnteros } from '../../lib/formato';
 import { useRecurso } from '../../lib/useRecurso';
-import { NOMBRE_FRANJA } from './apertura/semana';
 import { BarrasHorizontales } from './metricas/BarrasHorizontales';
 import { completarDias } from './metricas/diasPeriodo';
 import { GraficoVentas } from './metricas/GraficoVentas';
@@ -122,8 +121,9 @@ function Contenido({ m, actualizando }: { m: Metricas; actualizando: boolean }) 
           etiqueta="Ocupación"
           valor={porcentaje(m.ocupacion.porcentaje)}
           detalle={
-            m.ocupacion.porFranja
-              .map((f) => `${NOMBRE_FRANJA[f.franja]} ${porcentaje(f.porcentaje)}`)
+            [...m.ocupacion.porFranja]
+              .sort((a, b) => a.franja.orden - b.franja.orden)
+              .map((f) => `${f.franja.nombre} ${porcentaje(f.porcentaje)}`)
               .join(' · ') || undefined
           }
         />

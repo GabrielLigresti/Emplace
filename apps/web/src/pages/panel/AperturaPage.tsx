@@ -15,6 +15,7 @@ import {
   type ConfiguracionApertura,
   type PlanificacionSemana,
   type PronosticoFranja,
+  abreEl,
 } from '@pgim/shared';
 import { useSesion } from '../../auth/SesionProvider';
 import {
@@ -39,14 +40,7 @@ import { useGuardar } from '../../lib/useGuardar';
 import { useRecurso } from '../../lib/useRecurso';
 import { AlertasSemana } from './apertura/AlertasSemana';
 import { GrillaTurnos, cantidadFaltantes } from './apertura/GrillaTurnos';
-import {
-  NOMBRE_FRANJA,
-  ORDEN_FRANJA,
-  clave,
-  diaCorto,
-  diaLargo,
-  diaMinuscula,
-} from './apertura/semana';
+import { clave, diaCorto, diaLargo, diaMinuscula } from './apertura/semana';
 
 const cubiertos = (n: number) => `${n} ${n === 1 ? 'cubierto' : 'cubiertos'}`;
 const porciones = (n: number) => `${n} ${n === 1 ? 'porción' : 'porciones'}`;
@@ -229,7 +223,7 @@ function Progreso({ asistente }: { asistente: AsistenteApertura }) {
 }
 
 function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
-  const { pronosticos, semanaDesde, planificacion } = asistente;
+  const { pronosticos, semanaDesde, planificacion, franjas, diasCierre } = asistente;
   const [elegida, setElegida] = useState<string | null>(null);
 
   if (pronosticos.length === 0) {
@@ -243,7 +237,6 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
   }
 
   const fechas = Array.from({ length: 7 }, (_, i) => sumarDias(semanaDesde, i));
-  const franjas = ORDEN_FRANJA.filter((f) => pronosticos.some((p) => p.franja === f));
   const porClave = new Map(pronosticos.map((p) => [clave(p), p]));
 
   const mayor = pronosticos.reduce((a, b) => (b.cubiertosEstimados > a.cubiertosEstimados ? b : a));
@@ -292,15 +285,17 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
                 </thead>
                 <tbody>
                   {franjas.map((franja) => (
-                    <tr key={franja}>
+                    <tr key={franja.id}>
                       <th scope="row" className="pr-2 text-sm font-medium text-ink">
-                        {NOMBRE_FRANJA[franja]}
+                        {franja.nombre}
                       </th>
                       {fechas.map((f) => {
                         const p = porClave.get(clave({ fecha: f, franja }));
                         return (
                           <td key={f} className="align-top">
-                            {p ? (
+                            {!abreEl(diasCierre, f) ? (
+                              <span className="text-xs text-meta">Cerrado</span>
+                            ) : p ? (
                               <Celda
                                 p={p}
                                 activa={clave(p) === clave(seleccionada)}
@@ -320,13 +315,14 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
               {fechas.map((f) => (
                 <li key={f} className="rounded-panel border border-line p-2">
                   <h3 className="px-1 pb-1 text-sm font-semibold text-ink">{diaLargo(f)}</h3>
+                  {!abreEl(diasCierre, f) && <p className="px-1 text-sm text-meta">Cerrado</p>}
                   <div className="grid gap-1">
                     {franjas.map((franja) => {
                       const p = porClave.get(clave({ fecha: f, franja }));
                       if (!p) return null;
                       return (
                         <Celda
-                          key={franja}
+                          key={franja.id}
                           fila
                           p={p}
                           activa={clave(p) === clave(seleccionada)}
@@ -341,12 +337,13 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
 
             <ul className="mt-4 grid gap-2 border-t border-line pt-3">
               {franjas.map((franja) => {
-                const p = pronosticos.find((x) => x.franja === franja)!;
+                const p = pronosticos.find((x) => x.franja.id === franja.id);
+                if (!p) return null;
                 const c = confianza(p.errorMape);
                 return (
-                  <li key={franja} className="grid gap-0.5 text-sm">
+                  <li key={franja.id} className="grid gap-0.5 text-sm">
                     <div className="flex items-center justify-between gap-2 sm:justify-start">
-                      <span className="font-medium text-ink">{NOMBRE_FRANJA[franja]}</span>
+                      <span className="font-medium text-ink">{franja.nombre}</span>
                       <Etiqueta tono={c.tono}>
                         <c.icono aria-hidden className="size-3.5" strokeWidth={2.4} />
                         {c.texto}
@@ -366,7 +363,14 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
         <Detalle p={seleccionada} />
       </div>
 
-      {planificacion && <GrillaTurnos plan={planificacion} fechas={fechas} franjas={franjas} />}
+      {planificacion && (
+        <GrillaTurnos
+          plan={planificacion}
+          fechas={fechas}
+          franjas={franjas}
+          diasCierre={diasCierre}
+        />
+      )}
     </div>
   );
 }
@@ -386,7 +390,7 @@ function Celda({
   const color = activa
     ? 'border-accent bg-accent-soft'
     : 'border-transparent bg-surface hover:bg-panel';
-  const etiqueta = `${diaLargo(p.fecha)}, ${NOMBRE_FRANJA[p.franja]}: ${cubiertos(p.cubiertosEstimados)}`;
+  const etiqueta = `${diaLargo(p.fecha)}, ${p.franja.nombre}: ${cubiertos(p.cubiertosEstimados)}`;
   if (fila) {
     return (
       <button
@@ -396,7 +400,7 @@ function Celda({
         aria-label={etiqueta}
         className={`grid min-h-11 w-full grid-cols-[5.5rem_1fr_auto] items-center gap-2 rounded-control border-2 px-2 py-1 text-left ${color}`}
       >
-        <span className="text-sm font-medium text-ink">{NOMBRE_FRANJA[p.franja]}</span>
+        <span className="text-sm font-medium text-ink">{p.franja.nombre}</span>
         <span className="text-[20px] font-semibold text-ink tabular-nums">
           {p.cubiertosEstimados}
         </span>
@@ -434,10 +438,7 @@ function Detalle({ p }: { p: PronosticoFranja }) {
   const platos = [...p.demanda].sort((a, b) => b.cantidad - a.cantidad);
   const maxima = platos[0]?.cantidad ?? 0;
   return (
-    <Panel
-      titulo={`${diaLargo(p.fecha)} · ${NOMBRE_FRANJA[p.franja]}`}
-      className="min-w-0 content-start"
-    >
+    <Panel titulo={`${diaLargo(p.fecha)} · ${p.franja.nombre}`} className="min-w-0 content-start">
       <p className="text-sm text-text">
         <span className="font-semibold text-ink tabular-nums">
           {cubiertos(p.cubiertosEstimados)}
@@ -448,7 +449,7 @@ function Detalle({ p }: { p: PronosticoFranja }) {
       </p>
       <div className="mt-3">
         {platos.length === 0 ? (
-          <Vacio icono={TrendingUp} titulo="Sin platos estimados para esta franja" />
+          <Vacio icono={TrendingUp} titulo="Sin platos estimados para este servicio" />
         ) : (
           <ul className="grid gap-x-8 gap-y-3 md:grid-cols-2">
             {platos.map((d) => (
@@ -675,7 +676,7 @@ function FormularioConfiguracion({
         />
       </Campo>
       <Campo
-        etiqueta="Cubiertos que atiende un mozo por franja"
+        etiqueta="Cubiertos que atiende un mozo por servicio"
         ayuda="Se usan para planificar los turnos"
         error={errores.cubiertosPorMozo}
       >
