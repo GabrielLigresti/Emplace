@@ -43,9 +43,9 @@ describe('/api/comensal (reservas)', () => {
       id: IDS.centro,
       nombre: 'Centro',
       restauranteId: IDS.restaurante,
-      horarioApertura: '12:00',
-      horarioCierre: '00:00',
       toleranciaNoShowMin: 15,
+      franjas: [{ id: 'f', nombre: 'Servicio', horaInicio: '12:00', horaFin: '00:00', orden: 0 }],
+      diasCierre: [],
     });
     reservaRepository.listarMesasActivas.mockResolvedValue([
       { id: MESA, numero: 1, capacidad: 4, posX: 10, posY: 15, activa: true },
@@ -58,6 +58,7 @@ describe('/api/comensal (reservas)', () => {
       restauranteNombre: 'Resto',
       mesaNumero: 1,
       estado: 'PENDIENTE',
+      motivoCancelacion: null,
       toleranciaNoShowMin: 15,
     }));
   });
@@ -93,6 +94,29 @@ describe('/api/comensal (reservas)', () => {
       .set('Cookie', cookieDeComensal());
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(12);
+  });
+
+  it('un día de cierre no ofrece franjas y reservar responde 400', async () => {
+    const { buscarSucursalReservable } = reservaRepository;
+    const sucursal = await buscarSucursalReservable();
+    buscarSucursalReservable.mockResolvedValue({
+      ...sucursal,
+      diasCierre: ['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO', 'DOMINGO'],
+    });
+
+    const franjas = await request(app)
+      .get(`/api/comensal/sucursales/${IDS.centro}/franjas?fecha=${manana}&personas=2`)
+      .set('Cookie', cookieDeComensal());
+    expect(franjas.status).toBe(200);
+    expect(franjas.body).toEqual([]);
+
+    const res = await request(app)
+      .post('/api/comensal/reservas')
+      .set('Cookie', cookieDeComensal())
+      .send({ sucursalId: IDS.centro, inicio: inicio.toISOString(), personas: 2, mesaId: MESA });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('La sucursal no abre ese día');
+    expect(reservaRepository.crear).not.toHaveBeenCalled();
   });
 
   it('valida el cuerpo de la reserva', async () => {

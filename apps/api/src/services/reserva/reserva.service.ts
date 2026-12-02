@@ -1,12 +1,13 @@
-import type {
-  ConsultaReservasPanel,
-  EstadoReserva,
-  PaginaReservasPanel,
-  ReservaPanel,
-  FranjaDisponible,
-  MapaDeFranja,
-  ReservaComensal,
-  ReservaInput,
+import {
+  abreEl,
+  type ConsultaReservasPanel,
+  type EstadoReserva,
+  type PaginaReservasPanel,
+  type ReservaPanel,
+  type FranjaDisponible,
+  type MapaDeFranja,
+  type ReservaComensal,
+  type ReservaInput,
 } from '@pgim/shared';
 import { busEventos, type BusEventos, type TipoEventoReserva } from '../../domain/eventos/eventos';
 import {
@@ -14,6 +15,7 @@ import {
   esFechaReservable,
   fechaDe,
   iniciosDelDia,
+  iniciosDelServicio,
   sumarDias,
 } from '../../domain/franjas/franjas';
 import { estadoDeReserva, limiteDeLlegada, puedeCancelarse } from '../../domain/reserva/reserva';
@@ -54,13 +56,20 @@ export function createReservaService(
     return sucursal;
   }
 
+  // Inicios de reserva de la fecha con los servicios activos de la sucursal;
+  // un día de cierre no tiene ninguno.
+  const iniciosDe = (sucursal: SucursalReservable, fecha: string) =>
+    iniciosDelServicio(fecha, sucursal.franjas, sucursal.diasCierre);
+
   // El inicio tiene que ser una franja de la sucursal, dentro del rango
   // reservable y que todavía no empezó.
   function validarInicio(sucursal: SucursalReservable, inicio: Date) {
     const fecha = fechaDe(inicio);
-    const esFranja = iniciosDelDia(fecha, sucursal.horarioApertura, sucursal.horarioCierre).some(
-      (f) => f.getTime() === inicio.getTime(),
-    );
+    // Se chequea antes que la franja para dar el motivo real.
+    if (esFechaReservable(fecha, ahora()) && !abreEl(sucursal.diasCierre, fecha)) {
+      throw new AppError(400, 'La sucursal no abre ese día');
+    }
+    const esFranja = iniciosDe(sucursal, fecha).some((f) => f.getTime() === inicio.getTime());
     if (!esFechaReservable(fecha, ahora()) || !esFranja || inicio <= ahora()) {
       throw new AppError(400, 'Elegí una franja disponible');
     }
@@ -77,6 +86,7 @@ export function createReservaService(
       cantidadPersonas: fila.cantidadPersonas,
       modoAsignacion: fila.modoAsignacion,
       estado: fila.estado,
+      motivoCancelacion: fila.motivoCancelacion,
       limiteLlegada: limiteDeLlegada(ctx).toISOString(),
       cancelable: fila.estado === 'PENDIENTE' && puedeCancelarse({ ...ctx, ahora: ahora() }),
     };
@@ -85,12 +95,19 @@ export function createReservaService(
   const aReservaPanel = (fila: FilaReservaPanel) => aReservaPanelEn(fila, ahora());
 
   // Se publica después de la escritura, ya confirmada en la base.
-  function publicar(tipo: TipoEventoReserva, fila: FilaReserva, estado: EstadoReserva) {
+  function publicar(
+    tipo: TipoEventoReserva,
+    fila: FilaReserva,
+    estado: EstadoReserva,
+    cancelacion?: { porRestaurante: boolean },
+  ) {
     bus.publicar({
       tipo,
+      ...(cancelacion && { motivoCancelacion: null, porRestaurante: cancelacion.porRestaurante }),
       reserva: {
         id: fila.id,
         sucursalId: fila.sucursalId,
+        sucursalNombre: fila.sucursalNombre,
         comensalId: fila.comensalId,
         mesaId: fila.mesaId,
         inicio: fila.inicio,
@@ -109,9 +126,7 @@ export function createReservaService(
       if (!esFechaReservable(fecha, ahora())) {
         throw new AppError(400, 'Elegí una fecha entre hoy y los próximos 30 días');
       }
-      const inicios = iniciosDelDia(fecha, sucursal.horarioApertura, sucursal.horarioCierre).filter(
-        (inicio) => inicio > ahora(),
-      );
+      const inicios = iniciosDe(sucursal, fecha).filter((inicio) => inicio > ahora());
       if (inicios.length === 0) return [];
       const [mesas, ocupadas] = await Promise.all([
         repo.listarMesasActivas(sucursalId),
@@ -219,7 +234,7 @@ export function createReservaService(
       if (!(await repo.cambiarEstado({ comensalId }, id, fila.estado, hacia))) {
         throw new AppError(409, 'La reserva cambió de estado; recargá la pantalla');
       }
-      publicar('RESERVA_CANCELADA', fila, hacia);
+      publicar('RESERVA_CANCELADA', fila, hacia, { porRestaurante: false });
       return aReservaComensal({ ...fila, estado: hacia });
     },
 
@@ -366,7 +381,7 @@ export function createReservaService(
       if (!(await repo.cambiarEstado({ restauranteId, sucursalId }, id, fila.estado, hacia))) {
         throw new AppError(409, 'La reserva cambió de estado; recargá la pantalla');
       }
-      publicar('RESERVA_CANCELADA', fila, hacia);
+      publicar('RESERVA_CANCELADA', fila, hacia, { porRestaurante: true });
       return aReservaPanel({ ...fila, estado: hacia });
     },
   };
