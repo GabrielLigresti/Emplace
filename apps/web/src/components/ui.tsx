@@ -236,13 +236,17 @@ export function EncabezadoPagina({
           <h1 className="min-w-0 text-xl font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
             {titulo}
           </h1>
-          <span
-            role="status"
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-accent"
-          >
-            {estado && <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />}
-            {estado}
-          </span>
+          {/* Solo en las páginas que pasan `estado`: la región queda montada (vacía) para
+              que el lector de pantalla anuncie el texto cuando aparece. */}
+          {estado !== undefined && (
+            <span
+              role="status"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-accent"
+            >
+              {estado && <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />}
+              {estado}
+            </span>
+          )}
         </div>
         {descripcion && <p className="text-sm text-meta">{descripcion}</p>}
       </div>
