@@ -115,24 +115,23 @@ describe('métricas (CU-19)', () => {
         nombre,
         direccion: 'Otra 1',
         barrio: 'SAN_NICOLAS',
-        horarioApertura: hora('12:00'),
-        horarioCierre: hora('00:00'),
         toleranciaNoShowMin: 15,
+        franjasServicio: {
+          create: {
+            nombre: 'Almuerzo',
+            horaInicio: hora('12:00'),
+            horaFin: hora('16:00'),
+            orden: 0,
+          },
+        },
       },
+      include: { franjasServicio: true },
     });
     if (conMesa) {
       await prisma.mesa.create({
         data: { sucursalId: s.id, numero: 1, capacidad: 4, posX: 1, posY: 1 },
       });
     }
-    await prisma.horarioServicio.create({
-      data: {
-        sucursalId: s.id,
-        franja: 'ALMUERZO',
-        horaInicio: hora('12:00'),
-        horaFin: hora('16:00'),
-      },
-    });
     return s;
   }
 
@@ -342,21 +341,10 @@ describe('métricas (CU-19)', () => {
           { sucursalId: e.sucursalId, numero: 6, capacidad: 10, posX: 1, posY: 1, activa: false },
         ],
       });
-      await prisma.horarioServicio.createMany({
-        data: [
-          {
-            sucursalId: e.sucursalId,
-            franja: 'ALMUERZO',
-            horaInicio: hora('12:00'),
-            horaFin: hora('16:00'),
-          },
-          {
-            sucursalId: e.sucursalId,
-            franja: 'CENA',
-            horaInicio: hora('20:00'),
-            horaFin: hora('01:00'),
-          },
-        ],
+      // La cena del escenario cierra a las 00:00; acá termina a la 01:00 (cruza la medianoche).
+      await prisma.franjaServicio.update({
+        where: { id: e.franjaCenaId },
+        data: { horaFin: hora('01:00') },
       });
     });
 
@@ -374,8 +362,8 @@ describe('métricas (CU-19)', () => {
       expect(ocupacion).toEqual({
         porcentaje: 4.8, // 18 / 378
         porFranja: [
-          { franja: 'ALMUERZO', porcentaje: 6 }, // 10 / 168
-          { franja: 'CENA', porcentaje: 3.8 }, // 8 / 210
+          { franja: { id: e.franjaAlmuerzoId, nombre: 'Almuerzo', orden: 0 }, porcentaje: 6 }, // 10 / 168
+          { franja: { id: e.franjaCenaId, nombre: 'Cena', orden: 1 }, porcentaje: 3.8 }, // 8 / 210
         ],
       });
     });
@@ -386,7 +374,12 @@ describe('métricas (CU-19)', () => {
       const m = await consultar({ ...ctx, sucursales: [{ id: sinMesas.id, nombre: 'Sin mesas' }] });
       expect(m.ocupacion).toEqual({
         porcentaje: null,
-        porFranja: [{ franja: 'ALMUERZO', porcentaje: null }],
+        porFranja: [
+          {
+            franja: { id: sinMesas.franjasServicio[0]!.id, nombre: 'Almuerzo', orden: 0 },
+            porcentaje: null,
+          },
+        ],
       });
     });
   });
@@ -405,22 +398,14 @@ describe('métricas (CU-19)', () => {
           },
         });
       }
-      await prisma.horarioServicio.create({
-        data: {
-          sucursalId: e.sucursalId,
-          franja: 'ALMUERZO',
-          horaInicio: hora('12:00'),
-          horaFin: hora('16:00'),
-        },
-      });
       // Centro: 4 semanas de 8 (no llega). Palermo y Belgrano: más de 2.
       await reservaFinalizada(e.sucursalId, '2026-10-02T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
       await reservaFinalizada(palermo.id, '2026-09-01T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
       await reservaFinalizada(belgrano.id, '2026-09-01T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
-      const fila = (sucursalId: string, fecha: string, ingreso: number) => ({
+      const fila = (sucursalId: string, franjaId: string, fecha: string, ingreso: number) => ({
         sucursalId,
         fechaServicio: new Date(`${fecha}T00:00:00Z`),
-        franja: 'ALMUERZO' as const,
+        franjaId,
         cubiertosEstimados: 10,
         limiteInferior: 8,
         limiteSuperior: 12,
@@ -430,11 +415,11 @@ describe('métricas (CU-19)', () => {
       });
       await prisma.pronostico.createMany({
         data: [
-          fila(palermo.id, '2026-11-09', 1000.1),
-          fila(palermo.id, '2026-11-10', 2000.2),
-          fila(e.sucursalId, '2026-11-09', 9999),
+          fila(palermo.id, palermo.franjasServicio[0]!.id, '2026-11-09', 1000.1),
+          fila(palermo.id, palermo.franjasServicio[0]!.id, '2026-11-10', 2000.2),
+          fila(e.sucursalId, e.franjaAlmuerzoId, '2026-11-09', 9999),
           // Fuera de la semana siguiente: no suma.
-          fila(palermo.id, '2026-11-16', 5000),
+          fila(palermo.id, palermo.franjasServicio[0]!.id, '2026-11-16', 5000),
         ],
       });
       const { proyeccion, alcance } = await consultar({
@@ -457,6 +442,11 @@ describe('métricas (CU-19)', () => {
 
   describe('período sin datos y aislamiento', () => {
     it('una sucursal sin movimientos devuelve ceros y listas vacías', async () => {
+      // Sin servicios activos no hay capacidad contra la cual medir.
+      await prisma.franjaServicio.updateMany({
+        where: { sucursalId: e.sucursalId },
+        data: { activa: false },
+      });
       const m = await consultar();
       expect(m.ventas).toEqual({ total: 0, porDia: [] });
       expect(m.platosMasPedidos).toEqual([]);

@@ -1,4 +1,4 @@
-import type { ConfiguracionApertura, Franja, PronosticoFranja } from '@pgim/shared';
+import type { ConfiguracionApertura, PronosticoFranja } from '@pgim/shared';
 import type { HistorialVentas, ItemPronostico } from '../domain/pronostico/pronostico';
 import type { Prisma } from '../generated/prisma/client';
 import { sumarDias } from '../domain/franjas/franjas';
@@ -92,9 +92,9 @@ export const aperturaRepository: AperturaRepository = {
       },
       orderBy: { inicio: 'asc' },
     });
-    const horarios = await db.horarioServicio.findMany({
-      where: { sucursalId, sucursal: { restauranteId } },
-      orderBy: { horaInicio: 'asc' },
+    const franjas = await db.franjaServicio.findMany({
+      where: { sucursalId, activa: true, sucursal: { restauranteId } },
+      orderBy: { orden: 'asc' },
     });
     // Ítems activos del menú activo de la sucursal, con su precio vigente.
     const items = await db.itemMenu.findMany({
@@ -114,8 +114,10 @@ export const aperturaRepository: AperturaRepository = {
         cantidadPersonas: r.cantidadPersonas,
         lineas: (r.cuentaMesa?.pedidos ?? []).flatMap((p) => p.lineas),
       })),
-      horarios: horarios.map((h) => ({
-        franja: h.franja as Franja,
+      horarios: franjas.map((h) => ({
+        id: h.id,
+        nombre: h.nombre,
+        orden: h.orden,
         horaInicio: aHora(h.horaInicio),
         horaFin: aHora(h.horaFin),
       })),
@@ -135,13 +137,14 @@ export const aperturaRepository: AperturaRepository = {
         fechaServicio: rangoSemana(semanaDesde),
       },
       include: {
+        franja: { select: { id: true, nombre: true, orden: true } },
         demandasItem: { include: { itemMenu: { select: { nombre: true } } } },
       },
-      orderBy: [{ fechaServicio: 'asc' }, { franja: 'asc' }],
+      orderBy: [{ fechaServicio: 'asc' }, { franja: { orden: 'asc' } }],
     });
     return filas.map((p) => ({
       fecha: deFecha(p.fechaServicio),
-      franja: p.franja as Franja,
+      franja: p.franja,
       cubiertosEstimados: p.cubiertosEstimados,
       limiteInferior: p.limiteInferior,
       limiteSuperior: p.limiteSuperior,

@@ -60,18 +60,16 @@ describe('apertura: historial', () => {
     ]);
   });
 
-  it('devuelve horarios como HH:mm e ítems del menú activo con precio numérico', async () => {
-    await prisma.horarioServicio.create({
-      data: {
-        sucursalId: e.sucursalId,
-        franja: 'CENA',
-        horaInicio: new Date('1970-01-01T20:00:00Z'),
-        horaFin: new Date('1970-01-01T00:00:00Z'),
-      },
+  it('devuelve las franjas activas como HH:mm e ítems del menú activo con precio numérico', async () => {
+    await prisma.franjaServicio.update({
+      where: { id: e.franjaAlmuerzoId },
+      data: { activa: false },
     });
     await prisma.itemMenu.update({ where: { id: e.aguaId }, data: { activo: false } });
     const h = await aperturaRepository.historial(e.restauranteId, e.sucursalId);
-    expect(h.horarios).toEqual([{ franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' }]);
+    expect(h.horarios).toEqual([
+      { id: e.franjaCenaId, nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
+    ]);
     expect(h.items).toEqual([{ id: e.pizzaId, nombre: 'Pizza', precio: 1000 }]);
   });
 

@@ -1,7 +1,9 @@
 import {
   ESTADOS_RESERVA,
   type BloqueoCierre,
+  type DiaSemana,
   type EstadoReserva,
+  type FranjaServicio,
   type Mesa,
   type ModoAsignacion,
   type PaginaReservasPanel,
@@ -18,9 +20,10 @@ export interface SucursalReservable {
   id: string;
   nombre: string;
   restauranteId: string;
-  horarioApertura: string;
-  horarioCierre: string;
   toleranciaNoShowMin: number;
+  // Servicios activos, por orden, y días de la semana en que no abre.
+  franjas: FranjaServicio[];
+  diasCierre: DiaSemana[];
 }
 
 export interface FilaReserva {
@@ -36,6 +39,8 @@ export interface FilaReserva {
   cantidadPersonas: number;
   modoAsignacion: ModoAsignacion;
   estado: EstadoReserva;
+  // Solo la cancelación por cierre de la sucursal (o de un servicio) lo guarda.
+  motivoCancelacion: string | null;
   toleranciaNoShowMin: number;
 }
 
@@ -72,12 +77,24 @@ export interface ReservaRepository {
   buscarDelComensal(comensalId: string, id: string): Promise<FilaReserva | null>;
   listarDelComensal(comensalId: string): Promise<FilaReserva[]>;
   // Cambia el estado solo si sigue en `desde`; false si otra operación lo cambió antes.
+  // `motivoCancelacion` solo se guarda si viene (la baja del cierre); con `db`
+  // corre dentro de la transacción del llamador.
   cambiarEstado(
     alcance: AlcanceReserva,
     id: string,
     desde: EstadoReserva,
     hacia: EstadoReserva,
+    motivoCancelacion?: string,
+    db?: Prisma.TransactionClient,
   ): Promise<boolean>;
+  // PENDIENTE con inicio desde `desde` en adelante, por inicio: las que se
+  // cancelan al cerrar un día o cambiar un servicio. Con `db`, en la transacción del llamador.
+  pendientesFuturas(
+    restauranteId: string,
+    sucursalId: string,
+    desde: Date,
+    db?: Prisma.TransactionClient,
+  ): Promise<FilaReservaPanel[]>;
   // Panel (CU-12): acotadas por restaurante y sucursal de trabajo.
   // Reservas en [desde, hasta), en cualquier estado o solo en `estado`. Los
   // conteos por estado no dependen del filtro de estado ni de la página.
@@ -156,6 +173,7 @@ export const seleccionReserva = {
   cantidadPersonas: true,
   modoAsignacion: true,
   estado: true,
+  motivoCancelacion: true,
   sucursal: {
     select: {
       nombre: true,
@@ -220,16 +238,23 @@ export const reservaRepository: ReservaRepository = {
         id: true,
         nombre: true,
         restauranteId: true,
-        horarioApertura: true,
-        horarioCierre: true,
         toleranciaNoShowMin: true,
+        diasCierre: true,
+        franjasServicio: {
+          where: { activa: true },
+          select: { id: true, nombre: true, horaInicio: true, horaFin: true, orden: true },
+          orderBy: { orden: 'asc' },
+        },
       },
     });
     return (
       fila && {
         ...fila,
-        horarioApertura: aHora(fila.horarioApertura),
-        horarioCierre: aHora(fila.horarioCierre),
+        franjas: fila.franjasServicio.map((f) => ({
+          ...f,
+          horaInicio: aHora(f.horaInicio),
+          horaFin: aHora(f.horaFin),
+        })),
       }
     );
   },
@@ -309,12 +334,25 @@ export const reservaRepository: ReservaRepository = {
       .map(aFilaReserva);
   },
 
-  async cambiarEstado(alcance, id, desde, hacia) {
-    const { count } = await prisma.reserva.updateMany({
+  async cambiarEstado(alcance, id, desde, hacia, motivoCancelacion, db = prisma) {
+    const { count } = await db.reserva.updateMany({
       where: { id, estado: desde, ...filtroDeAlcance(alcance) },
-      data: { estado: hacia },
+      data: { estado: hacia, ...(motivoCancelacion !== undefined && { motivoCancelacion }) },
     });
     return count === 1;
+  },
+
+  async pendientesFuturas(restauranteId, sucursalId, desde, db = prisma) {
+    const filas = await db.reserva.findMany({
+      where: {
+        ...deLaSucursal(restauranteId, sucursalId),
+        estado: 'PENDIENTE',
+        inicio: { gte: desde },
+      },
+      select: seleccionPanel,
+      orderBy: [{ inicio: 'asc' }, { id: 'asc' }],
+    });
+    return filas.map(aFilaReservaPanel);
   },
 
   async listarPanel(restauranteId, sucursalId, { desde, hasta, pagina, estado }) {

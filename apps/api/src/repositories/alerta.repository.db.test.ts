@@ -107,19 +107,6 @@ describe('alertaRepository', () => {
       return alertaRepository.crearInasistencia({ ...reserva, inicio });
     };
 
-    beforeEach(async () => {
-      await prisma.horarioServicio.createMany({
-        data: [
-          {
-            sucursalId: e.sucursalId,
-            franja: 'CENA',
-            horaInicio: new Date('1970-01-01T20:00:00Z'),
-            horaFin: new Date('1970-01-01T23:59:00Z'),
-          },
-        ],
-      });
-    });
-
     it('crea una alerta INFO con fecha y franja locales y el texto de la reserva', async () => {
       // 23:00 UTC = 20:00 en Argentina.
       const alerta = await inasistencia(new Date('2026-11-04T23:00:00Z'));
@@ -131,14 +118,14 @@ describe('alertaRepository', () => {
         plato: null,
       });
       const fila = await prisma.alerta.findFirstOrThrow({ where: { id: alerta!.id } });
-      expect(fila.franja).toBe('CENA');
+      expect(fila.franjaId).toBe(e.franjaCenaId);
       expect(fila.fechaServicio?.toISOString()).toBe('2026-11-04T00:00:00.000Z');
     });
 
     it('deja la franja vacía si la hora no cae en ninguna', async () => {
-      const alerta = await inasistencia(new Date('2026-11-04T15:00:00Z')); // 12:00 local
+      const alerta = await inasistencia(new Date('2026-11-04T20:00:00Z')); // 17:00 local, entre el almuerzo y la cena
       const fila = await prisma.alerta.findFirstOrThrow({ where: { id: alerta!.id } });
-      expect(fila.franja).toBeNull();
+      expect(fila.franjaId).toBeNull();
       expect(fila.fechaServicio).toBeNull();
     });
 

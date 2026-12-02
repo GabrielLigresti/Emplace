@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   ETIQUETA_UNIDAD,
+  minutosFin,
+  minutosInicio,
   type AlertaSimulador,
   type Arquetipo,
   type DotacionFranja,
   type EstadoPlanificacion,
-  type Franja,
+  type FranjaRef,
   type MiTurno,
   type PlanificacionSemana,
   type TurnoPlanificado,
@@ -95,6 +97,7 @@ export interface PlanificacionRepository {
   turnosDe(restauranteId: string, empleadoId: string, desde: string): Promise<MiTurno[]>;
 }
 
+const FRANJA_REF = { id: true, nombre: true, orden: true } as const;
 const TIMEOUT_TX_MS = 15_000;
 const ARQUETIPOS_TURNO: ArquetipoTurno[] = ['MOZO', 'COCINERO'];
 
@@ -117,7 +120,7 @@ async function guardarPronosticos(
       id: ids[i]!,
       sucursalId,
       fechaServicio: aFecha(f.fecha),
-      franja: f.franja,
+      franjaId: f.franja.id,
       cubiertosEstimados: f.cubiertosEstimados,
       limiteInferior: f.limiteInferior,
       limiteSuperior: f.limiteSuperior,
@@ -137,8 +140,6 @@ async function guardarPronosticos(
   });
 }
 
-const ORDEN_FRANJA: Record<Franja, number> = { ALMUERZO: 0, CENA: 1 };
-
 async function leerPronosticos(
   tx: Prisma.TransactionClient,
   { sucursalId }: TenantSucursal,
@@ -149,7 +150,7 @@ async function leerPronosticos(
     select: {
       id: true,
       fechaServicio: true,
-      franja: true,
+      franja: { select: { id: true, nombre: true, orden: true } },
       cubiertosEstimados: true,
       demandasItem: { select: { itemMenuId: true, cantidadEstimada: true } },
     },
@@ -158,7 +159,7 @@ async function leerPronosticos(
     .map((p) => ({
       id: p.id,
       fecha: deFecha(p.fechaServicio),
-      franja: p.franja as Franja,
+      franja: p.franja,
       cubiertosEstimados: p.cubiertosEstimados,
       demanda: p.demandasItem
         .map((d) => ({ itemMenuId: d.itemMenuId, cantidad: d.cantidadEstimada }))
@@ -167,7 +168,7 @@ async function leerPronosticos(
     .sort(
       (a, b) =>
         (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0) ||
-        ORDEN_FRANJA[a.franja] - ORDEN_FRANJA[b.franja],
+        a.franja.orden - b.franja.orden,
     );
 }
 
@@ -237,7 +238,7 @@ function ejecutar(
           empleadoId: t.empleadoId,
           sucursalId,
           fecha: aFecha(t.fecha),
-          franja: t.franja,
+          franjaId: t.franja.id,
         })),
       });
       await tx.alerta.createMany({
@@ -250,7 +251,7 @@ function ejecutar(
           severidad: a.severidad,
           descripcion: a.descripcion,
           fechaServicio: aFecha(a.fecha),
-          franja: a.franja,
+          franjaId: a.franja?.id ?? null,
           arquetipo: a.arquetipo,
           cantidad: a.cantidad,
         })),
@@ -302,14 +303,21 @@ export const planificacionRepository: PlanificacionRepository = {
       where: { sucursalId, sucursal: { restauranteId }, semanaDesde: aFecha(semanaDesde) },
       include: {
         turnos: {
-          orderBy: [{ fecha: 'asc' }, { franja: 'asc' }, { empleadoId: 'asc' }],
+          orderBy: [{ fecha: 'asc' }, { franja: { orden: 'asc' } }, { empleadoId: 'asc' }],
           include: {
+            franja: { select: FRANJA_REF },
             empleado: { select: { nombreCompleto: true, rol: { select: { arquetipo: true } } } },
           },
         },
         alertas: {
           where: { sucursalId },
-          orderBy: [{ fechaServicio: 'asc' }, { franja: 'asc' }, { tipo: 'asc' }, { id: 'asc' }],
+          include: { franja: { select: FRANJA_REF } },
+          orderBy: [
+            { fechaServicio: 'asc' },
+            { franja: { orden: 'asc' } },
+            { tipo: 'asc' },
+            { id: 'asc' },
+          ],
         },
       },
     });
@@ -317,7 +325,7 @@ export const planificacionRepository: PlanificacionRepository = {
 
     const turnos: TurnoPlanificado[] = p.turnos.map((t) => ({
       fecha: deFecha(t.fecha),
-      franja: t.franja as Franja,
+      franja: t.franja,
       empleadoId: t.empleadoId,
       nombre: t.empleado.nombreCompleto,
       arquetipo: t.empleado.rol.arquetipo as Arquetipo,
@@ -328,7 +336,7 @@ export const planificacionRepository: PlanificacionRepository = {
       severidad: a.severidad,
       descripcion: a.descripcion,
       fecha: a.fechaServicio ? deFecha(a.fechaServicio) : null,
-      franja: a.franja as Franja | null,
+      franja: a.franja,
       arquetipo: a.arquetipo as Arquetipo | null,
       cantidad: a.cantidad,
     }));
@@ -338,12 +346,12 @@ export const planificacionRepository: PlanificacionRepository = {
     const dotacion = new Map<string, DotacionFranja>();
     const sumar = (
       fecha: string,
-      franja: Franja,
+      franja: FranjaRef,
       arquetipo: Arquetipo | null,
       cantidad: number,
     ) => {
       if (arquetipo !== 'MOZO' && arquetipo !== 'COCINERO') return;
-      const clave = `${fecha}|${franja}|${arquetipo}`;
+      const clave = `${fecha}|${franja.id}|${arquetipo}`;
       const fila = dotacion.get(clave) ?? { fecha, franja, arquetipo, cantidad: 0 };
       fila.cantidad += cantidad;
       dotacion.set(clave, fila);
@@ -355,7 +363,7 @@ export const planificacionRepository: PlanificacionRepository = {
       }
     }
     const orden = (d: DotacionFranja) =>
-      `${d.fecha}|${ORDEN_FRANJA[d.franja]}|${d.arquetipo === 'MOZO' ? 0 : 1}`;
+      `${d.fecha}|${d.franja.orden}|${d.arquetipo === 'MOZO' ? 0 : 1}`;
 
     return {
       id: p.id,
@@ -378,41 +386,32 @@ export const planificacionRepository: PlanificacionRepository = {
         planificacion: { estado: 'CONFIRMADA', sucursal: { restauranteId } },
         empleado: { restauranteId },
       },
-      orderBy: [{ fecha: 'asc' }, { franja: 'asc' }],
+      orderBy: [{ fecha: 'asc' }, { franja: { orden: 'asc' } }],
       select: {
         fecha: true,
-        franja: true,
-        sucursalId: true,
+        franja: { select: { ...FRANJA_REF, horaInicio: true, horaFin: true } },
         sucursal: { select: { nombre: true } },
       },
     });
-    const horarios = await prisma.horarioServicio.findMany({
-      where: {
-        sucursalId: { in: [...new Set(turnos.map((t) => t.sucursalId))] },
-        sucursal: { restauranteId },
-      },
-    });
-    const horario = new Map(horarios.map((h) => [`${h.sucursalId}|${h.franja}`, h]));
-    return turnos.map((t) => {
-      const h = horario.get(`${t.sucursalId}|${t.franja}`);
-      return {
-        fecha: deFecha(t.fecha),
-        franja: t.franja as Franja,
-        sucursal: t.sucursal.nombre,
-        horaInicio: h ? aHora(h.horaInicio) : '',
-        horaFin: h ? aHora(h.horaFin) : '',
-      };
-    });
+    return turnos.map((t) => ({
+      fecha: deFecha(t.fecha),
+      franja: { id: t.franja.id, nombre: t.franja.nombre, orden: t.franja.orden },
+      sucursal: t.sucursal.nombre,
+      horaInicio: aHora(t.franja.horaInicio),
+      horaFin: aHora(t.franja.horaFin),
+    }));
   },
 
   async contexto({ restauranteId, sucursalId }, semanaDesde, db) {
     // En serie y con la transacción del llamador: una sola conexión.
-    const horariosFilas = await db.horarioServicio.findMany({
-      where: { sucursalId, sucursal: { restauranteId } },
-      orderBy: { horaInicio: 'asc' },
+    const horariosFilas = await db.franjaServicio.findMany({
+      where: { sucursalId, activa: true, sucursal: { restauranteId } },
+      orderBy: { orden: 'asc' },
     });
     const horarios = horariosFilas.map<HorarioServicioDatos>((h) => ({
-      franja: h.franja as Franja,
+      id: h.id,
+      nombre: h.nombre,
+      orden: h.orden,
       horaInicio: aHora(h.horaInicio),
       horaFin: aHora(h.horaFin),
     }));
@@ -498,7 +497,8 @@ export const planificacionRepository: PlanificacionRepository = {
       orderBy: { usuarioId: 'asc' },
     });
 
-    // Turnos de la semana en las otras sucursales: ocupan la franja y suman horas.
+    // Turnos de la semana en las otras sucursales: ocupan las franjas de esta que se
+    // superponen con la suya (las franjas son de cada sucursal) y suman horas.
     // Los de esta sucursal son los de la planificación que se está reemplazando.
     const otros = await db.turno.findMany({
       where: {
@@ -507,37 +507,37 @@ export const planificacionRepository: PlanificacionRepository = {
         empleadoId: { in: empleadosFilas.map((e) => e.usuarioId) },
         fecha: rangoSemana(semanaDesde),
       },
-      select: { empleadoId: true, fecha: true, franja: true, sucursalId: true },
-    });
-    const horariosOtros = await db.horarioServicio.findMany({
-      where: {
-        sucursalId: { in: [...new Set(otros.map((t) => t.sucursalId))] },
-        sucursal: { restauranteId },
+      select: {
+        empleadoId: true,
+        fecha: true,
+        franja: { select: { horaInicio: true, horaFin: true } },
       },
     });
-    const duracion = new Map(
-      horariosOtros.map((h) => [
-        `${h.sucursalId}|${h.franja}`,
-        horasDeFranja({
-          franja: h.franja as Franja,
-          horaInicio: aHora(h.horaInicio),
-          horaFin: aHora(h.horaFin),
-        }),
-      ]),
-    );
 
     const empleados = empleadosFilas.map<EmpleadoAsignable>((e) => {
       const suyos = otros.filter((t) => t.empleadoId === e.usuarioId);
+      const ocupado = new Set<string>();
+      let horasYaAsignadas = 0;
+      for (const t of suyos) {
+        const inicio = aHora(t.franja.horaInicio);
+        const fin = aHora(t.franja.horaFin);
+        horasYaAsignadas += horasDeFranja({ horaInicio: inicio, horaFin: fin });
+        for (const h of horarios) {
+          if (
+            minutosInicio(h.horaInicio) < minutosFin(fin) &&
+            minutosInicio(inicio) < minutosFin(h.horaFin)
+          ) {
+            ocupado.add(`${deFecha(t.fecha)}|${h.id}`);
+          }
+        }
+      }
       return {
         id: e.usuarioId,
         nombre: e.nombreCompleto,
         arquetipo: e.rol.arquetipo as ArquetipoTurno,
         horasSemanalesMax: e.horasSemanalesMax,
-        horasYaAsignadas: suyos.reduce(
-          (suma, t) => suma + (duracion.get(`${t.sucursalId}|${t.franja}`) ?? 0),
-          0,
-        ),
-        ocupado: new Set(suyos.map((t) => `${deFecha(t.fecha)}|${t.franja}`)),
+        horasYaAsignadas,
+        ocupado,
       };
     });
 

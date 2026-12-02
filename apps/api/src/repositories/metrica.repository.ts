@@ -173,7 +173,7 @@ export const metricaRepository: MetricaRepository = {
       where: { restauranteId, id: { in: sucursalIds } },
       select: {
         id: true,
-        horariosServicio: { orderBy: { horaInicio: 'asc' } },
+        franjasServicio: { where: { activa: true }, orderBy: { orden: 'asc' } },
         mesas: { where: { activa: true }, select: { capacidad: true } },
         reservas: {
           where: {
@@ -187,8 +187,10 @@ export const metricaRepository: MetricaRepository = {
     });
     return sucursales.map((s) => ({
       sucursalId: s.id,
-      horarios: s.horariosServicio.map((h) => ({
-        franja: h.franja,
+      horarios: s.franjasServicio.map((h) => ({
+        id: h.id,
+        nombre: h.nombre,
+        orden: h.orden,
         horaInicio: aHora(h.horaInicio),
         horaFin: aHora(h.horaFin),
       })),
