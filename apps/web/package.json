@@ -2,7 +2,7 @@
   "name": "@pgim/web",
   "version": "0.1.0",
   "private": true,
-  "description": "Frontend web responsive de PGIM",
+  "description": "Frontend web responsive de Emplace",
   "type": "module",
   "scripts": {
     "dev": "vite",

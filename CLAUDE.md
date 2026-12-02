@@ -1,6 +1,6 @@
-# CLAUDE.md — TFG-PGIM
+# CLAUDE.md — Emplace
 
-Plataforma de gestión de restaurantes multi-sucursal (TFG de Ingeniería Informática, UCEMA). "PGIM" es un nombre provisorio.
+Plataforma de gestión de restaurantes multi-sucursal (TFG de Ingeniería Informática, UCEMA). El producto se llama **Emplace**. "PGIM", el nombre provisorio, sobrevive solo en identificadores técnicos (paquetes `@pgim/*`, bases de datos, emails de la demo, nombre del repo y ruta de la wiki).
 
 **Fecha límite:** app 100% funcional el 24/11/2026. Solo lo estético puede quedar pendiente.
 

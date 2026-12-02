@@ -35,7 +35,7 @@ export function createPagosWebhookRouter(deps: DepsWebhook | null): Router {
     }
     const tipo = texto(req.query.type) ?? texto(req.body?.type);
     const dataId = texto(req.query['data.id']) ?? String(req.body?.data?.id ?? '');
-    // Las órdenes y otros avisos no cambian nada en PGIM.
+    // Las órdenes y otros avisos no cambian nada en Emplace.
     if (tipo !== 'payment' || !dataId) {
       res.status(200).end();
       return;

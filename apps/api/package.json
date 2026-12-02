@@ -2,7 +2,7 @@
   "name": "@pgim/api",
   "version": "0.1.0",
   "private": true,
-  "description": "API REST y tiempo real de PGIM",
+  "description": "API REST y tiempo real de Emplace",
   "main": "dist/server.js",
   "scripts": {
     "postinstall": "prisma generate",
