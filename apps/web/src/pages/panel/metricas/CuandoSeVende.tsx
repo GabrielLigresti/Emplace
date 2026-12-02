@@ -31,7 +31,7 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
             <li
               key={DIAS_SEMANA[i]}
               title={`${DIAS_SEMANA[i]}: ${promedio === null ? 'sin ventas' : `${formatoPesosEnteros(promedio)} de promedio`}`}
-              className={`grid justify-items-center gap-1 text-[11px] leading-[14px] ${mejor ? 'font-semibold text-ink' : 'text-meta'}`}
+              className={`grid justify-items-center gap-1 text-xs ${mejor ? 'font-semibold text-ink' : 'text-meta'}`}
             >
               <span
                 className="flex w-full flex-col items-center justify-end"

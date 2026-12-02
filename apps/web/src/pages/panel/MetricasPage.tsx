@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { ChevronDown, TriangleAlert } from 'lucide-react';
 import { errorDePeriodo, hoyArgentina, resolverPeriodo, type Metricas } from '@pgim/shared';
 import { useSesion } from '../../auth/SesionProvider';
@@ -11,7 +12,6 @@ import {
   claseInput,
 } from '../../components/ui';
 import { formatoFecha, formatoPesosEnteros, sumarDias } from '../../lib/formato';
-import { useRecurso } from '../../lib/useRecurso';
 import { CuandoSeVende } from './metricas/CuandoSeVende';
 import { cantidadDias, fechaConDia } from './metricas/diasPeriodo';
 import { GraficoVentas, TablaVentas } from './metricas/GraficoVentas';
@@ -20,9 +20,14 @@ import { ParteDelPeriodo } from './metricas/ParteDelPeriodo';
 import { PlatosPanel } from './metricas/PlatosPanel';
 import { SemanaQueViene } from './metricas/SemanaQueViene';
 import { construirSeries, mejorPunto, type Serie } from './metricas/seriesVentas';
+import { useMetricas } from './metricas/useMetricas';
 import { useVerComoTabla } from './metricas/VerComoTabla';
 
 type ModoPeriodo = '7' | '30' | '90' | 'fechas';
+type Vista = 'sucursal' | 'todas';
+
+const MODOS: ModoPeriodo[] = ['7', '30', '90', 'fechas'];
+const MODO_INICIAL: ModoPeriodo = '30';
 
 const OPCIONES_PERIODO: { valor: ModoPeriodo; texto: string }[] = [
   { valor: '7', texto: '7 días' },
@@ -31,52 +36,106 @@ const OPCIONES_PERIODO: { valor: ModoPeriodo; texto: string }[] = [
   { valor: 'fechas', texto: 'Fechas' },
 ];
 
+const FORMATO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+// Fecha de la URL: ausente o inválida vuelve a la predeterminada; vacía se respeta, para que
+// el campo vacío muestre su validación ("Elegí las dos fechas") en lugar de reaparecer llena.
+function fechaDeUrl(valor: string | null, predeterminada: string): string {
+  if (valor === null) return predeterminada;
+  if (valor === '') return '';
+  return FORMATO_FECHA.test(valor) && !Number.isNaN(Date.parse(`${valor}T00:00:00Z`))
+    ? valor
+    : predeterminada;
+}
+
 function VacioMetrica({ texto }: { texto: string }) {
   return <p className="py-6 text-center text-sm text-meta">{texto}</p>;
 }
 
 // Métricas por sucursal y período: parte comparativo contra el período anterior, ventas,
-// platos y proyección. Arranca en la sucursal de trabajo; cambiarla en el encabezado remonta
-// la pantalla (ver PanelLayout), así que el selector de acá siempre parte de la misma.
+// platos y proyección. Arranca en la sucursal de trabajo; la vista "Todas" y el período viven
+// en la URL (?periodo=7|30|90|fechas&desde=&hasta=&vista=todas). Cambiar la sucursal de trabajo
+// en el encabezado remonta la pantalla (ver PanelLayout).
 export function MetricasPage() {
   const { sesion } = useSesion();
-  const inicial = resolverPeriodo({}, hoyArgentina(new Date()));
-  const [modo, setModo] = useState<ModoPeriodo>('30');
-  const [desde, setDesde] = useState(inicial.desde);
-  const [hasta, setHasta] = useState(inicial.hasta);
-  const [sucursalId, setSucursalId] = useState(sesion?.sucursalActiva?.id ?? '');
+  const [params, setParams] = useSearchParams();
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
   // El período por defecto termina ayer, y la ocupación solo cuenta días ya cerrados.
-  const ayer = inicial.hasta;
+  const ayer = resolverPeriodo({}, hoyArgentina(new Date())).hasta;
+
+  const modoUrl = params.get('periodo') as ModoPeriodo | null;
+  const modo = modoUrl && MODOS.includes(modoUrl) ? modoUrl : MODO_INICIAL;
+  const rango = (dias: number) => ({ desde: sumarDias(ayer, -(dias - 1)), hasta: ayer });
+  const { desde, hasta } =
+    modo === 'fechas'
+      ? (() => {
+          const base = rango(Number(MODO_INICIAL));
+          return {
+            desde: fechaDeUrl(params.get('desde'), base.desde),
+            hasta: fechaDeUrl(params.get('hasta'), base.hasta),
+          };
+        })()
+      : rango(Number(modo));
+  const vista: Vista = params.get('vista') === 'todas' ? 'todas' : 'sucursal';
+  const activa = sesion?.sucursalActiva ?? null;
+  const sucursalId = vista === 'todas' ? '' : (activa?.id ?? '');
 
   const errorPeriodo = !desde || !hasta ? 'Elegí las dos fechas' : errorDePeriodo(desde, hasta);
   const q = new URLSearchParams({ desde, hasta });
   if (sucursalId) q.set('sucursalId', sucursalId);
-  const recurso = useRecurso<Metricas>(errorPeriodo ? null : `/metricas?${q}`);
-  const m = recurso.datos;
-  const { etiquetaTotal, sucursales } = m?.alcance ?? { etiquetaTotal: null, sucursales: [] };
+  const { mostrado, actualizando, error } = useMetricas(errorPeriodo ? null : `/metricas?${q}`, {
+    vista,
+  });
+  const m = mostrado?.datos ?? null;
+  const etiquetaTotal = m?.alcance.etiquetaTotal ?? null;
+
+  const cambiarUrl = (cambios: Record<string, string | null>) =>
+    setParams(
+      (previos) => {
+        const nuevos = new URLSearchParams(previos);
+        for (const [clave, valor] of Object.entries(cambios)) {
+          if (valor === null) nuevos.delete(clave);
+          else nuevos.set(clave, valor);
+        }
+        return nuevos;
+      },
+      { replace: true },
+    );
 
   const elegirModo = (nuevo: ModoPeriodo) => {
-    setModo(nuevo);
-    if (nuevo === 'fechas') return;
-    setDesde(sumarDias(ayer, -(Number(nuevo) - 1)));
-    setHasta(ayer);
+    if (nuevo === 'fechas') {
+      cambiarUrl({ periodo: 'fechas', desde, hasta });
+      return;
+    }
+    cambiarUrl({
+      periodo: nuevo === MODO_INICIAL ? null : nuevo,
+      desde: null,
+      hasta: null,
+    });
+    setFiltrosAbiertos(false);
+  };
+  const elegirVista = (nueva: Vista) => {
+    cambiarUrl({ vista: nueva === 'todas' ? 'todas' : null });
+    setFiltrosAbiertos(false);
   };
 
-  const nombreSucursal = sucursalId
-    ? (sucursales.find((s) => s.id === sucursalId)?.nombre ??
-      sesion?.sucursales.find((s) => s.id === sucursalId)?.nombre ??
-      'la sucursal')
-    : null;
+  // Título y subtítulo salen de la consulta que produjo lo que se muestra, no de la pedida:
+  // mientras llega la respuesta nueva no cambian, y si falla no queda nada viejo debajo.
+  const vistaTitulo = mostrado ? mostrado.consulta.vista : vista;
+  const nombreSucursal =
+    vistaTitulo === 'todas' && (!m || etiquetaTotal)
+      ? null
+      : (activa?.nombre ?? m?.alcance.sucursales[0]?.nombre ?? 'la sucursal');
   const nombreTotal = (etiquetaTotal ?? 'Todas las sucursales').toLowerCase();
-  const subtitulo = errorPeriodo
-    ? undefined
-    : `Del ${formatoFecha(desde)} al ${formatoFecha(hasta)}, comparado con los ${cantidadDias(desde, hasta)} días anteriores`;
+  const periodoSubtitulo = m ? m.periodo : errorPeriodo ? null : { desde, hasta };
+  const subtitulo = periodoSubtitulo
+    ? `Del ${formatoFecha(periodoSubtitulo.desde)} al ${formatoFecha(periodoSubtitulo.hasta)}, comparado con los ${cantidadDias(periodoSubtitulo.desde, periodoSubtitulo.hasta)} días anteriores`
+    : undefined;
   const resumenFiltros = `${
     modo === 'fechas'
       ? `Del ${formatoFecha(desde)} al ${formatoFecha(hasta)}`
       : `Últimos ${modo} días`
-  } · ${nombreSucursal ?? (etiquetaTotal === 'Mis sucursales' ? 'Mis sucursales' : 'Todas')}`;
+  }${vista === 'todas' ? ` · ${etiquetaTotal === 'Mis sucursales' ? 'Mis sucursales' : 'Todas'}` : ''}`;
 
   const filtros: ReactNode = (
     <div className="w-full sm:w-auto">
@@ -85,7 +144,7 @@ export function MetricasPage() {
         aria-expanded={filtrosAbiertos}
         aria-controls="filtros-metricas"
         onClick={() => setFiltrosAbiertos((a) => !a)}
-        className="flex min-h-11 w-full items-center justify-between rounded-control border border-control bg-surface px-3 text-[15px] font-semibold text-ink sm:hidden"
+        className="flex min-h-11 w-full items-center justify-between rounded-control border border-control bg-surface px-3 text-base font-semibold text-ink sm:hidden"
       >
         {resumenFiltros}
         <ChevronDown
@@ -95,56 +154,56 @@ export function MetricasPage() {
       </button>
       <div
         id="filtros-metricas"
-        className={`mt-2 gap-2 sm:mt-0 sm:grid sm:justify-items-end ${filtrosAbiertos ? 'grid' : 'hidden'}`}
+        className={`mt-2 gap-2 sm:mt-0 sm:flex sm:items-center ${filtrosAbiertos ? 'grid' : 'hidden'}`}
       >
-        <div className="grid gap-2 sm:flex sm:items-center">
+        <Segmentado
+          etiqueta="Período"
+          opciones={OPCIONES_PERIODO}
+          valor={modo}
+          onCambiar={elegirModo}
+          completo
+          alta
+        />
+        {etiquetaTotal && (
           <Segmentado
-            etiqueta="Período"
-            opciones={OPCIONES_PERIODO}
-            valor={modo}
-            onCambiar={elegirModo}
+            etiqueta="Sucursales"
+            opciones={[
+              { valor: 'sucursal', texto: activa?.nombre ?? 'Mi sucursal' },
+              { valor: 'todas', texto: etiquetaTotal },
+            ]}
+            valor={vista}
+            onCambiar={elegirVista}
             completo
             alta
           />
-          {etiquetaTotal && (
-            <select
-              aria-label="Sucursal"
-              className={`${claseInput} font-medium sm:w-56`}
-              value={sucursalId}
-              onChange={(e) => setSucursalId(e.target.value)}
-            >
-              <option value="">{etiquetaTotal}</option>
-              {sucursales.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.nombre}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-        {modo === 'fechas' && (
-          <div className="grid grid-cols-2 items-start gap-2">
-            <Campo etiqueta="Desde">
-              <input
-                type="date"
-                className={claseInput}
-                value={desde}
-                max={hasta || undefined}
-                onChange={(e) => setDesde(e.target.value)}
-              />
-            </Campo>
-            <Campo etiqueta="Hasta" error={errorPeriodo ?? undefined}>
-              <input
-                type="date"
-                className={claseInput}
-                value={hasta}
-                max={ayer}
-                onChange={(e) => setHasta(e.target.value)}
-              />
-            </Campo>
-          </div>
         )}
       </div>
+    </div>
+  );
+
+  // Las fechas se abren debajo del encabezado, no dentro de los filtros: así el título no salta.
+  const fechas: ReactNode = modo === 'fechas' && (
+    <div
+      className={`mb-4 grid max-w-md grid-cols-2 items-start gap-2 ${filtrosAbiertos ? '' : 'max-sm:hidden'}`}
+    >
+      <Campo etiqueta="Desde">
+        <input
+          type="date"
+          className={claseInput}
+          value={desde}
+          max={hasta || undefined}
+          onChange={(e) => cambiarUrl({ desde: e.target.value })}
+        />
+      </Campo>
+      <Campo etiqueta="Hasta" error={errorPeriodo ?? undefined}>
+        <input
+          type="date"
+          className={claseInput}
+          value={hasta}
+          max={ayer}
+          onChange={(e) => cambiarUrl({ hasta: e.target.value })}
+        />
+      </Campo>
     </div>
   );
 
@@ -155,9 +214,16 @@ export function MetricasPage() {
         descripcion={subtitulo}
         accion={filtros}
       />
+      {fechas}
 
-      <EstadoCarga cargando={recurso.cargando && !m} error={recurso.error} />
-      {m && <Contenido m={m} sucursalId={sucursalId} actualizando={recurso.cargando} />}
+      <EstadoCarga cargando={actualizando && !m} error={error} />
+      {m && mostrado && (
+        <Contenido
+          m={m}
+          sucursalId={mostrado.consulta.vista === 'todas' ? '' : (activa?.id ?? '')}
+          actualizando={actualizando || errorPeriodo !== null}
+        />
+      )}
     </section>
   );
 }
@@ -167,7 +233,7 @@ function Veredicto({ m, sucursalId }: { m: Metricas; sucursalId: string }) {
   return (
     <p
       aria-live="polite"
-      className="mb-1 mt-3 max-w-[60ch] text-pretty text-[19px] font-medium leading-[27px] tracking-[-0.01em] text-ink sm:mt-5 sm:text-[25px] sm:leading-[34px]"
+      className="mb-1 mt-3 max-w-[60ch] text-pretty text-xl font-medium tracking-tight text-ink sm:mt-5 sm:text-2xl sm:leading-[34px]"
     >
       {veredicto(m, { sucursalId: sucursalId || null }).map((parte, i) =>
         parte.tono === 'warn' ? (
