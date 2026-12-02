@@ -29,7 +29,7 @@ export function PlatosPanel({
   className?: string;
 }) {
   const [orden, setOrden] = useState<Orden>('unidades');
-  const marcados = new Set(vendeMuchoDejaPoco(platos));
+  const marcados = new Set(vendeMuchoDejaPoco(platos).map((p) => p.itemMenuId));
   const maximo = Math.max(...platos.map((p) => p.unidades), 0);
   const lista = [...platos]
     .sort((a, b) =>

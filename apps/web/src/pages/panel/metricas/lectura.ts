@@ -33,7 +33,16 @@ export interface OpcionesCambio {
   // 'porcentaje': variación relativa. 'puntos': diferencia entre dos porcentajes.
   unidad: 'porcentaje' | 'puntos';
   decimales: number;
+  // Cambio mínimo (en la unidad elegida) para que no sea "Sin cambios".
+  umbral?: number;
 }
+
+// Umbrales prácticos de "Sin cambios" (decisión 13): ventas y margen por día, en %; merma sobre
+// ventas y ocupación, en puntos.
+export const UMBRAL = { ventas: 1, margen: 1, merma: 0.05, ocupacion: 0.3 } as const;
+
+// Caída de las ventas por día con ventas desde la que se avisa (decisión 12).
+const CAIDA_VENTAS_ALERTA = 10;
 
 // cambio(120, 100, { masEsMejor: true, unidad: 'porcentaje', decimales: 1 })
 //   → { texto: '+20,0 %', tono: 'ok', direccion: 'sube' }
@@ -41,18 +50,21 @@ export interface OpcionesCambio {
 //   → { texto: '−2 puntos', tono: 'ok', direccion: 'baja' }   (menos merma es mejor)
 // cambio(100.2, 100, { masEsMejor: true, unidad: 'porcentaje', decimales: 0 })
 //   → { texto: 'Sin cambios', tono: 'igual', direccion: 'igual' }  (0,2 % se muestra como 0)
+// cambio(100.8, 100, { …, decimales: 1, umbral: UMBRAL.ventas }) → 'Sin cambios' (0,8 < 1 %)
 // cambio(50, 0, …) o cambio(50, null, …) → null: sin base no hay variación relativa.
 export function cambio(
   actual: number,
   anterior: number | null,
-  { masEsMejor, unidad, decimales }: OpcionesCambio,
+  { masEsMejor, unidad, decimales, umbral = 0 }: OpcionesCambio,
 ): Cambio | null {
   if (anterior === null) return null;
   if (unidad === 'porcentaje' && anterior === 0) return null;
   const diferencia =
     unidad === 'porcentaje' ? ((actual - anterior) / anterior) * 100 : actual - anterior;
   const mostrado = redondear(diferencia, decimales);
-  if (mostrado === 0) return { texto: 'Sin cambios', tono: 'igual', direccion: 'igual' };
+  if (mostrado === 0 || Math.abs(diferencia) < umbral) {
+    return { texto: 'Sin cambios', tono: 'igual', direccion: 'igual' };
+  }
   const sube = mostrado > 0;
   const signo = sube ? '+' : '−';
   const magnitud = decimal(Math.abs(mostrado), decimales);
@@ -63,69 +75,160 @@ export function cambio(
   return { texto, tono: sube === masEsMejor ? 'ok' : 'warn', direccion: sube ? 'sube' : 'baja' };
 }
 
+// --- Promedio por día con ventas (decisión 10) ---
+
+// Ventas y margen divididos por los días con pagos aprobados: es lo que se compara entre
+// períodos, para que un día sin ventas registradas no parezca una caída. `null` sin días con
+// ventas. El margen es null si ningún plato vendido tiene costo.
+// { ventas: 700, margen: 300, diasConVentas: 5, … } → { ventas: 140, margen: 60 }
+export function porDiaConVentas(
+  resumen: Pick<ResumenPeriodo, 'ventas' | 'margen' | 'diasConVentas'>,
+): { ventas: number; margen: number | null } | null {
+  if (resumen.diasConVentas <= 0) return null;
+  return {
+    ventas: resumen.ventas / resumen.diasConVentas,
+    margen: resumen.margen === null ? null : resumen.margen / resumen.diasConVentas,
+  };
+}
+
+// Variación de las ventas por día con ventas; null si algún período no tiene días con ventas.
+function cambioVentasPorDia(actual: ResumenPeriodo, anterior: ResumenPeriodo): Cambio | null {
+  const ahora = porDiaConVentas(actual);
+  const antes = porDiaConVentas(anterior);
+  if (!ahora || !antes) return null;
+  return cambio(ahora.ventas, antes.ventas, {
+    masEsMejor: true,
+    unidad: 'porcentaje',
+    decimales: 0,
+    umbral: UMBRAL.ventas,
+  });
+}
+
 // --- Alertas de un resumen contra su período anterior ---
 
 export interface Alerta {
-  tipo: 'merma' | 'ocupacion' | 'margen';
-  // Oración completa: "La merma subió a 4,0 % de las ventas (era 3,0 %)."
+  tipo: 'ventas' | 'merma' | 'margen' | 'ocupacion';
+  // Oración completa, con la magnitud: "La merma subió 1,00 punto: 4,00 % de las ventas (era 3,00 %)."
   completa: string;
-  // Para anteponer una sucursal: "subió la merma" → "en Flores subió la merma".
+  // Para armar frases con sucursal: "subió la merma" + "+1,00 punto".
+  accion: string;
+  magnitud: string;
+  // "subió la merma (+1,00 punto)", para anteponer una sucursal: "En Flores …".
   corta: string;
+  // Para ordenar: pesos en juego (ventas y merma/margen) o puntos (ocupación).
+  impacto: number;
 }
 
 const sobreVentas = (valor: number, ventas: number) => (ventas > 0 ? (valor / ventas) * 100 : null);
 
-// Primera alerta que aplica, en este orden: merma, ocupación, margen. Compara el valor
-// redondeado a lo que se muestra, así que un cambio invisible no alerta.
-export function primeraAlerta(
+const mayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
+
+// Orden de importancia: caída de ventas, después merma y margen por impacto en pesos, y al
+// final la ocupación.
+const RANGO: Record<Alerta['tipo'], number> = { ventas: 0, merma: 1, margen: 1, ocupacion: 2 };
+
+const porImportancia = (a: { tipo: Alerta['tipo']; impacto: number }, b: typeof a) =>
+  RANGO[a.tipo] - RANGO[b.tipo] || b.impacto - a.impacto;
+
+// Todas las alertas que aplican, ordenadas por importancia (decisión 12). Cada una lleva su
+// magnitud. `ventasDelPeriodo` convierte los puntos de merma y margen en pesos para ordenarlas.
+// Compara los valores redondeados a lo que se muestra, así que un cambio invisible no alerta.
+// Ventas por día 100 → 80 (−20 %), merma 3 % → 4 % de $ 1.000.000, ocupación 50 → 45:
+//   [ventas "Las ventas por día con ventas bajaron 20 %.", merma "La merma subió 1,00 punto: …",
+//    ocupación "La ocupación bajó 5,0 puntos."]
+export function alertas(
   actual: ResumenPeriodo,
   anterior: ResumenPeriodo | null,
-): Alerta | null {
-  if (!anterior) return null;
+  ventasDelPeriodo: number,
+): Alerta[] {
+  if (!anterior) return [];
+  const lista: Alerta[] = [];
+
+  const ventas = cambioVentasPorDia(actual, anterior);
+  const ahora = porDiaConVentas(actual);
+  const antes = porDiaConVentas(anterior);
+  if (ventas && ahora && antes && ventas.direccion === 'baja') {
+    const caida = ((antes.ventas - ahora.ventas) / antes.ventas) * 100;
+    if (caida >= CAIDA_VENTAS_ALERTA) {
+      const magnitud = ventas.texto;
+      lista.push({
+        tipo: 'ventas',
+        completa: `Las ventas por día con ventas bajaron ${decimal(redondear(caida, 0), 0)} %.`,
+        accion: 'bajaron las ventas por día',
+        magnitud,
+        corta: `bajaron las ventas por día (${magnitud})`,
+        impacto: (antes.ventas - ahora.ventas) * actual.diasConVentas,
+      });
+    }
+  }
 
   const mermaActual = sobreVentas(actual.merma, actual.ventas);
   const mermaAnterior = sobreVentas(anterior.merma, anterior.ventas);
-  if (
-    mermaActual !== null &&
-    mermaAnterior !== null &&
-    redondear(mermaActual, 2) > redondear(mermaAnterior, 2)
-  ) {
-    return {
-      tipo: 'merma',
-      completa: `La merma subió a ${decimal(mermaActual, 2)} % de las ventas (era ${decimal(mermaAnterior, 2)} %).`,
-      corta: 'subió la merma',
-    };
+  if (mermaActual !== null && mermaAnterior !== null) {
+    const c = cambio(mermaActual, mermaAnterior, {
+      masEsMejor: false,
+      unidad: 'puntos',
+      decimales: 2,
+      umbral: UMBRAL.merma,
+    });
+    if (c?.direccion === 'sube') {
+      lista.push({
+        tipo: 'merma',
+        completa: `La merma subió ${c.texto.slice(1)}: ${decimal(mermaActual, 2)} % de las ventas (era ${decimal(mermaAnterior, 2)} %).`,
+        accion: 'subió la merma',
+        magnitud: c.texto,
+        corta: `subió la merma (${c.texto})`,
+        impacto: ((mermaActual - mermaAnterior) * ventasDelPeriodo) / 100,
+      });
+    }
+  }
+
+  // El margen se compara en puntos enteros, como se muestra.
+  const margenActual = actual.margen === null ? null : sobreVentas(actual.margen, actual.ventas);
+  const margenAnterior =
+    anterior.margen === null ? null : sobreVentas(anterior.margen, anterior.ventas);
+  if (margenActual !== null && margenAnterior !== null) {
+    const mostradoActual = redondear(margenActual, 0);
+    const mostradoAnterior = redondear(margenAnterior, 0);
+    const c = cambio(mostradoActual, mostradoAnterior, {
+      masEsMejor: true,
+      unidad: 'puntos',
+      decimales: 0,
+    });
+    if (c?.direccion === 'baja') {
+      lista.push({
+        tipo: 'margen',
+        completa: `El margen sobre las ventas bajó ${c.texto.slice(1)}: ${decimal(mostradoActual, 0)} % (era ${decimal(mostradoAnterior, 0)} %).`,
+        accion: 'bajó el margen',
+        magnitud: c.texto,
+        corta: `bajó el margen (${c.texto})`,
+        impacto: ((mostradoAnterior - mostradoActual) * ventasDelPeriodo) / 100,
+      });
+    }
   }
 
   const ocupacionActual = actual.ocupacion.porcentaje;
   const ocupacionAnterior = anterior.ocupacion.porcentaje;
   if (ocupacionActual !== null && ocupacionAnterior !== null) {
-    const puntos = redondear(ocupacionAnterior - ocupacionActual, 1);
-    if (puntos > 0) {
-      return {
+    const c = cambio(ocupacionActual, ocupacionAnterior, {
+      masEsMejor: true,
+      unidad: 'puntos',
+      decimales: 1,
+      umbral: UMBRAL.ocupacion,
+    });
+    if (c?.direccion === 'baja') {
+      lista.push({
         tipo: 'ocupacion',
-        completa: `La ocupación bajó ${decimal(puntos, 1)} ${puntos === 1 ? 'punto' : 'puntos'}.`,
-        corta: 'bajó la ocupación',
-      };
+        completa: `La ocupación bajó ${c.texto.slice(1)}.`,
+        accion: 'bajó la ocupación',
+        magnitud: c.texto,
+        corta: `bajó la ocupación (${c.texto})`,
+        impacto: ocupacionAnterior - ocupacionActual,
+      });
     }
   }
 
-  const margenActual = actual.margen === null ? null : sobreVentas(actual.margen, actual.ventas);
-  const margenAnterior =
-    anterior.margen === null ? null : sobreVentas(anterior.margen, anterior.ventas);
-  if (
-    margenActual !== null &&
-    margenAnterior !== null &&
-    redondear(margenActual, 1) < redondear(margenAnterior, 1)
-  ) {
-    return {
-      tipo: 'margen',
-      completa: `El margen sobre las ventas bajó a ${decimal(margenActual, 1)} % (era ${decimal(margenAnterior, 1)} %).`,
-      corta: 'bajó el margen',
-    };
-  }
-
-  return null;
+  return lista.sort(porImportancia);
 }
 
 // --- Veredicto ---
@@ -150,24 +253,23 @@ const diasDelPeriodo = (periodo: { desde: string; hasta: string }) =>
 
 const SIN_ALERTAS: ParteVeredicto = { texto: 'Sin alertas en margen, merma ni ocupación.' };
 
-// Frase principal de la pantalla, en partes para armar el JSX sin HTML en strings.
+// Frase principal de la pantalla, en partes para armar el JSX sin HTML en strings. Las ventas
+// se comparan por día con ventas (decisión 10); si el período tiene días sin pagos, lo aclara.
 // Una sucursal, con ventas y comparación:
-//   [{ texto: 'Barracas vendió ' }, { texto: '$ 1.200.000', enfasis: true }, { texto: ', un ' },
-//    { texto: '20 % más', enfasis: true }, { texto: ' que los 30 días anteriores.' },
-//    { texto: ' ' }, { texto: 'La ocupación bajó 3 puntos.', tono: 'warn' }]
+//   "Barracas vendió $ 1.200.000, un 20 % más que los 30 días anteriores. La ocupación bajó 3,0 puntos."
+//   (en partes: [{ texto: 'Barracas vendió ' }, { texto: '$ 1.200.000', enfasis: true }, { texto: ', un ' },
+//    { texto: '20 % más', enfasis: true }, { texto: ' que los 30 días anteriores.' }, { texto: ' ' },
+//    { texto: 'La ocupación bajó 3,0 puntos.', tono: 'warn' }])
+// Con días sin ventas: "… un 12 % menos por día con ventas que los 7 días anteriores (2 de 7 días sin ventas registradas)."
 // Sin período anterior: "Barracas vendió $ 1.200.000. No hay un período anterior para comparar."
 // Sin ventas: "Barracas no registró ventas en este período."
+// Todas: "Las 2 sucursales vendieron $ 8.384.195, un 25 % menos …; Palermo creció más (…) y aporta el …
+//   Bajó la ocupación en las dos (−2,2 puntos)." (o "En San Telmo bajó la ocupación (−3,0 puntos).")
 export function veredicto(m: Metricas, vista: VistaVeredicto): ParteVeredicto[] {
   const todas = vista.sucursalId === null && m.porSucursal !== null;
   const { actual, anterior } = m.resumen;
   const dias = diasDelPeriodo(m.periodoAnterior);
-  const comparacion = anterior
-    ? cambio(actual.ventas, anterior.ventas, {
-        masEsMejor: true,
-        unidad: 'porcentaje',
-        decimales: 0,
-      })
-    : null;
+  const comparacion = anterior ? cambioVentasPorDia(actual, anterior) : null;
 
   const sujeto = todas
     ? `Las ${m.porSucursal!.length} sucursales`
@@ -191,27 +293,35 @@ export function veredicto(m: Metricas, vista: VistaVeredicto): ParteVeredicto[] 
   if (!comparacion) {
     partes.push({ texto: '. No hay un período anterior para comparar.' });
     return partes;
-  } else if (comparacion.direccion === 'igual') {
-    partes.push({ texto: `, igual que los ${dias} días anteriores.` });
+  }
+
+  // El total real y la variación por día coinciden cuando ambos períodos tienen los mismos días
+  // con ventas; si no, se aclara que la comparación es por día.
+  const porDia = anterior!.diasConVentas !== actual.diasConVentas ? ' por día con ventas' : '';
+  const cobertura =
+    actual.diasConVentas < diasDelPeriodo(m.periodo)
+      ? ` (${diasDelPeriodo(m.periodo) - actual.diasConVentas} de ${diasDelPeriodo(m.periodo)} días sin ventas registradas)`
+      : '';
+
+  if (comparacion.direccion === 'igual') {
+    partes.push({ texto: `, igual${porDia} que los ${dias} días anteriores${cobertura}.` });
   } else {
     const magnitud = comparacion.texto.slice(1);
     partes.push(
       { texto: ', un ' },
       { texto: `${magnitud} ${comparacion.direccion === 'sube' ? 'más' : 'menos'}`, enfasis: true },
     );
-    if (todas) {
-      const lider = sucursalQueMasCrecio(m);
-      if (lider) {
-        partes.push(
-          { texto: ` que los ${dias} días anteriores; ${lider.nombre} creció más (` },
-          { texto: `${decimal(lider.crecimiento, 0)} %`, enfasis: true },
-          { texto: `) y aporta el ${decimal(lider.aporte, 0)} %.` },
-        );
-      } else {
-        partes.push({ texto: ` que los ${dias} días anteriores.` });
-      }
+    const lider = todas ? sucursalQueMasCrecio(m) : null;
+    if (lider) {
+      partes.push(
+        {
+          texto: `${porDia} que los ${dias} días anteriores${cobertura}; ${lider.nombre} creció más (`,
+        },
+        { texto: `${decimal(lider.crecimiento, 0)} %`, enfasis: true },
+        { texto: `) y aporta el ${decimal(lider.aporte, 0)} %.` },
+      );
     } else {
-      partes.push({ texto: ` que los ${dias} días anteriores.` });
+      partes.push({ texto: `${porDia} que los ${dias} días anteriores${cobertura}.` });
     }
   }
 
@@ -221,26 +331,63 @@ export function veredicto(m: Metricas, vista: VistaVeredicto): ParteVeredicto[] 
 
 function segundaOracion(m: Metricas, todas: boolean): ParteVeredicto {
   const { actual, anterior } = m.resumen;
-  if (todas) {
-    for (const s of m.porSucursal ?? []) {
-      const alerta = primeraAlerta(s.actual, s.anterior);
-      if (alerta) {
-        return { texto: `En ${s.sucursal.nombre} ${alerta.corta}.`, tono: 'warn' };
+  // La caída de ventas del total ya es la primera oración: acá solo entran las demás.
+  const deTotal = alertas(actual, anterior, actual.ventas).filter((a) => a.tipo !== 'ventas');
+  if (!todas) {
+    return deTotal[0] ? { texto: deTotal[0].completa, tono: 'warn' } : SIN_ALERTAS;
+  }
+
+  const sucursales = m.porSucursal ?? [];
+  const porSucursal = sucursales.map((s) => ({
+    nombre: s.sucursal.nombre,
+    lista: alertas(s.actual, s.anterior, s.actual.ventas),
+  }));
+
+  // Candidatas: una por tipo que aplica a todas las sucursales ("en las dos") y, del resto, las
+  // de cada sucursal. Gana la más importante.
+  const candidatas: { tipo: Alerta['tipo']; impacto: number; texto: string }[] = [];
+  const tipos = new Set(porSucursal.flatMap((s) => s.lista.map((a) => a.tipo)));
+  for (const tipo of tipos) {
+    const delTipo = porSucursal.flatMap((s) => {
+      const a = s.lista.find((x) => x.tipo === tipo);
+      return a ? [{ nombre: s.nombre, alerta: a }] : [];
+    });
+    const impacto = (a: { alerta: Alerta }) => a.alerta.impacto;
+    if (delTipo.length === sucursales.length && sucursales.length >= 2) {
+      const referencia = deTotal.find((a) => a.tipo === tipo) ?? delTipo[0]!.alerta;
+      const cuantas = sucursales.length === 2 ? 'las dos' : 'todas';
+      candidatas.push({
+        tipo,
+        impacto: delTipo.reduce((suma, a) => suma + impacto(a), 0),
+        texto: `${mayuscula(referencia.accion)} en ${cuantas} (${referencia.magnitud}).`,
+      });
+    } else {
+      for (const d of delTipo) {
+        candidatas.push({
+          tipo,
+          impacto: impacto(d),
+          texto: `En ${d.nombre} ${d.alerta.corta}.`,
+        });
       }
     }
   }
-  const alerta = primeraAlerta(actual, anterior);
-  return alerta ? { texto: alerta.completa, tono: 'warn' } : SIN_ALERTAS;
+  candidatas.sort(porImportancia);
+  if (candidatas[0]) return { texto: candidatas[0].texto, tono: 'warn' };
+  return deTotal[0] ? { texto: deTotal[0].completa, tono: 'warn' } : SIN_ALERTAS;
 }
 
-// Sucursal con mayor crecimiento de ventas (solo si creció) y su aporte al total.
+// Sucursal con mayor crecimiento de ventas por día con ventas (solo si creció) y su aporte
+// al total.
 function sucursalQueMasCrecio(
   m: Metricas,
 ): { nombre: string; crecimiento: number; aporte: number } | null {
   let mejor: { nombre: string; crecimiento: number; aporte: number } | null = null;
   for (const s of m.porSucursal ?? []) {
-    if (!s.anterior || s.anterior.ventas <= 0) continue;
-    const crecimiento = ((s.actual.ventas - s.anterior.ventas) / s.anterior.ventas) * 100;
+    if (!s.anterior) continue;
+    const ahora = porDiaConVentas(s.actual);
+    const antes = porDiaConVentas(s.anterior);
+    if (!ahora || !antes || antes.ventas <= 0) continue;
+    const crecimiento = ((ahora.ventas - antes.ventas) / antes.ventas) * 100;
     if (crecimiento <= 0 || (mejor && crecimiento <= mejor.crecimiento)) continue;
     const aporte =
       m.resumen.actual.ventas > 0 ? (s.actual.ventas / m.resumen.actual.ventas) * 100 : 0;
@@ -257,18 +404,46 @@ function mediana(valores: number[]): number {
   return orden.length % 2 ? orden[medio]! : (orden[medio - 1]! + orden[medio]!) / 2;
 }
 
-// Ids de los platos entre los 3 con más unidades cuyo margen por unidad queda por debajo de
-// la mediana de los platos con costo. Los platos sin costo no se marcan.
-// Unidades 50/40/30/5, márgenes 100/400/500/900 → mediana 450 → marca los de margen 100 y 400.
-export function vendeMuchoDejaPoco(platos: PlatoVendido[]): string[] {
-  const conCosto = platos.flatMap((p) => (p.margenUnitario === null ? [] : [p.margenUnitario]));
-  if (conCosto.length === 0) return [];
-  const corte = mediana(conCosto);
+export interface PlatoMarcado {
+  itemMenuId: string;
+  // Criterio visible: "Deja $ 4.016 por unidad; la mediana de Bebidas es $ 5.200".
+  margenUnitario: number;
+  mediana: number;
+  categoria: string;
+}
+
+// Platos entre los 3 con más unidades que dejan por unidad menos que la mediana de su categoría
+// (decisión 15). Solo cuenta con al menos 3 platos con costo en la categoría; los platos sin
+// costo o sin categoría no se marcan.
+// Bebidas con margen 100/400/500/900 (50/40/30/5 unidades) → mediana 450 → marca los de 100 y 400,
+// con { margenUnitario: 100, mediana: 450, categoria: 'Bebidas' }.
+export function vendeMuchoDejaPoco(platos: PlatoVendido[]): PlatoMarcado[] {
+  const porCategoria = new Map<string, number[]>();
+  for (const p of platos) {
+    if (!p.categoria || p.margenUnitario === null) continue;
+    porCategoria.set(p.categoria.id, [
+      ...(porCategoria.get(p.categoria.id) ?? []),
+      p.margenUnitario,
+    ]);
+  }
   return [...platos]
     .sort((a, b) => b.unidades - a.unidades)
     .slice(0, 3)
-    .filter((p) => p.margenUnitario !== null && p.margenUnitario < corte)
-    .map((p) => p.itemMenuId);
+    .flatMap((p) => {
+      const margenes = p.categoria ? porCategoria.get(p.categoria.id) : undefined;
+      if (!p.categoria || p.margenUnitario === null || !margenes || margenes.length < 3) return [];
+      const corte = mediana(margenes);
+      return p.margenUnitario < corte
+        ? [
+            {
+              itemMenuId: p.itemMenuId,
+              margenUnitario: p.margenUnitario,
+              mediana: corte,
+              categoria: p.categoria.nombre,
+            },
+          ]
+        : [];
+    });
 }
 
 // --- Día de la semana ---
