@@ -109,7 +109,11 @@ export function RegistroRestaurantePage() {
         marcar({ [campo === 'cuit' ? 'restaurante.cuit' : 'administrador.email']: e.message });
       } else if (e.status === 400) {
         const porCampo = erroresDeValidacion(e.detalles);
-        const delServicio = erroresDeServicios(e.detalles, ['sucursal']);
+        const delServicio = erroresDeServicios(
+          e.detalles,
+          ['sucursal'],
+          servicios.map((x) => x.clave),
+        );
         setErroresServicios(delServicio);
         const hay = Object.keys(porCampo).length > 0 || hayErroresServicios(delServicio);
         marcar(porCampo, hay ? null : e.message);
@@ -199,7 +203,7 @@ export function RegistroRestaurantePage() {
             </select>
           </Campo>
           <Campo
-            etiqueta="Tolerancia de llegada (minutos)"
+            etiqueta="Tolerancia para inasistencias (minutos)"
             ayuda="Pasado ese tiempo sin que llegue el cliente, se puede marcar la inasistencia"
             error={errores['sucursal.toleranciaNoShowMin']}
           >

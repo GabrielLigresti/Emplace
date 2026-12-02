@@ -6,7 +6,8 @@ export type CampoServicio = 'nombre' | 'horaInicio' | 'horaFin';
 export interface ErroresServicios {
   // Error de la lista entera (por ejemplo, "Cargá al menos un servicio").
   general?: string;
-  filas: Record<number, Partial<Record<CampoServicio, string>>>;
+  // Por la clave local de la fila: así el error acompaña a su servicio si se reordena o se quita.
+  filas: Record<string, Partial<Record<CampoServicio, string>>>;
   diasCierre?: string;
 }
 
@@ -16,7 +17,12 @@ export const hayErroresServicios = (e: ErroresServicios) =>
   Boolean(e.general || e.diasCierre || Object.keys(e.filas).length);
 
 // `prefijo` es la ruta que antecede a los campos de la sucursal (['sucursal'] en el registro).
-export function erroresDeServicios(detalles: unknown, prefijo: string[] = []): ErroresServicios {
+// `claves` son las claves locales de las filas, en el orden en que se enviaron.
+export function erroresDeServicios(
+  detalles: unknown,
+  prefijo: string[] = [],
+  claves: string[] = [],
+): ErroresServicios {
   const errores: ErroresServicios = { filas: {} };
   if (!Array.isArray(detalles)) return errores;
   for (const d of detalles) {
@@ -32,7 +38,7 @@ export function erroresDeServicios(detalles: unknown, prefijo: string[] = []): E
         errores.general ??= d.message;
         continue;
       }
-      const fila = Number(indice);
+      const fila = claves[Number(indice)] ?? String(indice);
       // Un servicio repetido (id) se muestra en el nombre: no tiene campo propio.
       const donde: CampoServicio = campo === 'horaInicio' || campo === 'horaFin' ? campo : 'nombre';
       (errores.filas[fila] ??= {})[donde] ??= d.message;

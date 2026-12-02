@@ -1,14 +1,17 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import {
   DIAS_SEMANA,
+  MAX_FRANJAS,
   NOMBRE_DIA,
+  NOMBRE_DIA_PLURAL,
   type DiaSemana,
   type FranjaServicio,
   type FranjaServicioInput,
+  primerHuecoLibre,
 } from '@pgim/shared';
 import type { CampoServicio, ErroresServicios } from '../lib/erroresServicios';
 import { formatoLista } from '../lib/formato';
-import { Aviso, Boton, Casilla, claseInput } from './ui';
+import { Boton, Casilla, claseInput } from './ui';
 
 // Un servicio en edición; `clave` identifica la fila mientras se reordena y no viaja a la API.
 export interface ServicioEditable {
@@ -86,8 +89,17 @@ export function ServiciosEditor({
   }
 
   function alternarDia(dia: DiaSemana, cierra: boolean) {
-    onChangeDiasCierre(cierra ? [...diasCierre, dia] : diasCierre.filter((d) => d !== dia));
+    // Siempre en el orden de la semana, sea cual sea el orden en que se marcaron.
+    const nuevos = cierra ? [...diasCierre, dia] : diasCierre.filter((d) => d !== dia);
+    onChangeDiasCierre(DIAS_SEMANA.filter((d) => nuevos.includes(d)));
   }
+
+  function agregar() {
+    onChange([...servicios, { clave: nuevaClave(), nombre: '', ...primerHuecoLibre(servicios) }]);
+  }
+
+  const llegoAlMaximo = servicios.length >= MAX_FRANJAS;
+  const cierra = DIAS_SEMANA.filter((d) => diasCierre.includes(d));
 
   return (
     <div className="space-y-5">
@@ -96,7 +108,7 @@ export function ServiciosEditor({
         <ul className="space-y-3">
           {servicios.map((s, i) => {
             const nombre = s.nombre.trim() || `servicio ${i + 1}`;
-            const fila = errores.filas[i] ?? {};
+            const fila = errores.filas[s.clave] ?? {};
             const campo = (cual: CampoServicio) => ({
               'aria-invalid': fila[cual] ? true : undefined,
               'aria-describedby': fila[cual] ? `${s.clave}-${cual}-error` : undefined,
@@ -115,7 +127,7 @@ export function ServiciosEditor({
                   />
                   <input
                     type="time"
-                    aria-label={`Desde de ${nombre}`}
+                    aria-label={`Hora de inicio de ${nombre}`}
                     value={s.horaInicio}
                     onChange={(e) => cambiar(s.clave, { horaInicio: e.target.value })}
                     className={claseInput}
@@ -123,7 +135,7 @@ export function ServiciosEditor({
                   />
                   <input
                     type="time"
-                    aria-label={`Hasta de ${nombre}`}
+                    aria-label={`Hora de fin de ${nombre}`}
                     value={s.horaFin}
                     onChange={(e) => cambiar(s.clave, { horaFin: e.target.value })}
                     className={claseInput}
@@ -163,19 +175,13 @@ export function ServiciosEditor({
           })}
         </ul>
         <p className="text-xs text-meta">
-          Hasta 6 servicios. 00:00 como hora de fin es medianoche. Las reservas se toman dentro de
-          estos horarios.
+          {llegoAlMaximo
+            ? `Llegaste al máximo de ${MAX_FRANJAS} servicios.`
+            : `Hasta ${MAX_FRANJAS} servicios.`}{' '}
+          00:00 como hora de fin es medianoche. Las reservas se toman dentro de estos horarios.
         </p>
-        <Aviso>{errores.general}</Aviso>
-        <Boton
-          variante="secundario"
-          onClick={() =>
-            onChange([
-              ...servicios,
-              { clave: nuevaClave(), nombre: '', horaInicio: '12:00', horaFin: '16:00' },
-            ])
-          }
-        >
+        <MensajeError id="servicios-error">{errores.general}</MensajeError>
+        <Boton variante="secundario" disabled={llegoAlMaximo} onClick={agregar}>
           <Plus aria-hidden className="size-4" />
           Agregar servicio
         </Boton>
@@ -194,11 +200,13 @@ export function ServiciosEditor({
           ))}
         </div>
         <p className="text-xs text-meta">
-          {diasCierre.length === 0
+          {cierra.length === 0
             ? 'Abre todos los días.'
-            : `No abre los ${formatoLista(DIAS_SEMANA.filter((d) => diasCierre.includes(d)).map((d) => NOMBRE_DIA[d]))}.`}
+            : cierra.length === DIAS_SEMANA.length
+              ? 'No abre ningún día.'
+              : `No abre los ${formatoLista(cierra.map((d) => NOMBRE_DIA_PLURAL[d]))}.`}
         </p>
-        <Aviso>{errores.diasCierre}</Aviso>
+        <MensajeError id="dias-cierre-error">{errores.diasCierre}</MensajeError>
       </fieldset>
     </div>
   );

@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router';
 import {
   administraModulo,
   BARRIOS,
-  NOMBRE_DIA,
+  DIAS_SEMANA,
+  NOMBRE_DIA_PLURAL,
   nombreBarrio,
   estaVigente,
   hoyArgentina,
@@ -52,10 +53,12 @@ function servicios(s: Sucursal) {
 function horario(s: Sucursal) {
   const rango = s.horarioApertura ? `${s.horarioApertura}–${s.horarioCierre}` : '—';
   if (s.diasCierre.length === 0) return rango;
-  const dias = formatoLista(s.diasCierre.map((d) => NOMBRE_DIA[d]));
+  const dias = formatoLista(
+    DIAS_SEMANA.filter((d) => s.diasCierre.includes(d)).map((d) => NOMBRE_DIA_PLURAL[d]),
+  );
   return (
     <span>
-      {rango}
+      <span className="whitespace-nowrap">{rango}</span>
       <span className="block text-xs text-meta">Cierra los {dias}</span>
     </span>
   );
@@ -100,8 +103,10 @@ export function SucursalesPage() {
   const [editando, setEditando] = useState<Sucursal | 'nueva' | null>(null);
   const [qr, setQr] = useState<Sucursal | null>(null);
   const baja = useGuardar();
+  const [aviso, setAviso] = useState<string | null>(null);
 
-  async function guardado() {
+  async function guardado(mensaje?: string) {
+    setAviso(mensaje ?? null);
     setEditando(null);
     recargar();
     // La sucursal nueva queda asignada a quien la crea, y una baja puede sacar la activa.
@@ -119,7 +124,7 @@ export function SucursalesPage() {
       }))
     )
       return;
-    if (await baja.enviar(`/sucursales/${s.id}`, 'DELETE')) await guardado();
+    if (await baja.enviar(`/sucursales/${s.id}`, 'DELETE')) await guardado('Se dio de baja la sucursal.');
   }
 
   return (
@@ -141,6 +146,11 @@ export function SucursalesPage() {
       <div className="mb-3">
         <Aviso>{baja.error}</Aviso>
       </div>
+      {aviso && (
+        <div className="mb-3">
+          <Aviso tono="ok">{aviso}</Aviso>
+        </div>
+      )}
       {datos && (
         <Lista
           filas={datos}
@@ -156,7 +166,7 @@ export function SucursalesPage() {
               ),
             },
             { titulo: 'Dirección', valor: (s) => `${s.direccion}, ${nombreBarrio(s.barrio)}` },
-            { titulo: 'Horario', valor: horario },
+            { titulo: 'Horario', valor: horario, className: 'min-w-44' },
             { titulo: 'Servicios', valor: (s) => servicios(s) || '—' },
             { titulo: 'Tolerancia', valor: (s) => `${s.toleranciaNoShowMin} min` },
             { titulo: 'Menú activo', valor: (s) => s.menuActivo?.nombre ?? '—' },
@@ -208,7 +218,7 @@ function FormularioSucursal({
 }: {
   sucursal: Sucursal | null;
   onCerrar(): void;
-  onGuardado(): void;
+  onGuardado(mensaje: string): void;
 }) {
   const [nombre, setNombre] = useState(sucursal?.nombre ?? '');
   const [direccion, setDireccion] = useState(sucursal?.direccion ?? '');
@@ -225,6 +235,8 @@ function FormularioSucursal({
   const [diasCierre, setDiasCierre] = useState<DiaSemana[]>(sucursal?.diasCierre ?? []);
   const [erroresServicios, setErroresServicios] = useState(sinErroresServicios);
   const [enviando, setEnviando] = useState(false);
+  // Con el diálogo de confirmación abierto no se está guardando nada todavía.
+  const [esperandoDecision, setEsperandoDecision] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const confirmar = useConfirmar();
 
@@ -243,7 +255,12 @@ function FormularioSucursal({
     };
     // Las reglas de los servicios son las de shared, las mismas que aplica la API.
     const validacion = sucursalInputSchema.safeParse(datos);
-    const delServicio = erroresDeServicios(validacion.success ? [] : validacion.error.issues);
+    const claves = serviciosEditables.map((x) => x.clave);
+    const delServicio = erroresDeServicios(
+      validacion.success ? [] : validacion.error.issues,
+      [],
+      claves,
+    );
     setErroresServicios(delServicio);
     if (!validacion.success) {
       if (!hayErroresServicios(delServicio)) setError(validacion.error.issues[0]?.message ?? null);
@@ -251,34 +268,46 @@ function FormularioSucursal({
     }
     setEnviando(true);
     try {
-      if (await guardar(datos)) onGuardado();
+      const canceladas = await guardar(datos);
+      if (canceladas !== null) {
+        onGuardado(
+          canceladas === 0
+            ? 'Se guardó la sucursal.'
+            : `Se guardó la sucursal y se ${canceladas === 1 ? 'canceló 1 reserva' : `cancelaron ${canceladas} reservas`}.`,
+        );
+      }
     } catch (err) {
       if (!(err instanceof ApiError)) setError('No se pudo guardar');
       else if (err.status === 400) {
-        const delServidor = erroresDeServicios(err.detalles);
+        const delServidor = erroresDeServicios(err.detalles, [], claves);
         setErroresServicios(delServidor);
         setError(hayErroresServicios(delServidor) ? null : err.message);
       } else setError(err.message);
     } finally {
       setEnviando(false);
+      setEsperandoDecision(false);
     }
   }
 
   // Si el cambio deja reservas afuera, la API responde 409 con la lista: se
   // reenvía lo mismo con cancelarReservas cuando el gerente confirma.
-  async function guardar(datos: SucursalInput): Promise<boolean> {
+  // Devuelve la cantidad de reservas canceladas, o null si el gerente se volvió atrás.
+  async function guardar(datos: SucursalInput): Promise<number | null> {
     const ruta = sucursal ? `/sucursales/${sucursal.id}` : '/sucursales';
     try {
       await api(ruta, { method: sucursal ? 'PUT' : 'POST', body: datos });
-      return true;
+      return 0;
     } catch (err) {
       if (!esConflicto(err)) throw err;
-      if (!(await confirmar(pedidoDeConflicto(err.cuerpo)))) return false;
+      setEsperandoDecision(true);
+      const acepto = await confirmar(pedidoDeConflicto(err.cuerpo));
+      setEsperandoDecision(false);
+      if (!acepto) return null;
       await api(ruta, {
         method: sucursal ? 'PUT' : 'POST',
         body: { ...datos, cancelarReservas: true },
       });
-      return true;
+      return err.cuerpo.reservasAfectadas.length;
     }
   }
 
@@ -369,8 +398,8 @@ function FormularioSucursal({
           <Boton variante="secundario" onClick={onCerrar}>
             Cancelar
           </Boton>
-          <Boton type="submit" disabled={enviando}>
-            {enviando ? 'Guardando…' : 'Guardar'}
+          <Boton type="submit" disabled={enviando && !esperandoDecision}>
+            {enviando && !esperandoDecision ? 'Guardando…' : 'Guardar'}
           </Boton>
         </div>
       </form>
