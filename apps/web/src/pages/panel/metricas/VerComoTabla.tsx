@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Boton } from '../../../components/ui';
 
-// Alternativa accesible de cada gráfico: los mismos datos en una tabla. El
-// botón va en la acción del Panel, así que el estado se levanta a quien lo
-// arma: `boton` para la cabecera y `tabular` para `VerComoTabla`.
+// Alternativa accesible del gráfico: los mismos datos en una tabla. El botón va en la
+// acción del Panel, así que el estado se levanta a quien lo arma: `boton` para la
+// cabecera y `tabular` para elegir qué mostrar.
 export function useVerComoTabla() {
   const [tabular, setTabular] = useState(false);
   const boton = (
@@ -17,24 +17,4 @@ export function useVerComoTabla() {
     </Boton>
   );
   return { tabular, boton };
-}
-
-export function VerComoTabla({
-  tabular,
-  grafico,
-  tabla,
-  resumen,
-}: {
-  tabular: boolean;
-  grafico: ReactNode;
-  tabla: ReactNode;
-  resumen: string;
-}) {
-  return tabular ? (
-    tabla
-  ) : (
-    <div role="img" aria-label={resumen}>
-      {grafico}
-    </div>
-  );
 }

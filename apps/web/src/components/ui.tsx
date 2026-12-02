@@ -50,6 +50,10 @@ const ALTURAS: Record<Densidad, string> = {
   tactil: 'min-h-12 px-4 text-base font-semibold',
 };
 
+// Clases de un botón, para un enlace que se ve como botón.
+export const claseBoton = (variante: Variante, densidad: Densidad = 'compacta') =>
+  `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTES[variante]} ${ALTURAS[densidad]}`;
+
 // Un solo botón principal por pantalla; las acciones repetidas en filas o tarjetas van en tonal.
 export function Boton({
   variante = 'principal',
@@ -58,11 +62,7 @@ export function Boton({
   ...props
 }: ComponentProps<'button'> & { variante?: Variante; densidad?: Densidad }) {
   return (
-    <button
-      type="button"
-      {...props}
-      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTES[variante]} ${ALTURAS[densidad]} ${className}`}
-    />
+    <button type="button" {...props} className={`${claseBoton(variante, densidad)} ${className}`} />
   );
 }
 
@@ -321,6 +321,7 @@ export function Segmentado<T extends string>({
   etiqueta,
   descritoPor,
   completo = false,
+  alta = false,
 }: {
   // Una opción deshabilitada se ve pero no se elige, ni con las flechas.
   opciones: { valor: T; texto: string; deshabilitada?: boolean }[];
@@ -331,6 +332,8 @@ export function Segmentado<T extends string>({
   descritoPor?: string;
   // Ocupa todo el ancho, con las opciones repartidas en partes iguales.
   completo?: boolean;
+  // Opciones de 44 px en el celular (zona de toque), para filtros que se usan con el dedo.
+  alta?: boolean;
 }) {
   function alPresionar(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -365,7 +368,7 @@ export function Segmentado<T extends string>({
             data-valor={o.valor}
             disabled={o.deshabilitada && !activa}
             onClick={() => onCambiar(o.valor)}
-            className={`min-h-9 rounded-control px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8 ${
+            className={`${alta ? 'min-h-11' : 'min-h-9'} rounded-control px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8 ${
               activa
                 ? 'bg-accent-soft font-semibold text-accent-ink'
                 : 'text-meta enabled:hover:text-text'
