@@ -48,7 +48,7 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
                 <span
                   className={`mb-1 text-center tabular-nums ${promedio === null ? '' : 'whitespace-nowrap'}`}
                 >
-                  {promedio === null ? 'Sin ventas' : formatoCifraCorta(promedio)}
+                  {promedio === null ? '—' : formatoCifraCorta(promedio)}
                 </span>
                 {alto > 0 && (
                   <span

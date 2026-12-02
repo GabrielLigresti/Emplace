@@ -301,7 +301,7 @@ function Contenido({
         <Panel
           titulo="Ventas por día"
           accion={hayVentas ? tablaVentas.boton : undefined}
-          className="min-w-0"
+          className="flex min-w-0 flex-col"
         >
           {hayVentas ? (
             <>

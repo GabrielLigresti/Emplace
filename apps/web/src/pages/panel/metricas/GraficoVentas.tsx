@@ -31,10 +31,9 @@ function escala(maximo: number): { tope: number; marcas: number[] } {
 
 // Cada cuántos días va una fecha en el eje: fijo según el largo del período, para que las
 // fechas no cambien de lugar al mover el ancho. Con 7 días o menos, todos; en pantallas angostas
-// el paso se duplica (salvo con 7 días o menos).
+// el paso se duplica (con 7 días, cada dos: todos juntos no entran en un celular).
 function pasoEjeX(dias: number, angosto: boolean): number {
-  if (dias <= 7) return 1;
-  const base = dias <= 14 ? 2 : dias <= 31 ? 7 : dias <= 100 ? 14 : 30;
+  const base = dias <= 7 ? 1 : dias <= 14 ? 2 : dias <= 31 ? 7 : dias <= 100 ? 14 : 30;
   return angosto ? base * 2 : base;
 }
 
@@ -58,13 +57,16 @@ function tramos(largo: number, cumple: (i: number) => boolean): [number, number]
 // flechas; el aviso del día activo, hermano del gráfico, solo se anuncia cuando el día se mueve
 // con el teclado. "Ver como tabla" es la alternativa.
 export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: string }) {
-  const [ref, ancho] = useAncho<HTMLDivElement>(480);
+  const [ref, ancho, altoMedido] = useAncho<HTMLDivElement>(480);
   const [activo, setActivo] = useState<number | null>(null);
   const [teclado, setTeclado] = useState(false);
   const avisoRef = useRef<HTMLDivElement>(null);
   const [medidaAviso, setMedidaAviso] = useState({ ancho: 0, alto: 0 });
 
-  const alto = ancho < 420 ? 240 : 280;
+  // El gráfico llena el alto que le deja la tarjeta (que puede estirarse junto al parte), con un
+  // mínimo de 240 px en celular y 280 en escritorio.
+  const altoMinimo = ancho < 420 ? 240 : 280;
+  const alto = Math.max(altoMedido, altoMinimo);
   const dias = series[0]!.dias;
   const n = dias.length;
   const principales = series.filter((s) => !s.referencia);
@@ -127,6 +129,15 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
   };
 
   const dia = activo !== null ? dias[activo] : undefined;
+  // Lo que anuncia el lector al mover el día con el teclado.
+  const textoDia = dia
+    ? `${fechaConDia(dia.fecha)}: ${series
+        .map((s) => {
+          const monto = s.dias[activo!]?.monto;
+          return `${s.nombre} ${monto == null ? 'sin ventas' : formatoPesosEnteros(monto)}`;
+        })
+        .join(', ')}`
+    : '';
 
   // El aviso se mide para dejarlo junto al punto, dentro de la tarjeta y sin tapar el eje Y.
   useLayoutEffect(() => {
@@ -152,14 +163,18 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
       : MARGEN.arriba;
 
   return (
-    <div ref={ref} className="relative min-w-0 overflow-hidden">
+    <div
+      ref={ref}
+      className="relative min-w-0 flex-1 overflow-hidden"
+      style={{ minHeight: altoMinimo }}
+    >
       <svg
         width={ancho}
         height={alto}
         role="img"
         aria-label={`${resumen} Usá las flechas para recorrer los días.`}
         tabIndex={0}
-        className="block touch-pan-y select-none rounded-control"
+        className="absolute left-0 top-0 touch-pan-y select-none rounded-control focus-visible:-outline-offset-2"
         onPointerMove={alMover}
         onPointerDown={alMover}
         onPointerLeave={() => setActivo(null)}
@@ -272,11 +287,12 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
           )
         )}
       </svg>
+      <div role="status" aria-live="polite" className="sr-only">
+        {teclado && dia ? textoDia : ''}
+      </div>
       <div
         ref={avisoRef}
-        role={teclado ? 'status' : undefined}
-        aria-live={teclado ? 'polite' : 'off'}
-        aria-hidden={teclado ? undefined : true}
+        aria-hidden
         className={`pointer-events-none absolute z-10 -translate-x-1/2 rounded-control border border-line-strong bg-surface px-2 py-1 text-xs shadow-flotante ${
           ancho < 480 ? 'text-center' : 'whitespace-nowrap'
         } ${dia ? '' : 'opacity-0'}`}
@@ -348,48 +364,77 @@ function LineaSerie({
 
 // "Ver como tabla": un renglón por día y una columna por serie, en la densidad compacta
 // (36 px en escritorio, 44 en celular).
+// Con más filas que el alto máximo, un degradé al pie avisa que sigue y se va al llegar al final.
 export function TablaVentas({ series }: { series: Serie[] }) {
   const dias = series[0]!.dias;
+  const cajaRef = useRef<HTMLDivElement>(null);
+  const [hayMas, setHayMas] = useState(false);
+  const medir = () => {
+    const c = cajaRef.current;
+    if (c) setHayMas(c.scrollHeight - c.scrollTop - c.clientHeight > 4);
+  };
+  useLayoutEffect(medir, [dias.length, series.length]);
   return (
-    <div className="max-h-72 overflow-y-auto">
-      <table className="w-full text-sm">
-        <thead className="sticky top-0 bg-surface">
-          <tr>
-            <th scope="col" className="h-11 px-2 text-left text-xs font-semibold text-meta sm:h-9">
-              Día
-            </th>
-            {series.map((s) => (
+    <div className="relative">
+      <div
+        ref={cajaRef}
+        tabIndex={0}
+        role="region"
+        aria-label="Ventas por día, en tabla"
+        onScroll={medir}
+        className="max-h-72 overflow-auto rounded-control"
+      >
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-surface">
+            <tr>
               <th
-                key={s.id}
                 scope="col"
-                className="h-11 px-2 text-right text-xs font-semibold text-meta sm:h-9"
+                className="h-11 px-2 text-left text-xs font-semibold text-meta sm:h-9"
               >
-                {s.nombre}
+                Día
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
-          {dias.map((d, i) => (
-            <tr key={d.fecha}>
-              <th scope="row" className="h-11 px-2 text-left font-normal tabular-nums sm:h-9">
-                {fechaConDia(d.fecha)}
-              </th>
-              {series.map((s) => {
-                const monto = s.dias[i]?.monto;
-                return (
-                  <td
-                    key={s.id}
-                    className={`h-11 px-2 text-right tabular-nums sm:h-9 ${monto == null ? 'text-meta' : ''}`}
-                  >
-                    {monto == null ? SIN_VENTAS : formatoPesosEnteros(monto)}
-                  </td>
-                );
-              })}
+              {series.map((s) => (
+                <th
+                  key={s.id}
+                  scope="col"
+                  className="h-11 px-2 text-right text-xs font-semibold text-meta sm:h-9"
+                >
+                  {s.nombre}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {dias.map((d, i) => (
+              <tr key={d.fecha}>
+                <th
+                  scope="row"
+                  className="h-11 whitespace-nowrap px-2 text-left font-normal tabular-nums sm:h-9"
+                >
+                  {fechaConDia(d.fecha)}
+                </th>
+                {series.map((s) => {
+                  const monto = s.dias[i]?.monto;
+                  return (
+                    <td
+                      key={s.id}
+                      className={`h-11 px-2 text-right tabular-nums sm:h-9 ${monto == null ? 'text-meta' : ''}`}
+                    >
+                      {monto == null ? SIN_VENTAS : formatoPesosEnteros(monto)}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {hayMas && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-12 rounded-b-control bg-linear-to-t from-surface to-transparent"
+        />
+      )}
     </div>
   );
 }
