@@ -207,8 +207,9 @@ async function guardar(
   // Lock de la fila de la sucursal antes de tocar nada: serializa el guardado con
   // las reservas nuevas (que toman FOR SHARE) y con otros guardados. Así las
   // reservas pendientes que lee actualizarCancelando incluyen las ya confirmadas,
-  // y las que llegan después releen los días de cierre nuevos.
-  await tx.$queryRaw`SELECT id FROM sucursal WHERE id = ${id}::uuid AND restaurante_id = ${restauranteId}::uuid FOR UPDATE`;
+  // y las que llegan después releen los días de cierre nuevos. NO KEY UPDATE (y no
+  // UPDATE) para no frenar las altas de otras tablas con FK a la sucursal.
+  await tx.$queryRaw`SELECT id FROM sucursal WHERE id = ${id}::uuid AND restaurante_id = ${restauranteId}::uuid FOR NO KEY UPDATE`;
   await tx.sucursal.update({
     where: { id, restauranteId },
     data: {

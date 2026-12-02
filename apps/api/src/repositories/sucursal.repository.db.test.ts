@@ -338,7 +338,7 @@ describe('sucursalRepository.actualizarCancelando', () => {
       const suelta = compuerta();
       // Un guardado en curso: tiene la fila de la sucursal bloqueada y todavía no confirmó.
       const guardado = prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT id FROM sucursal WHERE id = ${e.sucursalId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM sucursal WHERE id = ${e.sucursalId}::uuid FOR NO KEY UPDATE`;
         await tx.sucursal.update({ where: { id: e.sucursalId }, data: { diasCierre: ['MARTES'] } });
         dentro.abrir();
         await suelta.abierta;
