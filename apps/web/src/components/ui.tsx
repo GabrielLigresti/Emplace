@@ -618,8 +618,27 @@ export function Modal({
   );
 }
 
-export function EstadoCarga({ cargando, error }: { cargando: boolean; error: string | null }) {
-  if (error) return <Aviso>{error}</Aviso>;
+export function EstadoCarga({
+  cargando,
+  error,
+  onReintentar,
+}: {
+  cargando: boolean;
+  error: string | null;
+  onReintentar?: () => void;
+}) {
+  if (error) {
+    return (
+      <div className="grid justify-items-start gap-3">
+        <Aviso>{error}</Aviso>
+        {onReintentar && (
+          <Boton variante="tonal" onClick={onReintentar}>
+            Reintentar
+          </Boton>
+        )}
+      </div>
+    );
+  }
   if (cargando) return <p className="text-sm text-meta">Cargando…</p>;
   return null;
 }

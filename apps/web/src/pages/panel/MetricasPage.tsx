@@ -91,7 +91,7 @@ export function MetricasPage() {
   const errorPeriodo = !desde || !hasta ? 'Elegí las dos fechas' : errorDePeriodo(desde, hasta);
   const q = new URLSearchParams({ desde, hasta });
   if (sucursalId) q.set('sucursalId', sucursalId);
-  const { mostrado, actualizando, error } = useMetricas(
+  const { mostrado, actualizando, error, reintentar } = useMetricas(
     errorPeriodo ? null : `/metricas?${q}`,
     { vista },
     `${vista}|${q}`,
@@ -227,7 +227,7 @@ export function MetricasPage() {
       />
       {fechas}
 
-      <EstadoCarga cargando={actualizando && !m} error={error} />
+      <EstadoCarga cargando={actualizando && !m} error={error} onReintentar={reintentar} />
       {m && mostrado && (
         <Contenido
           m={m}
@@ -326,7 +326,7 @@ function Contenido({
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 min-[1200px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <PlatosPanel platos={m.platos} className="min-w-0" />
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1200px]:grid-rows-[1fr_auto] md:max-[1199px]:grid-cols-2 md:max-[1199px]:items-start">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1200px]:grid-rows-[1fr_auto] md:max-[1199px]:grid-cols-2">
           <CuandoSeVende m={m} className="min-w-0 min-[1200px]:flex min-[1200px]:flex-col" />
           <SemanaQueViene m={m} className="min-w-0" />
         </div>

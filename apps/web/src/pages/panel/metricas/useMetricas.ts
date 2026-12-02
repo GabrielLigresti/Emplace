@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Metricas } from '@pgim/shared';
 import { ApiError, api } from '../../../lib/api';
 
@@ -19,6 +19,9 @@ interface Resultado<C> {
 export function useMetricas<C>(ruta: string | null, consulta: C, clave: string = ruta ?? '') {
   const [resultado, setResultado] = useState<Resultado<C> | null>(null);
   const [fallo, setFallo] = useState<{ clave: string; mensaje: string } | null>(null);
+  // Cada intento manual sube el contador, que está en las dependencias del efecto.
+  const [intento, setIntento] = useState(0);
+  const reintentar = useCallback(() => setIntento((n) => n + 1), []);
 
   useEffect(() => {
     if (ruta === null) return;
@@ -40,7 +43,7 @@ export function useMetricas<C>(ruta: string | null, consulta: C, clave: string =
     return () => {
       vigente = false;
     };
-  }, [ruta, clave]);
+  }, [ruta, clave, intento]);
 
   const falloVigente = ruta !== null && fallo?.clave === clave;
   const esVigente = ruta !== null && resultado?.clave === clave;
@@ -48,5 +51,6 @@ export function useMetricas<C>(ruta: string | null, consulta: C, clave: string =
     mostrado: falloVigente ? null : resultado,
     actualizando: ruta !== null && !esVigente && !falloVigente,
     error: falloVigente ? fallo.mensaje : null,
+    reintentar,
   };
 }
