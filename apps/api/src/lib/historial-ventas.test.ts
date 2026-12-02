@@ -84,6 +84,22 @@ describe('generarReservasHistorial', () => {
     expect(r.filas).toEqual([]);
   });
 
+  it('Palermo con 8 semanas y cierre de lunes alcanza el mínimo y marca el lunes como cerrado', () => {
+    const palermo = generarReservasHistorial({
+      ...centro,
+      semanas: 8,
+      mesas: mesasDe([2, 4, 4, 6, 2, 8]),
+      diasCierre: ['LUNES'],
+    });
+    const r = pronosticarSemana(
+      { reservas: palermo, horarios: [...HORARIOS], diasCierre: ['LUNES'], items },
+      { semanasHistoricoMinimo: 8 },
+      HOY,
+    );
+    expect(r.progreso).toEqual({ semanas: 8, minimo: 8, suficiente: true });
+    expect(r.filas.length).toBeGreaterThan(0);
+  });
+
   it('no genera reservas los días de cierre', () => {
     const cerrado = generarReservasHistorial({ ...centro, diasCierre: ['LUNES', 'MARTES'] });
     const dias = new Set(

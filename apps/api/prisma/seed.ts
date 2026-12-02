@@ -460,8 +460,9 @@ const COCINA_DE: Record<NombreSucursal, string> = {
   Palermo: 'cocinero@demo.pgim.test',
 };
 
-// Historial de ventas: Centro con 12 semanas y Palermo con 5, para mostrar el progreso.
-const SEMANAS_HISTORIAL: Record<NombreSucursal, number> = { Centro: 12, Palermo: 5 };
+// Historial de ventas: Centro con 12 semanas y Palermo con 8 (el mínimo del pronóstico), así
+// la pantalla de Apertura muestra la columna "Cerrado" de los lunes de Palermo.
+const SEMANAS_HISTORIAL: Record<NombreSucursal, number> = { Centro: 12, Palermo: 8 };
 
 // Faltantes de la demo del simulador en Centro: el queso provolone no alcanza.
 const STOCK_PROVOLONE_DEMO = 15000;
