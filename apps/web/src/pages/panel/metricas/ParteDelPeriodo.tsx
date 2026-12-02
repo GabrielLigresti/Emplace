@@ -21,7 +21,7 @@ const decimal = (valor: number, decimales: number) =>
     maximumFractionDigits: decimales,
   });
 const porcentaje = (valor: number | null, decimales: number) =>
-  valor === null ? SIN_DATO : `${decimal(valor, decimales)} %`;
+  valor === null ? SIN_DATO : `${decimal(valor, decimales)}\u00a0%`;
 const sobreVentas = (valor: number, ventas: number) => (ventas > 0 ? (valor / ventas) * 100 : null);
 
 interface Columna {
@@ -148,7 +148,7 @@ function celdaMerma({ actual, anterior }: Columna, comoPorcentaje: boolean): Cel
 
 function detalleOcupacion({ actual }: Columna): string | undefined {
   const franjas = actual.ocupacion.porFranja
-    .map((f) => `${NOMBRE_FRANJA[f.franja]} ${porcentaje(f.porcentaje, 1)}`)
+    .map((f) => `${NOMBRE_FRANJA[f.franja]}\u00a0${porcentaje(f.porcentaje, 1)}`)
     .join(' · ');
   return franjas || undefined;
 }
@@ -212,6 +212,7 @@ const APILADO = {
     nombre: '@max-[26rem]:col-span-full @max-[26rem]:p-0',
     celda: '@max-[26rem]:p-0 @max-[26rem]:text-left',
     cifra: '@max-[26rem]:justify-items-start',
+    filaMotivo: '@max-[26rem]:flex @max-[26rem]:justify-between @max-[26rem]:gap-3',
   },
   varias: {
     bloque: '@max-[44rem]:block',
@@ -221,6 +222,7 @@ const APILADO = {
     nombre: '@max-[44rem]:col-span-full @max-[44rem]:p-0',
     celda: '@max-[44rem]:p-0 @max-[44rem]:text-left',
     cifra: '@max-[44rem]:justify-items-start',
+    filaMotivo: '@max-[44rem]:flex @max-[44rem]:justify-between @max-[44rem]:gap-3',
   },
 } as const;
 
@@ -399,15 +401,16 @@ function FilaParte({
         )}
       </tr>
       {motivos.map((x) => (
-        <tr key={x.motivo} className={ap.bloque}>
-          <td colSpan={3} className="py-1 pl-3 text-sm">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-text">{ETIQUETA_MOTIVO_MERMA[x.motivo]}</span>
-              <span className="font-semibold tabular-nums text-ink">
-                {formatoPesosEnteros(x.valor)}
-              </span>
-            </div>
+        <tr key={x.motivo} className={`text-sm ${ap.filaMotivo}`}>
+          <td className="py-1 pl-3 text-left text-text">{ETIQUETA_MOTIVO_MERMA[x.motivo]}</td>
+          {/* El importe cae en "Este período" (o en Total con varias sucursales): lo demás queda vacío. */}
+          {Array.from({ length: columnas.length - 1 }, (_, i) => (
+            <td key={i} aria-hidden className={`p-0 ${ap.oculto}`} />
+          ))}
+          <td className="py-1 pl-2 text-right font-semibold tabular-nums text-ink">
+            {formatoPesosEnteros(x.valor)}
           </td>
+          {!varias && <td aria-hidden className={`p-0 ${ap.oculto}`} />}
         </tr>
       ))}
     </>

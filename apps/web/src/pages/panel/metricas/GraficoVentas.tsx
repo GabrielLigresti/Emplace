@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -374,6 +375,14 @@ export function TablaVentas({ series }: { series: Serie[] }) {
     if (c) setHayMas(c.scrollHeight - c.scrollTop - c.clientHeight > 4);
   };
   useLayoutEffect(medir, [dias.length, series.length]);
+  // Si cambia el ancho o el alto de la caja (otra ventana, otra columna), se vuelve a medir.
+  useEffect(() => {
+    const c = cajaRef.current;
+    if (!c || typeof ResizeObserver === 'undefined') return;
+    const observador = new ResizeObserver(medir);
+    observador.observe(c);
+    return () => observador.disconnect();
+  }, []);
   return (
     <div className="relative">
       <div
