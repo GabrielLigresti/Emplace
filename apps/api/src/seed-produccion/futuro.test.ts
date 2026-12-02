@@ -85,6 +85,23 @@ describe('generarReservasFuturas', () => {
     }
   });
 
+  it('no arma reservas en los días de cierre', () => {
+    for (let semilla = 1; semilla <= 30; semilla++) {
+      const azar = crearAzar(semilla);
+      const s = { ...sucursal(azar), diasCierre: ['LUNES', 'MARTES', 'MIERCOLES'] as const };
+      const filas = generarReservasFuturas(
+        azar,
+        { ...s, diasCierre: [...s.diasCierre] },
+        comensales(azar, 30),
+        HOY,
+      );
+      for (const f of filas) {
+        const dia = new Date((f.inicio as Date).getTime() - 3 * 3_600_000).getUTCDay();
+        expect([1, 2, 3]).not.toContain(dia);
+      }
+    }
+  });
+
   it('es determinista', () => {
     const una = () => {
       const azar = crearAzar(7);

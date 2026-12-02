@@ -298,7 +298,8 @@ function armarRestaurante(
         numero: i + 1,
         capacidad,
       })),
-      horarios: FRANJAS.map((h, orden) => ({ id: uuidDesde(azar), orden, ...h })),
+      horarios: (s.franjas ?? FRANJAS).map((h, orden) => ({ id: uuidDesde(azar), orden, ...h })),
+      diasCierre: s.diasCierre ?? [],
       platos: platos.map((p) => ({
         id: p.id,
         categoria: p.seed.categoria,
@@ -803,6 +804,7 @@ async function cargar(
           barrio: sede.barrio,
           fotoUrl: `/fotos-deploy/sucursales/${sede.foto}`,
           toleranciaNoShowMin: 15,
+          diasCierre: s.estructura.diasCierre ?? [],
           menuActivoId: r.menuId,
           activa: true,
         };

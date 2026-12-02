@@ -1,6 +1,7 @@
 // Funciones comunes de las seeds (seed.ts y seed-produccion.ts). Este archivo no corre
 // nada al importarse: lo que cambia entre una seed y otra llega por parámetro.
 import {
+  abreEl,
   PERMISOS,
   buscarLugarLibre,
   rectanguloMesa,
@@ -566,6 +567,10 @@ export async function seedHistorialVentas(
       where: { sucursalId, activa: true, sucursal: { restauranteId } },
       orderBy: { orden: 'asc' },
     });
+    const { diasCierre } = await prisma.sucursal.findFirstOrThrow({
+      where: { id: sucursalId, restauranteId },
+      select: { diasCierre: true },
+    });
     // Platos activos del menú activo de la sucursal (misma condición que el
     // historial que lee el pronóstico).
     const platos = (
@@ -602,6 +607,7 @@ export async function seedHistorialVentas(
         horaInicio: aHora(h.horaInicio),
         horaFin: aHora(h.horaFin),
       })),
+      diasCierre,
       platos,
     });
 
@@ -820,14 +826,19 @@ export async function seedFaltantesSimulador(
   const cocineros = await plantel('Cocinero');
   const franjas = await prisma.franjaServicio.findMany({
     where: { sucursalId, activa: true, sucursal: { restauranteId } },
+    orderBy: { orden: 'asc' },
+  });
+  const { diasCierre } = await prisma.sucursal.findFirstOrThrow({
+    where: { id: sucursalId, restauranteId },
+    select: { diasCierre: true },
   });
   const turnos: Prisma.TurnoCreateManyPlanificacionInput[] = [];
   for (let d = 0; d < 7; d++) {
-    const fecha = new Date(`${sumarDias(lunesActual, d)}T00:00:00Z`);
-    for (const [franja, desfase] of [
-      [franjas.find((f) => f.nombre === 'Almuerzo')!, 0],
-      [franjas.find((f) => f.nombre === 'Cena')!, 2],
-    ] as const) {
+    const fechaTexto = sumarDias(lunesActual, d);
+    if (!abreEl(diasCierre, fechaTexto)) continue;
+    const fecha = new Date(`${fechaTexto}T00:00:00Z`);
+    // Los mozos rotan entre los servicios del día (desfase par: también rota la cocina).
+    for (const [franja, desfase] of franjas.map((f, i) => [f, i * 2] as const)) {
       for (let k = 0; k < 2; k++) {
         turnos.push({
           empleadoId: mozos[(d + desfase + k) % mozos.length]!,

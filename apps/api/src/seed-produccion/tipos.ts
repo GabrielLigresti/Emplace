@@ -1,4 +1,5 @@
 // Entrada y salida de la operativa de la seed de producción.
+import type { DiaSemana } from '@pgim/shared';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
 import type { Prisma } from '../generated/prisma/client';
 import type { Escalon } from './precios';
@@ -11,6 +12,8 @@ export interface EstructuraSucursal {
   mesas: { id: string; numero: number; capacidad: number }[];
   // Horas "HH:MM"; una franja que termina a las 00:00 llega hasta las 24.
   horarios: HorarioServicioDatos[];
+  // Días de la semana en que la sucursal no abre: sin reservas, pedidos ni turnos.
+  diasCierre?: DiaSemana[];
   platos: {
     id: string;
     categoria: string;

@@ -487,3 +487,44 @@ describe('generarOperativa', () => {
     expect(escenario(SEMILLA + 1).filas.reserva).not.toEqual(F.reserva);
   });
 });
+
+describe('generarOperativa con días de cierre y tres servicios', () => {
+  const escalones: Escalon[] = [{ fecha: sumarDias(HOY, -20), factor: 1.05 }];
+  const azar = crearAzar(77);
+  const base = sucursalDePrueba(
+    azar,
+    'Fuego de Quebracho',
+    [2, 2, 4, 4, 4, 6, 6, 8],
+    true,
+    escalones,
+  );
+  const s: EstructuraSucursal = {
+    ...base,
+    horarios: [
+      HORARIOS[0]!,
+      { id: 'f-merienda', nombre: 'Merienda', orden: 1, horaInicio: '16:30', horaFin: '19:30' },
+      { ...HORARIOS[1]!, orden: 2 },
+    ],
+    diasCierre: ['LUNES'],
+  };
+  const comensales = comensalesDePrueba(azar, ['Fuego de Quebracho']);
+  const { filas } = generarOperativa(azar, [s], comensales, DIAS);
+  const horaBA = (d: unknown): number => new Date(ms(d) - 3 * 3_600_000).getUTCHours();
+
+  it('no genera reservas los lunes', () => {
+    const lunes = filas.reserva.filter(
+      (r) => new Date(fechaBA(r.inicio) + 'T00:00:00Z').getUTCDay() === 1,
+    );
+    expect(lunes).toHaveLength(0);
+    expect(filas.reserva.length).toBeGreaterThan(0);
+  });
+
+  it('reparte reservas en la merienda, a las 17 y a las 18', () => {
+    const horas = new Set(filas.reserva.map((r) => horaBA(r.inicio)));
+    expect(horas.has(17)).toBe(true);
+    expect(horas.has(18)).toBe(true);
+    // 16 es del almuerzo (termina a las 16:00) y 19 queda fuera de la merienda.
+    expect(horas.has(16)).toBe(false);
+    expect(horas.has(19)).toBe(false);
+  });
+});

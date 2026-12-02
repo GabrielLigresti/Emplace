@@ -1,6 +1,6 @@
 // Datos ficticios de prueba. Es idempotente: se puede correr varias veces sin
 // duplicar filas (npm run db:seed -w @pgim/api).
-import { CONFIGURACION_APERTURA_POR_DEFECTO, type UnidadBase } from '@pgim/shared';
+import { CONFIGURACION_APERTURA_POR_DEFECTO, type DiaSemana, type UnidadBase } from '@pgim/shared';
 import { prisma } from '../src/lib/prisma';
 import { hashPassword } from '../src/lib/password';
 import type { Prisma } from '../src/generated/prisma/client';
@@ -116,14 +116,41 @@ const EMPLEADOS: {
   },
 ];
 
-const FRANJAS_SERVICIO = [
-  { nombre: 'Almuerzo', horaInicio: hora('12:00'), horaFin: hora('16:00'), orden: 0 },
-  { nombre: 'Cena', horaInicio: hora('20:00'), horaFin: hora('00:00'), orden: 1 },
-] as const;
+type FranjaDeSeed = { nombre: string; horaInicio: string; horaFin: string };
 
-// Idempotente y sin borrar: turnos, pronósticos y alertas referencian a las franjas.
-async function seedFranjas(tx: Prisma.TransactionClient, sucursalId: string) {
-  for (const f of FRANJAS_SERVICIO) {
+const FRANJAS_SERVICIO: readonly FranjaDeSeed[] = [
+  { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+  { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
+];
+
+// Centro suma la merienda (16:30 a 19:30: turnos de reserva a las 17 y a las 18).
+const FRANJAS_CENTRO: readonly FranjaDeSeed[] = [
+  { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+  { nombre: 'Merienda', horaInicio: '16:30', horaFin: '19:30' },
+  { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
+];
+
+// Palermo no abre los lunes: los generadores de la demo saltean esos días.
+const DIAS_CIERRE: Record<NombreSucursal, DiaSemana[]> = { Centro: [], Palermo: ['LUNES'] };
+
+// Idempotente y sin borrar: turnos, pronósticos y alertas referencian a las franjas. Las que ya
+// no están en la lista se dan de baja (activa = false).
+async function seedFranjas(
+  tx: Prisma.TransactionClient,
+  sucursalId: string,
+  franjas: readonly FranjaDeSeed[] = FRANJAS_SERVICIO,
+) {
+  await tx.franjaServicio.updateMany({
+    where: { sucursalId, nombre: { notIn: franjas.map((f) => f.nombre) } },
+    data: { activa: false },
+  });
+  for (const [orden, franja] of franjas.entries()) {
+    const f = {
+      ...franja,
+      horaInicio: hora(franja.horaInicio),
+      horaFin: hora(franja.horaFin),
+      orden,
+    };
     await tx.franjaServicio.upsert({
       where: { sucursalId_nombre: { sucursalId, nombre: f.nombre } },
       update: { ...f, activa: true },
@@ -637,6 +664,7 @@ async function main(): Promise<void> {
         direccion,
         barrio,
         toleranciaNoShowMin: 15,
+        diasCierre: DIAS_CIERRE[nombre],
         activa: true,
       };
       const existente = await tx.sucursal.findFirst({
@@ -647,7 +675,7 @@ async function main(): Promise<void> {
         : await tx.sucursal.create({ data: { restauranteId: restaurante.id, nombre, ...datos } });
       sucursalIds.set(nombre, sucursal.id);
 
-      await seedFranjas(tx, sucursal.id);
+      await seedFranjas(tx, sucursal.id, nombre === 'Centro' ? FRANJAS_CENTRO : FRANJAS_SERVICIO);
 
       await seedSalon(tx, sucursal.id, SALONES[nombre]);
 
