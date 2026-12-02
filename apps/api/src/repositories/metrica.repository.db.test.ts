@@ -261,7 +261,10 @@ describe('métricas (CU-19)', () => {
       expect(m.resumen.actual.platosSinCosto).toBe(1);
     });
 
-    it('cada plato trae la categoría propia, sin cruzar con la de otro restaurante', async () => {
+    // El `groupBy` ya filtra por `itemMenu.restauranteId`, así que un plato ajeno nunca llega al
+    // `findMany` de categorías: ese filtro es defensa en profundidad y no se puede ejercitar con
+    // datos reales. Acá se prueba lo observable: categoría propia y nada del otro restaurante.
+    it('cada plato trae su categoría y no aparecen las ventas de otro restaurante', async () => {
       await new Promise((r) => setTimeout(r, 5)); // el CUIT del escenario sale de Date.now()
       const otro = await crearEscenario();
       const bebidas = await prisma.categoria.create({
