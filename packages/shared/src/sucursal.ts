@@ -49,6 +49,12 @@ export type FranjaRef = Pick<FranjaServicio, 'id' | 'nombre' | 'orden'>;
 
 export const MAX_FRANJAS = 6;
 
+// Los turnos de reserva duran 1 h y empiezan en punto: el servicio necesita al
+// menos uno (misma cuenta que iniciosDelDia en la API).
+export function tieneTurnoDeReserva(horaInicio: string, horaFin: string): boolean {
+  return Math.ceil(minutosInicio(horaInicio) / 60) * 60 + 60 <= minutosFin(horaFin);
+}
+
 // Sin id es un servicio nuevo. El orden es el del arreglo. Los que no vienen se
 // dan de baja (si se vuelve a cargar uno con el mismo nombre, se reactiva).
 export const franjaServicioInputSchema = z
@@ -58,9 +64,24 @@ export const franjaServicioInputSchema = z
     horaInicio: horaSchema,
     horaFin: horaSchema,
   })
-  .refine((f) => minutosFin(f.horaFin) - minutosInicio(f.horaInicio) >= 60, {
-    message: 'El servicio tiene que durar al menos una hora',
-    path: ['horaFin'],
+  .check((ctx) => {
+    const f = ctx.value;
+    const duracion = minutosFin(f.horaFin) - minutosInicio(f.horaInicio);
+    if (duracion >= 24 * 60) {
+      ctx.issues.push({
+        code: 'custom',
+        input: f,
+        message: 'Un servicio no puede durar 24 horas',
+        path: ['horaFin'],
+      });
+    } else if (!tieneTurnoDeReserva(f.horaInicio, f.horaFin)) {
+      ctx.issues.push({
+        code: 'custom',
+        input: f,
+        message: 'El servicio tiene que incluir al menos una hora en punto completa',
+        path: ['horaFin'],
+      });
+    }
   });
 
 export type FranjaServicioInput = z.infer<typeof franjaServicioInputSchema>;
@@ -101,6 +122,17 @@ type CamposServicio = Pick<z.infer<z.ZodObject<typeof camposSucursal>>, 'franjas
 // Reglas cruzadas de los servicios; las comparten el ABM y el registro (CU-11).
 function conReglasDeServicio<S extends z.ZodType<CamposServicio>>(esquema: S) {
   return esquema.superRefine((s, ctx) => {
+    // Dos servicios con el mismo id pisarían uno al otro al guardar.
+    const ids = s.franjas.map((f) => f.id);
+    ids.forEach((id, i) => {
+      if (id && ids.indexOf(id) !== i) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Hay un servicio repetido',
+          path: ['franjas', i, 'id'],
+        });
+      }
+    });
     const nombres = s.franjas.map((f) => claveNombre(f.nombre));
     nombres.forEach((n, i) => {
       if (nombres.indexOf(n) !== i) {

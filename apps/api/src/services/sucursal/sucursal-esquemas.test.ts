@@ -1,0 +1,56 @@
+import { franjaServicioInputSchema, sucursalInputSchema } from '@pgim/shared';
+
+const base = {
+  nombre: 'Centro',
+  direccion: 'Calle 1',
+  barrio: 'PALERMO' as const,
+  toleranciaNoShowMin: 15,
+  diasCierre: [],
+};
+
+function mensajes(franjas: unknown[]) {
+  const r = sucursalInputSchema.safeParse({ ...base, franjas });
+  return r.success ? [] : r.error.issues.map((i) => [i.path.join('.'), i.message]);
+}
+
+describe('franjaServicioInputSchema', () => {
+  const franja = (horaInicio: string, horaFin: string) =>
+    franjaServicioInputSchema.safeParse({ nombre: 'Cena', horaInicio, horaFin });
+
+  it('acepta un servicio con al menos una hora en punto completa', () => {
+    expect(franja('12:00', '13:00').success).toBe(true);
+    expect(franja('12:30', '14:00').success).toBe(true);
+    expect(franja('20:00', '00:00').success).toBe(true);
+  });
+
+  it('rechaza 12:30-13:30: dura una hora pero no tiene una hora en punto completa', () => {
+    const r = franja('12:30', '13:30');
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.message).toBe(
+      'El servicio tiene que incluir al menos una hora en punto completa',
+    );
+  });
+
+  it('rechaza un servicio de menos de una hora', () => {
+    expect(franja('12:00', '12:45').success).toBe(false);
+  });
+
+  it('rechaza 00:00-00:00 por durar 24 horas', () => {
+    const r = franja('00:00', '00:00');
+    expect(r.success).toBe(false);
+    expect(r.error?.issues.map((i) => i.message)).toContain('Un servicio no puede durar 24 horas');
+  });
+});
+
+describe('sucursalInputSchema: servicios repetidos', () => {
+  const id = '0190a000-0000-7000-8000-000000000001';
+
+  it('marca el id repetido entre servicios', () => {
+    expect(
+      mensajes([
+        { id, nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '15:00' },
+        { id, nombre: 'Cena', horaInicio: '20:00', horaFin: '23:00' },
+      ]),
+    ).toContainEqual(['franjas.1.id', 'Hay un servicio repetido']);
+  });
+});
