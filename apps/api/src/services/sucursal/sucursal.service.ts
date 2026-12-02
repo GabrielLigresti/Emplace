@@ -4,13 +4,21 @@ import {
   type Sucursal,
   type SucursalInput,
 } from '@pgim/shared';
-import { AppError } from '../../lib/errors';
+import { busEventos, type BusEventos } from '../../domain/eventos/eventos';
+import { motivoDeCancelacion } from '../../domain/reserva/cierre';
+import { estadoDeReserva } from '../../domain/reserva/reserva';
+import { AppError, ConflictoReservasError } from '../../lib/errors';
+import type { FilaReservaPanel } from '../../repositories/reserva.repository';
 import {
   sucursalRepository,
   type SucursalRepository,
 } from '../../repositories/sucursal.repository';
 
-export function createSucursalService(repo: SucursalRepository) {
+export function createSucursalService(
+  repo: SucursalRepository,
+  bus: BusEventos = busEventos,
+  ahora: () => Date = () => new Date(),
+) {
   async function obtener(restauranteId: string, id: string): Promise<Sucursal> {
     const sucursal = await repo.buscar(restauranteId, id);
     if (!sucursal) throw new AppError(404, 'La sucursal no existe');
@@ -54,7 +62,65 @@ export function createSucursalService(repo: SucursalRepository) {
       await verificarNombre(restauranteId, datos.nombre, id);
       await verificarMenu(restauranteId, datos.menuActivoId);
       if (datos.activa === false) await verificarQueNoSeaLaUltima(restauranteId, actual);
-      return repo.actualizar(restauranteId, id, datos);
+
+      // Las pendientes futuras que el cambio deja sin servicio: un día de cierre
+      // nuevo o un horario que ya no las contiene.
+      const desde = ahora();
+      const clasificar = (pendientes: FilaReservaPanel[]) =>
+        pendientes.flatMap((fila) => {
+          const motivo = motivoDeCancelacion(fila.inicio, actual, datos);
+          if (!motivo) return [];
+          // El State valida que todavía no haya empezado.
+          estadoDeReserva(fila.estado).cancelarPorCierre({
+            inicio: fila.inicio,
+            toleranciaNoShowMin: fila.toleranciaNoShowMin,
+            ahora: desde,
+          });
+          return [{ id: fila.id, motivo }];
+        });
+      const pendientes = await repo.reservasPendientesFuturas(restauranteId, id, desde);
+      const afectadas = clasificar(pendientes);
+      if (afectadas.length === 0) return repo.actualizar(restauranteId, id, datos);
+
+      if (!datos.cancelarReservas) {
+        const ids = new Set(afectadas.map((a) => a.id));
+        throw new ConflictoReservasError(
+          pendientes
+            .filter((f) => ids.has(f.id))
+            .map((f) => ({
+              id: f.id,
+              inicio: f.inicio.toISOString(),
+              comensal: f.comensalNombre,
+              cantidadPersonas: f.cantidadPersonas,
+            })),
+        );
+      }
+
+      const { sucursal, canceladas } = await repo.actualizarCancelando(
+        restauranteId,
+        id,
+        datos,
+        desde,
+        clasificar,
+      );
+      // Después del commit: aviso en vivo al comensal y a la sucursal.
+      for (const { fila, motivo } of canceladas) {
+        bus.publicar({
+          tipo: 'RESERVA_CANCELADA',
+          motivoCancelacion: motivo,
+          porRestaurante: true,
+          reserva: {
+            id: fila.id,
+            sucursalId: fila.sucursalId,
+            sucursalNombre: fila.sucursalNombre,
+            comensalId: fila.comensalId,
+            mesaId: fila.mesaId,
+            inicio: fila.inicio,
+            estado: 'CANCELADA',
+          },
+        });
+      }
+      return sucursal;
     },
 
     async desactivar(restauranteId: string, id: string) {

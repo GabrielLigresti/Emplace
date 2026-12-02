@@ -1,6 +1,7 @@
 import request from 'supertest';
 import type { CodigoPermiso } from '@pgim/shared';
 import { createApp } from '../app';
+import { IDS } from '../test/fake-usuarios';
 import { cookieConPermisos } from '../test/sesion-falsa';
 
 jest.mock('../repositories/usuario.repository', () => ({
@@ -14,6 +15,8 @@ jest.mock('../repositories/sucursal.repository', () => ({
     contarActivas: jest.fn(),
     crear: jest.fn(),
     actualizar: jest.fn(),
+    reservasPendientesFuturas: jest.fn().mockResolvedValue([]),
+    actualizarCancelando: jest.fn(),
   },
 }));
 
@@ -166,6 +169,109 @@ describe('/api/sucursales: barrio', () => {
 
     expect(res.status).toBe(200);
     expect(repo().actualizar.mock.calls[0][2].barrio).toBe('PALERMO');
+  });
+});
+
+describe('/api/sucursales: días de cierre con reservas', () => {
+  const app = createApp();
+  const repo = () => jest.requireMock('../repositories/sucursal.repository').sucursalRepository;
+  const franja = { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' };
+  const datos = {
+    nombre: 'Norte',
+    direccion: 'Calle Falsa 456',
+    barrio: 'BELGRANO',
+    toleranciaNoShowMin: 15,
+    franjas: [franja],
+    diasCierre: ['MARTES'],
+  };
+  const actual = {
+    id: ID,
+    ...datos,
+    diasCierre: [],
+    franjas: [{ id: ID, ...franja, orden: 0 }],
+    activa: true,
+  };
+  // Un martes lejano a las 13:00 (hora argentina).
+  const pendiente = {
+    id: '01900000-0000-7000-8000-000000000099',
+    sucursalId: ID,
+    sucursalNombre: 'Norte',
+    restauranteId: IDS.restaurante,
+    restauranteNombre: 'Demo',
+    comensalId: 'c',
+    mesaId: 'm',
+    mesaNumero: 1,
+    inicio: new Date('2099-01-06T16:00:00.000Z'),
+    cantidadPersonas: 4,
+    modoAsignacion: 'MANUAL',
+    estado: 'PENDIENTE',
+    motivoCancelacion: null,
+    toleranciaNoShowMin: 15,
+    comensalNombre: 'Ana',
+    comensalTelefono: null,
+    pagoEnCurso: false,
+    llegadaEn: null,
+  };
+
+  beforeEach(() => {
+    repo().buscar.mockResolvedValue(actual);
+    repo().reservasPendientesFuturas.mockReset();
+    repo().reservasPendientesFuturas.mockResolvedValue([pendiente]);
+    repo().actualizar.mockClear();
+    repo().actualizarCancelando.mockReset();
+  });
+
+  it('sin sucursal.editar responde 403 y no consulta reservas', async () => {
+    const res = await request(app)
+      .put(`/api/sucursales/${ID}`)
+      .set('Cookie', cookieConPermisos(['sucursal.ver']))
+      .send(datos);
+
+    expect(res.status).toBe(403);
+    expect(repo().reservasPendientesFuturas).not.toHaveBeenCalled();
+  });
+
+  it('con reservas afectadas responde 409 con la lista y sin guardar', async () => {
+    const res = await request(app)
+      .put(`/api/sucursales/${ID}`)
+      .set('Cookie', cookieConPermisos(['sucursal.editar']))
+      .send(datos);
+
+    expect(res.status).toBe(409);
+    expect(res.body.reservasAfectadas).toEqual([
+      {
+        id: pendiente.id,
+        inicio: '2099-01-06T16:00:00.000Z',
+        comensal: 'Ana',
+        cantidadPersonas: 4,
+      },
+    ]);
+    expect(typeof res.body.error).toBe('string');
+    expect(repo().actualizar).not.toHaveBeenCalled();
+    expect(repo().actualizarCancelando).not.toHaveBeenCalled();
+    // Todo con el restaurante de la sesión.
+    expect(repo().buscar).toHaveBeenCalledWith(IDS.restaurante, ID);
+    expect(repo().reservasPendientesFuturas.mock.calls[0].slice(0, 2)).toEqual([
+      IDS.restaurante,
+      ID,
+    ]);
+  });
+
+  it('con cancelarReservas guarda y cancela en una sola operación', async () => {
+    repo().actualizarCancelando.mockResolvedValue({
+      sucursal: { ...actual, diasCierre: ['MARTES'] },
+      canceladas: [{ fila: pendiente, motivo: 'El local cierra ese día' }],
+    });
+
+    const res = await request(app)
+      .put(`/api/sucursales/${ID}`)
+      .set('Cookie', cookieConPermisos(['sucursal.editar']))
+      .send({ ...datos, cancelarReservas: true });
+
+    expect(res.status).toBe(200);
+    expect(repo().actualizarCancelando).toHaveBeenCalledTimes(1);
+    expect(repo().actualizarCancelando.mock.calls[0][0]).toBe(IDS.restaurante);
+    expect(repo().actualizar).not.toHaveBeenCalled();
   });
 });
 

@@ -6,8 +6,21 @@ import {
   type SucursalInput,
 } from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
+import { AppError } from '../lib/errors';
 import { aHora, deHora } from '../lib/hora';
 import { prisma } from '../lib/prisma';
+import { reservaRepository, type FilaReservaPanel } from './reserva.repository';
+
+// Reserva pendiente que se cancela junto con el cambio de la sucursal.
+export interface CancelacionReserva {
+  id: string;
+  motivo: string;
+}
+
+export interface SucursalActualizada {
+  sucursal: Sucursal;
+  canceladas: { fila: FilaReservaPanel; motivo: string }[];
+}
 
 export interface SucursalRepository {
   // Con sucursalIds, solo esas (alcance de quien solo ve sus sucursales).
@@ -19,6 +32,24 @@ export interface SucursalRepository {
   // La sucursal nueva queda asignada a quien la crea, para que pueda elegirla.
   crear(restauranteId: string, datos: SucursalInput, empleadoId: string): Promise<Sucursal>;
   actualizar(restauranteId: string, id: string, datos: SucursalInput): Promise<Sucursal>;
+  // PENDIENTE con inicio desde `desde` en adelante: las que un cierre o un cambio
+  // de servicios puede afectar.
+  reservasPendientesFuturas(
+    restauranteId: string,
+    id: string,
+    desde: Date,
+  ): Promise<FilaReservaPanel[]>;
+  // Guarda la sucursal y cancela las reservas en UNA transacción. `clasificar`
+  // recibe las pendientes futuras leídas dentro de la transacción y devuelve las
+  // que se cancelan, cada una con su motivo. Si alguna ya cambió de estado,
+  // revierte todo y responde 409.
+  actualizarCancelando(
+    restauranteId: string,
+    id: string,
+    datos: SucursalInput,
+    desde: Date,
+    clasificar: (pendientes: FilaReservaPanel[]) => CancelacionReserva[],
+  ): Promise<SucursalActualizada>;
   desactivar(restauranteId: string, id: string): Promise<void>;
 }
 
@@ -157,6 +188,27 @@ export async function guardarFranjas(
   }
 }
 
+async function guardar(
+  tx: Prisma.TransactionClient,
+  restauranteId: string,
+  id: string,
+  datos: SucursalInput,
+): Promise<Sucursal> {
+  await tx.sucursal.update({
+    where: { id, restauranteId },
+    data: {
+      ...columnas(datos),
+      ...(datos.activa !== undefined && { activa: datos.activa }),
+    },
+  });
+  await guardarFranjas(tx, restauranteId, id, datos.franjas);
+  const fila = await tx.sucursal.findFirstOrThrow({
+    where: { id, restauranteId },
+    select: seleccion,
+  });
+  return aSucursal(fila);
+}
+
 export const sucursalRepository: SucursalRepository = {
   async listar(restauranteId, sucursalIds) {
     const filas = await prisma.sucursal.findMany({
@@ -216,20 +268,32 @@ export const sucursalRepository: SucursalRepository = {
   },
 
   actualizar(restauranteId, id, datos) {
+    return prisma.$transaction((tx) => guardar(tx, restauranteId, id, datos));
+  },
+
+  reservasPendientesFuturas(restauranteId, id, desde) {
+    return reservaRepository.pendientesFuturas(restauranteId, id, desde);
+  },
+
+  actualizarCancelando(restauranteId, id, datos, desde, clasificar) {
     return prisma.$transaction(async (tx) => {
-      await tx.sucursal.update({
-        where: { id, restauranteId },
-        data: {
-          ...columnas(datos),
-          ...(datos.activa !== undefined && { activa: datos.activa }),
-        },
-      });
-      await guardarFranjas(tx, restauranteId, id, datos.franjas);
-      const fila = await tx.sucursal.findFirstOrThrow({
-        where: { id, restauranteId },
-        select: seleccion,
-      });
-      return aSucursal(fila);
+      const sucursal = await guardar(tx, restauranteId, id, datos);
+      const pendientes = await reservaRepository.pendientesFuturas(restauranteId, id, desde, tx);
+      const canceladas: SucursalActualizada['canceladas'] = [];
+      for (const { id: reservaId, motivo } of clasificar(pendientes)) {
+        const ok = await reservaRepository.cambiarEstado(
+          { restauranteId, sucursalId: id },
+          reservaId,
+          'PENDIENTE',
+          'CANCELADA',
+          motivo,
+          tx,
+        );
+        // Otra operación la cambió entre la lectura y la baja: se revierte todo.
+        if (!ok) throw new AppError(409, 'Una reserva cambió de estado; recargá la pantalla');
+        canceladas.push({ fila: pendientes.find((f) => f.id === reservaId)!, motivo });
+      }
+      return { sucursal, canceladas };
     });
   },
 

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { SucursalInput } from '@pgim/shared';
 import { prisma } from '../lib/prisma';
 import { crearEscenario, limpiarBase, type Escenario } from '../test/db-setup';
 import { sucursalRepository } from './sucursal.repository';
@@ -176,6 +177,113 @@ describe('sucursalRepository: franjas y días de cierre', () => {
     const intacta = await prisma.franjaServicio.findUniqueOrThrow({ where: { id: ajena } });
     expect(intacta).toMatchObject({ nombre: 'Almuerzo', activa: true, sucursalId: s.id });
     expect(await sucursalRepository.buscar(otro.restauranteId, s.id)).toBeNull();
+  });
+});
+
+describe('sucursalRepository.actualizarCancelando', () => {
+  const DESDE = new Date('2030-01-01T00:00:00Z');
+
+  async function reservar(sucursalId: string, comensalId: string, inicio: string) {
+    const mesa = await prisma.mesa.findFirstOrThrow({ where: { sucursalId } });
+    const { id } = await prisma.reserva.create({
+      data: {
+        sucursalId,
+        mesaId: mesa.id,
+        comensalId,
+        inicio: new Date(inicio),
+        cantidadPersonas: 2,
+        modoAsignacion: 'MANUAL',
+        estado: 'PENDIENTE',
+      },
+    });
+    return id;
+  }
+
+  async function datosActuales(sucursalId: string): Promise<SucursalInput> {
+    const s = (await sucursalRepository.buscar(e.restauranteId, sucursalId))!;
+    return {
+      nombre: s.nombre,
+      direccion: s.direccion,
+      barrio: s.barrio,
+      toleranciaNoShowMin: s.toleranciaNoShowMin,
+      franjas: s.franjas.map(({ id, nombre, horaInicio, horaFin }) => ({
+        id,
+        nombre,
+        horaInicio,
+        horaFin,
+      })),
+      diasCierre: [],
+    };
+  }
+
+  it('guarda la sucursal y cancela las reservas con su motivo en una transacción', async () => {
+    const a = await reservar(e.sucursalId, e.comensalId, '2030-01-08T16:00:00Z');
+    const datos = { ...(await datosActuales(e.sucursalId)), diasCierre: ['MARTES' as const] };
+
+    const { sucursal, canceladas } = await sucursalRepository.actualizarCancelando(
+      e.restauranteId,
+      e.sucursalId,
+      datos,
+      DESDE,
+      (pendientes) => pendientes.map((r) => ({ id: r.id, motivo: 'El local cierra ese día' })),
+    );
+
+    expect(sucursal.diasCierre).toEqual(['MARTES']);
+    expect(canceladas.map((c) => c.fila.id)).toEqual([a]);
+    const fila = await prisma.reserva.findUniqueOrThrow({ where: { id: a } });
+    expect(fila).toMatchObject({
+      estado: 'CANCELADA',
+      motivoCancelacion: 'El local cierra ese día',
+    });
+  });
+
+  it('si una cancelación falla revierte la sucursal y las demás reservas', async () => {
+    const a = await reservar(e.sucursalId, e.comensalId, '2030-01-08T16:00:00Z');
+    const antes = await datosActuales(e.sucursalId);
+
+    await expect(
+      sucursalRepository.actualizarCancelando(
+        e.restauranteId,
+        e.sucursalId,
+        { ...antes, diasCierre: ['MARTES'], direccion: 'Otra calle 1' },
+        DESDE,
+        (pendientes) => [
+          ...pendientes.map((r) => ({ id: r.id, motivo: 'El local cierra ese día' })),
+          // Ya no existe como pendiente de esta sucursal: cambiarEstado devuelve false.
+          { id: '01900000-0000-7000-8000-0000000000aa', motivo: 'x' },
+        ],
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const fila = await prisma.reserva.findUniqueOrThrow({ where: { id: a } });
+    expect(fila).toMatchObject({ estado: 'PENDIENTE', motivoCancelacion: null });
+    const sucursal = (await sucursalRepository.buscar(e.restauranteId, e.sucursalId))!;
+    expect(sucursal.diasCierre).toEqual([]);
+    expect(sucursal.direccion).toBe(antes.direccion);
+  });
+
+  it('no cancela reservas de otro restaurante ni las anteriores a la fecha de corte', async () => {
+    const otro = await crearEscenario();
+    const ajena = await reservar(otro.sucursalId, otro.comensalId, '2030-01-08T16:00:00Z');
+    const pasada = await reservar(e.sucursalId, e.comensalId, '2029-12-25T16:00:00Z');
+    const datos = { ...(await datosActuales(e.sucursalId)), diasCierre: ['MARTES' as const] };
+    let vistas: string[] = [];
+
+    await sucursalRepository.actualizarCancelando(
+      e.restauranteId,
+      e.sucursalId,
+      datos,
+      DESDE,
+      (p) => {
+        vistas = p.map((r) => r.id);
+        return [];
+      },
+    );
+
+    expect(vistas).toEqual([]);
+    for (const id of [ajena, pasada]) {
+      expect((await prisma.reserva.findUniqueOrThrow({ where: { id } })).estado).toBe('PENDIENTE');
+    }
   });
 });
 
