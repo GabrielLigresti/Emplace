@@ -140,6 +140,16 @@ export async function guardarFranjas(
   const nombresFinales = new Set(
     [...reclamadas.values(), ...nuevas].map((f) => claveNombre(f.nombre)),
   );
+  // Nombres que no puede tomar una baja renombrada: los finales y los que ya existen.
+  const ocupados = new Set([...nombresFinales, ...existentes.map((e) => claveNombre(e.nombre))]);
+  const nombreDeBaja = (nombre: string) => {
+    let candidato = `${nombre} (anterior)`;
+    for (let n = 2; ocupados.has(claveNombre(candidato)); n++) {
+      candidato = `${nombre} (anterior ${n})`;
+    }
+    ocupados.add(claveNombre(candidato));
+    return candidato;
+  };
   for (const e of existentes) {
     const destino = reclamadas.get(e.id);
     if (destino && destino.nombre.trim() !== e.nombre) {
@@ -150,7 +160,7 @@ export async function guardarFranjas(
     } else if (!destino && nombresFinales.has(claveNombre(e.nombre))) {
       await tx.franjaServicio.updateMany({
         where: { id: e.id, ...donde },
-        data: { nombre: `${e.nombre} (baja ${e.id.slice(0, 8)})` },
+        data: { nombre: nombreDeBaja(e.nombre) },
       });
     }
   }

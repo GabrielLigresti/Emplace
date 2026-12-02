@@ -160,6 +160,33 @@ describe('sucursalRepository: franjas y días de cierre', () => {
     ]);
   });
 
+  it('renombra la baja que choca como "(anterior)", sin ids, y numera las siguientes', async () => {
+    const s = await crearNorte();
+    const [a, c] = s.franjas;
+    // Una baja vieja "Cena" ya ocupa el nombre; la que se da de baja ahora la sigue.
+    await prisma.franjaServicio.create({
+      data: {
+        sucursalId: s.id,
+        nombre: 'Cena (anterior)',
+        horaInicio: new Date('1970-01-01T21:00:00Z'),
+        horaFin: new Date('1970-01-01T22:00:00Z'),
+        orden: 9,
+        activa: false,
+      },
+    });
+    // El almuerzo pasa a llamarse Cena y la Cena original se da de baja.
+    await sucursalRepository.actualizar(e.restauranteId, s.id, {
+      ...datos,
+      franjas: [{ id: a!.id, nombre: 'Cena', horaInicio: '12:00', horaFin: '16:00' }],
+    });
+    const nombres = (await prisma.franjaServicio.findMany({ where: { sucursalId: s.id } }))
+      .map((f) => f.nombre)
+      .sort();
+    expect(nombres).toEqual(['Cena', 'Cena (anterior 2)', 'Cena (anterior)']);
+    const baja = await prisma.franjaServicio.findUniqueOrThrow({ where: { id: c!.id } });
+    expect(baja).toMatchObject({ nombre: 'Cena (anterior 2)', activa: false });
+  });
+
   it('no toca las franjas de otro restaurante aunque el id venga en el pedido', async () => {
     const s = await crearNorte();
     const otro = await crearEscenario();
