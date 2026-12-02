@@ -220,17 +220,26 @@ export function EncabezadoPagina({
   titulo,
   descripcion,
   accion,
+  estado,
 }: {
   titulo: string;
   descripcion?: string;
   accion?: ReactNode;
+  // Aviso breve junto al título (por ejemplo "Actualizando…"); la región se mantiene montada
+  // para que los lectores de pantalla lo anuncien al aparecer.
+  estado?: string;
 }) {
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
-          {titulo}
-        </h1>
+        <div className="flex items-baseline gap-2">
+          <h1 className="min-w-0 text-xl font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
+            {titulo}
+          </h1>
+          <span role="status" className="shrink-0 whitespace-nowrap text-sm text-meta">
+            {estado}
+          </span>
+        </div>
         {descripcion && <p className="text-sm text-meta">{descripcion}</p>}
       </div>
       {accion}

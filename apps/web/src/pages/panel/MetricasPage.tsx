@@ -40,12 +40,16 @@ const FORMATO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 // Fecha de la URL: ausente o inválida vuelve a la predeterminada; vacía se respeta, para que
 // el campo vacío muestre su validación ("Elegí las dos fechas") en lugar de reaparecer llena.
+// Se valida con ida y vuelta para rechazar fechas que no existen ("2026-02-31").
+const esFechaReal = (valor: string) =>
+  FORMATO_FECHA.test(valor) &&
+  !Number.isNaN(Date.parse(`${valor}T00:00:00Z`)) &&
+  new Date(`${valor}T00:00:00Z`).toISOString().slice(0, 10) === valor;
+
 function fechaDeUrl(valor: string | null, predeterminada: string): string {
   if (valor === null) return predeterminada;
   if (valor === '') return '';
-  return FORMATO_FECHA.test(valor) && !Number.isNaN(Date.parse(`${valor}T00:00:00Z`))
-    ? valor
-    : predeterminada;
+  return esFechaReal(valor) ? valor : predeterminada;
 }
 
 function VacioMetrica({ texto }: { texto: string }) {
@@ -72,7 +76,11 @@ export function MetricasPage() {
           const base = rango(Number(MODO_INICIAL));
           return {
             desde: fechaDeUrl(params.get('desde'), base.desde),
-            hasta: fechaDeUrl(params.get('hasta'), base.hasta),
+            // Hoy no tiene el día cerrado: desde la URL, `hasta` no pasa de ayer.
+            hasta: (() => {
+              const h = fechaDeUrl(params.get('hasta'), base.hasta);
+              return h > ayer ? ayer : h;
+            })(),
           };
         })()
       : rango(Number(modo));
@@ -83,9 +91,11 @@ export function MetricasPage() {
   const errorPeriodo = !desde || !hasta ? 'Elegí las dos fechas' : errorDePeriodo(desde, hasta);
   const q = new URLSearchParams({ desde, hasta });
   if (sucursalId) q.set('sucursalId', sucursalId);
-  const { mostrado, actualizando, error } = useMetricas(errorPeriodo ? null : `/metricas?${q}`, {
-    vista,
-  });
+  const { mostrado, actualizando, error } = useMetricas(
+    errorPeriodo ? null : `/metricas?${q}`,
+    { vista },
+    `${vista}|${q}`,
+  );
   const m = mostrado?.datos ?? null;
   const etiquetaTotal = m?.alcance.etiquetaTotal ?? null;
 
@@ -213,6 +223,7 @@ export function MetricasPage() {
         titulo={`Métricas de ${nombreSucursal ?? nombreTotal}`}
         descripcion={subtitulo}
         accion={filtros}
+        estado={m && actualizando ? 'Actualizando…' : undefined}
       />
       {fechas}
 

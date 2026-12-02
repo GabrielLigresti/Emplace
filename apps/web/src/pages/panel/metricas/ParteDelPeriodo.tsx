@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
   ETIQUETA_MOTIVO_MERMA,
@@ -199,14 +199,39 @@ function construirFilas(columnas: Columna[], unaSola: boolean): Fila[] {
 
 const encabezado = 'pb-2 pl-2 text-right text-xs font-semibold text-meta whitespace-nowrap';
 
-function Cifra({ celda, lider, alta }: { celda: Celda; lider?: boolean; alta: boolean }) {
+// El parte pasa a un bloque por indicador según el ancho de la tarjeta (container query), no el
+// del viewport: así nunca se sale de ella. Con una sola sucursal alcanzan dos columnas (Este
+// período y Antes); con varias hacen falta más, así que el corte es mayor. Las clases van
+// literales para que Tailwind las encuentre.
+const APILADO = {
+  una: {
+    bloque: '@max-[26rem]:block',
+    oculto: '@max-[26rem]:hidden',
+    rotulo: 'hidden @max-[26rem]:block',
+    fila: '@max-[26rem]:grid @max-[26rem]:grid-cols-[repeat(var(--cols),minmax(0,1fr))] @max-[26rem]:gap-x-2.5 @max-[26rem]:gap-y-1.5 @max-[26rem]:py-3 @max-[26rem]:first:border-t-0 @max-[26rem]:first:pt-1',
+    nombre: '@max-[26rem]:col-span-full @max-[26rem]:p-0',
+    celda: '@max-[26rem]:p-0 @max-[26rem]:text-left',
+    cifra: '@max-[26rem]:justify-items-start',
+  },
+  varias: {
+    bloque: '@max-[44rem]:block',
+    oculto: '@max-[44rem]:hidden',
+    rotulo: 'hidden @max-[44rem]:block',
+    fila: '@max-[44rem]:grid @max-[44rem]:grid-cols-[repeat(var(--cols),minmax(0,1fr))] @max-[44rem]:gap-x-2.5 @max-[44rem]:gap-y-1.5 @max-[44rem]:py-3 @max-[44rem]:first:border-t-0 @max-[44rem]:first:pt-1 @max-[20rem]:grid-cols-2!',
+    nombre: '@max-[44rem]:col-span-full @max-[44rem]:p-0',
+    celda: '@max-[44rem]:p-0 @max-[44rem]:text-left',
+    cifra: '@max-[44rem]:justify-items-start',
+  },
+} as const;
+
+function Cifra({ celda, lider, apilado }: { celda: Celda; lider?: boolean; apilado: string }) {
   return (
-    <div className={`grid justify-items-end gap-1 ${alta ? 'max-sm:justify-items-start' : ''}`}>
+    <div className={`grid justify-items-end gap-1 ${apilado}`}>
       <span
         title={celda.titulo}
         className={`whitespace-nowrap font-semibold tracking-tight text-ink ${
           lider
-            ? 'text-[17px] leading-[22px] sm:text-[22px] sm:leading-7'
+            ? 'text-[17px] leading-[22px] @min-[26rem]:text-[22px] @min-[26rem]:leading-7'
             : 'text-[17px] leading-[22px]'
         }`}
       >
@@ -232,6 +257,7 @@ export function ParteDelPeriodo({
   const [verMotivos, setVerMotivos] = useState(false);
   const idMotivos = useId();
   const varias = !sucursalId && m.porSucursal !== null;
+  const ap = varias ? APILADO.varias : APILADO.una;
 
   const total: Columna = {
     clave: 'total',
@@ -260,7 +286,7 @@ export function ParteDelPeriodo({
         aria-expanded={verMotivos}
         aria-controls={idMotivos}
         onClick={() => setVerMotivos((v) => !v)}
-        className="mt-1 inline-flex min-h-11 items-center gap-0.5 rounded-control text-xs font-semibold text-accent hover:text-accent-ink sm:min-h-6"
+        className="mt-1 flex min-h-11 items-center justify-start gap-0.5 whitespace-nowrap rounded-control text-xs font-semibold text-accent hover:text-accent-ink sm:min-h-6"
       >
         {verMotivos ? 'Ocultar motivos' : 'Ver por motivo'}
         <ChevronDown
@@ -271,11 +297,11 @@ export function ParteDelPeriodo({
     ) : null;
 
   return (
-    <Panel titulo="Parte del período" className={className}>
-      <table className="w-full tabular-nums">
-        <thead className={varias ? 'max-sm:hidden' : undefined}>
+    <Panel titulo="Parte del período" className={`@container ${className}`}>
+      <table className={`w-full tabular-nums ${ap.bloque}`}>
+        <thead className={ap.oculto}>
           <tr>
-            <th scope="col" className={`${encabezado} !pl-0 !text-left ${varias ? 'sm:w-36' : ''}`}>
+            <th scope="col" className={`${encabezado} !pl-0 !text-left ${varias ? 'w-36' : ''}`}>
               Indicador
             </th>
             {varias ? (
@@ -296,13 +322,14 @@ export function ParteDelPeriodo({
             )}
           </tr>
         </thead>
-        <tbody id={idMotivos}>
+        <tbody id={idMotivos} className={ap.bloque}>
           {filas.map((fila) => (
             <FilaParte
               key={fila.clave}
               fila={fila}
               columnas={columnas}
               varias={varias}
+              ap={ap}
               accesorio={fila.clave === 'merma' ? botonMotivos : null}
               motivos={fila.clave === 'merma' && verMotivos ? motivos : []}
             />
@@ -317,28 +344,31 @@ function FilaParte({
   fila,
   columnas,
   varias,
+  ap,
   accesorio,
   motivos,
 }: {
   fila: Fila;
   columnas: Columna[];
   varias: boolean;
+  ap: (typeof APILADO)[keyof typeof APILADO];
   accesorio: ReactNode;
   motivos: { motivo: MotivoMerma; valor: number }[];
 }) {
-  const celdaBase = `py-3 pl-2 text-right align-top ${varias ? 'max-sm:p-0 max-sm:text-left' : ''}`;
+  const celdaBase = `py-3 pl-2 text-right align-top ${ap.celda}`;
+  const nombresColumna = varias ? columnas.map((c) => c.nombre) : ['Este período'];
+  const rotulo = (texto: string) => (
+    <span className={`mb-0.5 text-xs leading-4 text-meta ${ap.rotulo}`}>{texto}</span>
+  );
   return (
     <>
       <tr
-        className={`border-t border-line ${
-          varias
-            ? 'max-sm:grid max-sm:grid-cols-3 max-sm:gap-x-2.5 max-sm:gap-y-1.5 max-sm:py-3 max-sm:first:border-t-0 max-sm:first:pt-1'
-            : ''
-        }`}
+        style={{ '--cols': nombresColumna.length + (varias ? 0 : 1) } as CSSProperties}
+        className={`border-t border-line ${ap.fila}`}
       >
         <th
           scope="row"
-          className={`py-3 pr-2 text-left align-top text-sm font-semibold text-ink ${varias ? 'max-sm:col-span-full max-sm:p-0' : ''}`}
+          className={`py-3 pr-2 text-left align-top text-sm font-semibold text-ink ${ap.nombre}`}
         >
           <span className="whitespace-nowrap">{fila.nombre}</span>
           {fila.detalle && (
@@ -350,19 +380,18 @@ function FilaParte({
         </th>
         {fila.celdas.map((celda, i) => (
           <td key={columnas[i]!.clave} className={celdaBase}>
-            {varias && (
-              <span className="mb-0.5 block text-xs leading-4 text-meta sm:hidden">
-                {columnas[i]!.nombre}
-              </span>
-            )}
-            <Cifra celda={celda} lider={fila.lider} alta={varias} />
+            {rotulo(nombresColumna[i]!)}
+            <Cifra celda={celda} lider={fila.lider} apilado={ap.cifra} />
           </td>
         ))}
         {!varias && (
-          <td
-            className={`${celdaBase} whitespace-nowrap text-sm text-meta ${fila.lider ? 'sm:leading-7' : 'leading-[22px]'}`}
-          >
-            {fila.celdas[0]!.antes}
+          <td className={`${celdaBase} text-sm text-meta`}>
+            {rotulo('Antes')}
+            <span
+              className={`block whitespace-nowrap ${fila.lider ? '@min-[26rem]:leading-7' : 'leading-[22px]'}`}
+            >
+              {fila.celdas[0]!.antes}
+            </span>
             {fila.celdas[0]!.subAntes && (
               <span className="mt-1 block text-xs leading-4">{fila.celdas[0]!.subAntes}</span>
             )}
@@ -370,14 +399,15 @@ function FilaParte({
         )}
       </tr>
       {motivos.map((x) => (
-        <tr key={x.motivo}>
-          <th scope="row" className="py-1 pl-3 pr-2 text-left text-sm font-normal text-text">
-            {ETIQUETA_MOTIVO_MERMA[x.motivo]}
-          </th>
-          <td className="pl-2 text-right text-sm font-semibold tabular-nums text-ink">
-            {formatoPesosEnteros(x.valor)}
+        <tr key={x.motivo} className={ap.bloque}>
+          <td colSpan={3} className="py-1 pl-3 text-sm">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-text">{ETIQUETA_MOTIVO_MERMA[x.motivo]}</span>
+              <span className="font-semibold tabular-nums text-ink">
+                {formatoPesosEnteros(x.valor)}
+              </span>
+            </div>
           </td>
-          <td />
         </tr>
       ))}
     </>
