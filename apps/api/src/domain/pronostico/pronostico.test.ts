@@ -1,4 +1,4 @@
-import type { Franja, MetodoPronostico } from '@pgim/shared';
+import type { FranjaRef, MetodoPronostico } from '@pgim/shared';
 import { crearPrng } from '../../lib/prng';
 import { sumarDias } from '../franjas/franjas';
 import {
@@ -21,9 +21,11 @@ import {
 } from './pronostico';
 
 const HORARIOS: HorarioServicioDatos[] = [
-  { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-  { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
+  { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '16:00' },
+  { id: 'f-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
 ];
+const ALMUERZO: FranjaRef = { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0 };
+const CENA: FranjaRef = { id: 'f-cena', nombre: 'Cena', orden: 1 };
 
 // Hora local de Argentina (UTC−3) de una fecha, como instante UTC.
 const local = (fecha: string, hora: number, minuto = 0) => {
@@ -41,13 +43,13 @@ describe('servicioDeReserva', () => {
   it('una cena de las 23:00 locales (02:00 UTC del día siguiente) es del día local', () => {
     const inicio = new Date('2026-11-03T02:00:00.000Z');
 
-    expect(servicioDeReserva(inicio, HORARIOS)).toEqual({ fecha: '2026-11-02', franja: 'CENA' });
+    expect(servicioDeReserva(inicio, HORARIOS)).toEqual({ fecha: '2026-11-02', franja: CENA });
   });
 
   it('el almuerzo se ubica por la hora local y el fin del intervalo no entra', () => {
     expect(servicioDeReserva(local('2026-11-02', 12), HORARIOS)).toEqual({
       fecha: '2026-11-02',
-      franja: 'ALMUERZO',
+      franja: ALMUERZO,
     });
     expect(servicioDeReserva(local('2026-11-02', 16), HORARIOS)).toBeNull();
   });
@@ -58,16 +60,16 @@ describe('servicioDeReserva', () => {
 
   it('con una cena que cruza la medianoche, las 00:30 son del servicio del día anterior', () => {
     const horarios: HorarioServicioDatos[] = [
-      { franja: 'CENA', horaInicio: '20:00', horaFin: '01:00' },
+      { id: 'f-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '01:00' },
     ];
 
     expect(servicioDeReserva(local('2026-11-03', 0, 30), horarios)).toEqual({
       fecha: '2026-11-02',
-      franja: 'CENA',
+      franja: CENA,
     });
     expect(servicioDeReserva(local('2026-11-02', 21), horarios)).toEqual({
       fecha: '2026-11-02',
-      franja: 'CENA',
+      franja: CENA,
     });
     expect(servicioDeReserva(local('2026-11-03', 1), horarios)).toBeNull();
   });
@@ -111,6 +113,19 @@ describe('semanaSiguiente', () => {
 
   it('un domingo por la noche local (ya lunes en UTC) sigue siendo domingo', () => {
     expect(semanaSiguiente(new Date('2026-11-09T01:00:00.000Z')).desde).toBe('2026-11-09');
+  });
+
+  it('excluye los días de cierre', () => {
+    const s = semanaSiguiente(new Date('2026-11-03T15:00:00.000Z'), ['LUNES', 'DOMINGO']);
+
+    expect(s.desde).toBe('2026-11-09'); // el lunes cerrado sigue marcando el inicio de la semana
+    expect(s.fechas).toEqual([
+      '2026-11-10',
+      '2026-11-11',
+      '2026-11-12',
+      '2026-11-13',
+      '2026-11-14',
+    ]);
   });
 });
 
@@ -268,9 +283,9 @@ describe('demanda e ingreso', () => {
 // por día y franja, que consume dos tipos de plato.
 function historialSintetico(semanas: number, hoyLocal: string): HistorialVentas {
   const azar = crearPrng(20261103);
-  const base: Record<Franja, number[]> = {
-    ALMUERZO: [60, 55, 58, 62, 80, 110, 120],
-    CENA: [50, 48, 52, 60, 110, 150, 90],
+  const base: Record<string, number[]> = {
+    'f-almuerzo': [60, 55, 58, 62, 80, 110, 120],
+    'f-cena': [50, 48, 52, 60, 110, 150, 90],
   };
   const reservas: HistorialVentas['reservas'] = [];
   const dias = semanas * 7;
@@ -280,11 +295,11 @@ function historialSintetico(semanas: number, hoyLocal: string): HistorialVentas 
     const fecha = sumarDias(inicio, i);
     const dia = (new Date(`${fecha}T00:00:00Z`).getUTCDay() + 6) % 7;
     for (const [franja, hora] of [
-      ['ALMUERZO', 13],
-      ['CENA', 21],
+      ['f-almuerzo', 13],
+      ['f-cena', 21],
     ] as const) {
       const ruido = 1 + (azar() * 2 - 1) * 0.1;
-      const cubiertos = Math.round(base[franja][dia]! * ruido);
+      const cubiertos = Math.round(base[franja]![dia]! * ruido);
       reservas.push({
         inicio: local(fecha, hora),
         cantidadPersonas: cubiertos,
@@ -298,6 +313,7 @@ function historialSintetico(semanas: number, hoyLocal: string): HistorialVentas 
   return {
     reservas,
     horarios: HORARIOS,
+    diasCierre: [],
     items: [
       { id: 'a', nombre: 'Milanesa', precio: 100 },
       { id: 'b', nombre: 'Postre', precio: 40 },
@@ -337,5 +353,59 @@ describe('pronosticarSemana', () => {
       expect(fila.ingresoEstimado).toBeGreaterThan(0);
       expect(fila.demanda.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('pronosticarSemana con servicios configurables', () => {
+  const hoy = new Date('2026-11-03T15:00:00.000Z');
+  const base = historialSintetico(12, '2026-11-03');
+  const merienda: HorarioServicioDatos = {
+    id: 'f-merienda',
+    nombre: 'Merienda',
+    orden: 2,
+    horaInicio: '17:00',
+    horaFin: '19:00',
+  };
+
+  it('con un solo servicio pronostica solo ese', () => {
+    const r = pronosticarSemana(
+      { ...base, horarios: [HORARIOS[1]!] },
+      { semanasHistoricoMinimo: 8 },
+      hoy,
+    );
+
+    expect(r.filas).toHaveLength(7);
+    expect(new Set(r.filas.map((f) => f.franja.id))).toEqual(new Set(['f-cena']));
+  });
+
+  it('con tres servicios pronostica los tres, en el orden configurado, con su nombre', () => {
+    const reservas = [
+      ...base.reservas,
+      ...base.reservas
+        .filter((r) => r.inicio.getUTCHours() === 16) // 13:00 locales
+        .map((r) => ({ ...r, inicio: new Date(r.inicio.getTime() + 4 * 3_600_000) })), // 17:00
+    ];
+
+    const r = pronosticarSemana(
+      { ...base, reservas, horarios: [merienda, ...HORARIOS] },
+      { semanasHistoricoMinimo: 8 },
+      hoy,
+    );
+
+    expect(r.filas).toHaveLength(21);
+    expect(r.filas.slice(0, 7).every((f) => f.franja.id === 'f-almuerzo')).toBe(true);
+    expect(r.filas.slice(14).every((f) => f.franja.nombre === 'Merienda')).toBe(true);
+    expect(r.filas.slice(14).every((f) => f.cubiertosEstimados > 0)).toBe(true);
+  });
+
+  it('no pronostica los días de cierre de la sucursal', () => {
+    const r = pronosticarSemana(
+      { ...base, diasCierre: ['LUNES'] },
+      { semanasHistoricoMinimo: 8 },
+      hoy,
+    );
+
+    expect(r.filas).toHaveLength(12); // 6 días × 2 servicios
+    expect(r.filas.some((f) => f.fecha === '2026-11-09')).toBe(false);
   });
 });

@@ -10,9 +10,9 @@ const mesasDe = (capacidades: number[]) =>
   capacidades.map((capacidad, i) => ({ id: `mesa-${i + 1}`, numero: i + 1, capacidad }));
 
 const HORARIOS = [
-  { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-  { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
-] as const;
+  { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '16:00' },
+  { id: 'f-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
+];
 
 const PLATOS = [
   { id: 'p1', precio: 7500 },
@@ -57,7 +57,7 @@ describe('generarReservasHistorial', () => {
 
   it('Centro: el método elegido de cada franja tiene MAPE <= 25 % (criterio 1.11)', () => {
     const r = pronosticarSemana(
-      { reservas, horarios: [...HORARIOS], items },
+      { reservas, horarios: [...HORARIOS], diasCierre: [], items },
       { semanasHistoricoMinimo: 8 },
       HOY,
     );
@@ -76,11 +76,33 @@ describe('generarReservasHistorial', () => {
       mesas: mesasDe([2, 4, 4, 6, 2, 8]),
     });
     const r = pronosticarSemana(
-      { reservas: palermo, horarios: [...HORARIOS], items },
+      { reservas: palermo, horarios: [...HORARIOS], diasCierre: [], items },
       { semanasHistoricoMinimo: 8 },
       HOY,
     );
     expect(r.progreso).toEqual({ semanas: 5, minimo: 8, suficiente: false });
     expect(r.filas).toEqual([]);
+  });
+
+  it('no genera reservas los días de cierre', () => {
+    const cerrado = generarReservasHistorial({ ...centro, diasCierre: ['LUNES', 'MARTES'] });
+    const dias = new Set(
+      cerrado.map((r) => new Date(r.inicio.getTime() - 3 * 3_600_000).getUTCDay()),
+    );
+    expect(dias.has(1)).toBe(false);
+    expect(dias.has(2)).toBe(false);
+    expect(dias.has(5)).toBe(true);
+  });
+
+  it('un servicio nuevo usa el factor por defecto y reparte la demanda', () => {
+    const conMerienda = generarReservasHistorial({
+      ...centro,
+      horarios: [
+        ...HORARIOS,
+        { id: 'f-merienda', nombre: 'Merienda', orden: 2, horaInicio: '17:00', horaFin: '19:00' },
+      ],
+    });
+    const horas = (r: { inicio: Date }) => (r.inicio.getUTCHours() + 21) % 24;
+    expect(conMerienda.some((r) => horas(r) >= 17 && horas(r) < 19)).toBe(true);
   });
 });
