@@ -14,3 +14,11 @@ export function completarDias(desde: string, hasta: string, porDia: VentaDia[]):
   }
   return dias;
 }
+
+// Cantidad de días de un período, con los dos extremos incluidos.
+export function cantidadDias(desde: string, hasta: string): number {
+  return (
+    Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000) +
+    1
+  );
+}
