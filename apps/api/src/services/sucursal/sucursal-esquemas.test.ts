@@ -1,4 +1,4 @@
-import { franjaServicioInputSchema, sucursalInputSchema } from '@pgim/shared';
+import { franjaServicioInputSchema, primerHuecoLibre, sucursalInputSchema } from '@pgim/shared';
 
 const base = {
   nombre: 'Centro',
@@ -68,5 +68,37 @@ describe('sucursalInputSchema: servicios repetidos', () => {
         { id, nombre: 'Cena', horaInicio: '20:00', horaFin: '23:00' },
       ]),
     ).toContainEqual(['franjas.1.id', 'Hay un servicio repetido']);
+  });
+});
+
+describe('primerHuecoLibre', () => {
+  it('propone el primer hueco de al menos una hora completa', () => {
+    expect(primerHuecoLibre([{ horaInicio: '00:00', horaFin: '16:00' }])).toEqual({
+      horaInicio: '16:00',
+      horaFin: '20:00',
+    });
+    expect(
+      primerHuecoLibre([
+        { horaInicio: '00:00', horaFin: '12:30' },
+        { horaInicio: '14:00', horaFin: '00:00' },
+      ]),
+    ).toEqual({ horaInicio: '13:00', horaFin: '14:00' });
+  });
+
+  it('sin hueco devuelve horas vacías', () => {
+    expect(
+      primerHuecoLibre([
+        { horaInicio: '00:00', horaFin: '12:00' },
+        { horaInicio: '12:30', horaFin: '00:00' },
+      ]),
+    ).toEqual({ horaInicio: '', horaFin: '' });
+  });
+
+  it('con el hueco hasta medianoche termina en 00:00 y sin servicios propone desde 00:00', () => {
+    expect(primerHuecoLibre([{ horaInicio: '00:00', horaFin: '22:00' }])).toEqual({
+      horaInicio: '22:00',
+      horaFin: '00:00',
+    });
+    expect(primerHuecoLibre([])).toEqual({ horaInicio: '00:00', horaFin: '04:00' });
   });
 });
