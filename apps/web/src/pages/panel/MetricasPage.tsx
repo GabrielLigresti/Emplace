@@ -296,7 +296,11 @@ function Contenido({
     >
       <Veredicto m={m} sucursalId={sucursalId} />
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+      {/* Con una sucursal, el parte entra como tabla al lado del gráfico; con el desglose
+          (columnas por sucursal más Total) necesita la fila entera y el gráfico va debajo. */}
+      <div
+        className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${m.porSucursal ? '' : 'min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]'}`}
+      >
         <ParteDelPeriodo m={m} sucursalId={sucursalId} className="min-w-0" />
         <Panel
           titulo="Ventas por día"
