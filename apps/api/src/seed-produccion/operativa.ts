@@ -66,7 +66,7 @@ const OBSERVACIONES = [
 ];
 
 type Plato = EstructuraSucursal['platos'][number];
-type Franja = 'ALMUERZO' | 'CENA';
+type Franja = EstructuraSucursal['horarios'][number];
 type Par = [Plato, number];
 
 interface Turno {
@@ -147,8 +147,10 @@ function armarPools(platos: Plato[]): Pools {
 function armarTurnos(azar: Azar, sucursales: EstructuraSucursal[], dias: string[]): Turno[] {
   const turnos: Turno[] = [];
   sucursales.forEach((s, suc) => {
-    const horasPorFranja = new Map<Franja, number[]>(s.horarios.map((h) => [h.franja, horasDe(h)]));
-    const franjas = [...horasPorFranja.keys()];
+    const horasPorFranja = new Map<string, number[]>(s.horarios.map((h) => [h.id, horasDe(h)]));
+    // La demanda se reparte entre la cena y el otro servicio (el almuerzo).
+    const cena = s.horarios.find((h) => h.nombre === 'Cena') ?? s.horarios[s.horarios.length - 1]!;
+    const almuerzo = s.horarios.find((h) => h !== cena) ?? cena;
     const capacidadMaxima = Math.max(...s.mesas.map((m) => m.capacidad));
     const base = s.grande ? BASE_GRANDE : BASE_CHICA;
     const pCenaBase = DE_MEDIODIA.has(s.restaurante) ? 0.4 : 0.62;
@@ -171,10 +173,10 @@ function armarTurnos(azar: Azar, sucursales: EstructuraSucursal[], dias: string[
         const personas = Math.min(azar.ponderado(PERSONAS), capacidadMaxima);
         for (let intento = 0; intento < 15; intento++) {
           const franja: Franja =
-            franjas.length === 1 ? franjas[0]! : azar() < pCena ? 'CENA' : 'ALMUERZO';
-          const horas = horasPorFranja.get(franja);
+            s.horarios.length === 1 ? s.horarios[0]! : azar() < pCena ? cena : almuerzo;
+          const horas = horasPorFranja.get(franja.id);
           if (!horas) continue;
-          const pesos = PESO_HORA[franja];
+          const pesos = PESO_HORA[franja === cena ? 'CENA' : 'ALMUERZO'];
           const hora = azar.ponderado(horas.map((h, j) => [h, pesos[j] ?? 2] as [number, number]));
           const usadas = ocupadas.get(hora) ?? new Set<number>();
           const libres = s.mesas
@@ -418,7 +420,7 @@ export function generarOperativa(
         tipo: 'INASISTENCIA',
         severidad: 'INFO',
         fechaServicio: new Date(`${t.fecha}T00:00:00Z`),
-        franja: t.franja,
+        franjaId: t.franja.id,
         descripcion: `${comensal.nombre} no llegó a su reserva de las ${horaArgentina(new Date(inicioMs))} h, mesa ${mesa.numero}`,
         creadaEn: new Date(
           inicioMs + (TOLERANCIA_NO_SHOW_MIN + azar.entero(0, 4)) * MIN + segundos(),

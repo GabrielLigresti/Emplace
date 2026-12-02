@@ -89,9 +89,9 @@ const SEMANAS_DE_TURNOS = 26;
 const TAMANO_LOTE = 2000;
 
 // Mismas franjas y carta que la seed de deploy (copiadas: ese archivo corre al importarse).
-const HORARIOS = [
-  { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-  { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
+const FRANJAS = [
+  { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+  { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
 ] as const;
 const CARTA = { nombre: 'Carta principal', descripcion: 'La carta de todo el año.' };
 
@@ -298,7 +298,7 @@ function armarRestaurante(
         numero: i + 1,
         capacidad,
       })),
-      horarios: HORARIOS.map((h) => ({ ...h })),
+      horarios: FRANJAS.map((h, orden) => ({ id: uuidDesde(azar), orden, ...h })),
       platos: platos.map((p) => ({
         id: p.id,
         categoria: p.seed.categoria,
@@ -550,8 +550,8 @@ function generar(
       // semana anterior.
       for (let f2 = hoy; f2 < sumarDias(lunesActual, 7); f2 = sumarDias(f2, 1)) {
         for (const h of s.estructura.horarios) {
-          const previo = cubiertos.get(`${sumarDias(f2, -7)}|${h.franja}`);
-          if (previo !== undefined) cubiertos.set(`${f2}|${h.franja}`, previo);
+          const previo = cubiertos.get(`${sumarDias(f2, -7)}|${h.id}`);
+          if (previo !== undefined) cubiertos.set(`${f2}|${h.id}`, previo);
         }
       }
       const t = generarTurnos(azar, {
@@ -802,8 +802,6 @@ async function cargar(
           direccion: sede.direccion,
           barrio: sede.barrio,
           fotoUrl: `/fotos-deploy/sucursales/${sede.foto}`,
-          horarioApertura: hora('12:00'),
-          horarioCierre: hora('00:00'),
           toleranciaNoShowMin: 15,
           menuActivoId: r.menuId,
           activa: true,
@@ -812,13 +810,15 @@ async function cargar(
     ),
   });
   const todas = restaurantes.flatMap((r) => r.sucursales);
-  await tx.horarioServicio.createMany({
+  await tx.franjaServicio.createMany({
     data: todas.flatMap((s) =>
-      HORARIOS.map((h) => ({
+      s.estructura.horarios.map((h) => ({
+        id: h.id,
         sucursalId: s.id,
-        franja: h.franja,
+        nombre: h.nombre,
         horaInicio: hora(h.horaInicio),
         horaFin: hora(h.horaFin),
+        orden: h.orden,
       })),
     ),
   });

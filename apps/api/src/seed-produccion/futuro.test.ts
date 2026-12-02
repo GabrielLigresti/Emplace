@@ -17,8 +17,8 @@ function sucursal(azar: ReturnType<typeof crearAzar>): EstructuraSucursal {
       capacidad,
     })),
     horarios: [
-      { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-      { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
+      { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '16:00' },
+      { id: 'f-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
     ],
     platos: [],
     escalones: [],

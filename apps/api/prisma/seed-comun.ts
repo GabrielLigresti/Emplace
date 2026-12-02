@@ -7,7 +7,6 @@ import {
   type CodigoPermiso,
   type RectanguloMesa,
   type RolPredeterminado,
-  type Franja,
   type UnidadBase,
   type UnidadMedida,
 } from '@pgim/shared';
@@ -563,9 +562,9 @@ export async function seedHistorialVentas(
       select: { id: true, numero: true, capacidad: true },
       orderBy: { numero: 'asc' },
     });
-    const horarios = await prisma.horarioServicio.findMany({
-      where: { sucursalId, sucursal: { restauranteId } },
-      orderBy: { horaInicio: 'asc' },
+    const franjas = await prisma.franjaServicio.findMany({
+      where: { sucursalId, activa: true, sucursal: { restauranteId } },
+      orderBy: { orden: 'asc' },
     });
     // Platos activos del menú activo de la sucursal (misma condición que el
     // historial que lee el pronóstico).
@@ -596,8 +595,10 @@ export async function seedHistorialVentas(
       hoy,
       semanas,
       mesas,
-      horarios: horarios.map((h) => ({
-        franja: h.franja as Franja,
+      horarios: franjas.map((h) => ({
+        id: h.id,
+        nombre: h.nombre,
+        orden: h.orden,
         horaInicio: aHora(h.horaInicio),
         horaFin: aHora(h.horaFin),
       })),
@@ -817,26 +818,29 @@ export async function seedFaltantesSimulador(
     ).map((e) => e.usuarioId);
   const mozos = await plantel('Mozo');
   const cocineros = await plantel('Cocinero');
+  const franjas = await prisma.franjaServicio.findMany({
+    where: { sucursalId, activa: true, sucursal: { restauranteId } },
+  });
   const turnos: Prisma.TurnoCreateManyPlanificacionInput[] = [];
   for (let d = 0; d < 7; d++) {
     const fecha = new Date(`${sumarDias(lunesActual, d)}T00:00:00Z`);
     for (const [franja, desfase] of [
-      ['ALMUERZO', 0],
-      ['CENA', 2],
+      [franjas.find((f) => f.nombre === 'Almuerzo')!, 0],
+      [franjas.find((f) => f.nombre === 'Cena')!, 2],
     ] as const) {
       for (let k = 0; k < 2; k++) {
         turnos.push({
           empleadoId: mozos[(d + desfase + k) % mozos.length]!,
           sucursalId,
           fecha,
-          franja,
+          franjaId: franja.id,
         });
       }
       turnos.push({
         empleadoId: cocineros[(d + desfase / 2) % cocineros.length]!,
         sucursalId,
         fecha,
-        franja,
+        franjaId: franja.id,
       });
     }
   }

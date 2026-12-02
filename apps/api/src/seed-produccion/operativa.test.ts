@@ -20,8 +20,8 @@ const NOMBRES = {
 };
 
 const HORARIOS: EstructuraSucursal['horarios'] = [
-  { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-  { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
+  { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '16:00' },
+  { id: 'f-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
 ];
 
 const CATEGORIAS = ['Entradas', 'Principales', 'Postres', 'Bebidas'] as const;
@@ -171,8 +171,8 @@ describe('generarOperativa', () => {
       E.sucursales.flatMap((s) => s.mesas.map((m) => [m.id, m.numero] as const)),
     );
     const nombre = new Map(E.comensales.map((c) => [c.id, c.nombre]));
-    const franjaDe = (inicio: Date): 'ALMUERZO' | 'CENA' =>
-      inicio.getTime() < instanteBA(fechaBA(inicio), '18:00').getTime() ? 'ALMUERZO' : 'CENA';
+    const franjaDe = (inicio: Date): string =>
+      inicio.getTime() < instanteBA(fechaBA(inicio), '18:00').getTime() ? 'f-almuerzo' : 'f-cena';
     const usadas = new Set<unknown>();
     for (const r of vencidas) {
       const hora = new Intl.DateTimeFormat('es-AR', {
@@ -189,7 +189,7 @@ describe('generarOperativa', () => {
       usadas.add(a);
       expect(a!.tipo).toBe('INASISTENCIA');
       expect(a!.severidad).toBe('INFO');
-      expect(a!.franja).toBe(franjaDe(r.inicio as Date));
+      expect(a!.franjaId).toBe(franjaDe(r.inicio as Date));
       expect(ms(a!.fechaServicio)).toBe(Date.parse(`${fechaBA(r.inicio)}T00:00:00Z`));
       // Creada al vencer la tolerancia de 15 minutos, antes de la medianoche.
       expect(ms(a!.creadaEn)).toBeGreaterThanOrEqual(ms(r.inicio) + 15 * MIN);
