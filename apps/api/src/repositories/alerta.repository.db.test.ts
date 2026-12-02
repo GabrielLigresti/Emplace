@@ -104,7 +104,7 @@ describe('alertaRepository', () => {
   describe('inasistencia', () => {
     const inasistencia = async (inicio: Date) => {
       const reserva = await prisma.reserva.findUniqueOrThrow({ where: { id: e.reservaId } });
-      return alertaRepository.crearInasistencia({ ...reserva, inicio });
+      return alertaRepository.crearInasistencia({ ...reserva, sucursalNombre: 'Centro', inicio });
     };
 
     it('crea una alerta INFO con fecha y franja locales y el texto de la reserva', async () => {
