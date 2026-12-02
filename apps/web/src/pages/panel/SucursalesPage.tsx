@@ -124,7 +124,8 @@ export function SucursalesPage() {
       }))
     )
       return;
-    if (await baja.enviar(`/sucursales/${s.id}`, 'DELETE')) await guardado('Se dio de baja la sucursal.');
+    if (await baja.enviar(`/sucursales/${s.id}`, 'DELETE'))
+      await guardado('Se dio de baja la sucursal.');
   }
 
   return (

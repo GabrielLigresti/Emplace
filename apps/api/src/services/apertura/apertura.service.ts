@@ -129,8 +129,19 @@ export function createAperturaService(
     const diasCierre = historial.diasCierre;
     if (!progreso.suficiente && !existente)
       return { semanaDesde, progreso, pronosticos: [], planificacion: null, franjas, diasCierre };
-    const pronosticos = await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde);
-    const planificacion = existente ?? (await plan.deSemana(t, semanaDesde));
+    // Si se cerró un día después de generar la semana, lo guardado de ese día no cuenta.
+    const abre = <X extends { fecha: string | null }>(x: X) =>
+      !x.fecha || abreEl(diasCierre, x.fecha);
+    const pronosticos = (
+      await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde)
+    ).filter(abre);
+    const guardada = existente ?? (await plan.deSemana(t, semanaDesde));
+    const planificacion = guardada && {
+      ...guardada,
+      alertas: guardada.alertas.filter(abre),
+      turnos: guardada.turnos.filter(abre),
+      dotacion: guardada.dotacion.filter(abre),
+    };
     return { semanaDesde, progreso, pronosticos, planificacion, franjas, diasCierre };
   }
 

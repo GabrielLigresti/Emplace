@@ -137,6 +137,25 @@ describe('aperturaService', () => {
     expect(resultado.alertas.some((a) => a.fecha === '2026-11-10')).toBe(true);
   });
 
+  it('no devuelve pronósticos, alertas, turnos ni dotación de un día que se cerró después de planificar', async () => {
+    const repo = repoFalso({ ...SUFICIENTE, diasCierre: ['MARTES'] });
+    const martes = '2026-11-10';
+    repo.pronosticosDeSemana.mockResolvedValue([{ fecha: SEMANA }, { fecha: martes }]);
+    const { servicio, plan } = armar(repo);
+    const alerta = (fecha: string | null) => ({ id: `a-${fecha}`, fecha });
+    plan.deSemana.mockResolvedValue({
+      ...PLAN,
+      alertas: [alerta(SEMANA), alerta(martes), alerta(null)],
+      turnos: [{ fecha: SEMANA }, { fecha: martes }],
+      dotacion: [{ fecha: SEMANA }, { fecha: martes }],
+    });
+    const res = await servicio.obtenerAsistente(T, AHORA);
+    expect(res.pronosticos).toEqual([{ fecha: SEMANA }]);
+    expect(res.planificacion?.alertas).toEqual([alerta(SEMANA), alerta(null)]);
+    expect(res.planificacion?.turnos).toEqual([{ fecha: SEMANA }]);
+    expect(res.planificacion?.dotacion).toEqual([{ fecha: SEMANA }]);
+  });
+
   it('una semana ya planificada se devuelve con sus pronósticos aunque el historial no alcance', async () => {
     const repo = repoFalso(INSUFICIENTE);
     repo.pronosticosDeSemana.mockResolvedValue([{ fecha: SEMANA }]);

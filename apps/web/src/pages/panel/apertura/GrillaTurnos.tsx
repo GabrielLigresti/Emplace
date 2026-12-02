@@ -1,6 +1,7 @@
 import { TriangleAlert } from 'lucide-react';
 import { abreEl, type DiaSemana, type FranjaRef, type PlanificacionSemana } from '@pgim/shared';
 import { Etiqueta, Panel } from '../../../components/ui';
+import { CeldaCerrada } from './CeldaCerrada';
 import { clave, diaCorto, diaLargo } from './semana';
 
 type Rol = 'MOZO' | 'COCINERO';
@@ -125,7 +126,7 @@ export function GrillaTurnos({
                   return (
                     <td key={f} className="align-top">
                       {!abreEl(diasCierre, f) ? (
-                        <span className="text-xs text-meta">Cerrado</span>
+                        <CeldaCerrada />
                       ) : (
                         bloques && <Celda bloques={bloques} />
                       )}
@@ -142,7 +143,7 @@ export function GrillaTurnos({
         {fechas.map((f) => (
           <li key={f} className="rounded-panel border border-line p-2">
             <h3 className="px-1 pb-1 text-sm font-semibold text-ink">{diaLargo(f)}</h3>
-            {!abreEl(diasCierre, f) && <p className="px-1 text-sm text-meta">Cerrado</p>}
+            {!abreEl(diasCierre, f) && <CeldaCerrada />}
             <div className="grid gap-2">
               {franjas.map((franja) => {
                 const bloques = bloquesDe(plan, f, franja);

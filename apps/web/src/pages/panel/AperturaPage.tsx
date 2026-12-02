@@ -40,6 +40,7 @@ import { useGuardar } from '../../lib/useGuardar';
 import { useRecurso } from '../../lib/useRecurso';
 import { AlertasSemana } from './apertura/AlertasSemana';
 import { GrillaTurnos, cantidadFaltantes } from './apertura/GrillaTurnos';
+import { CeldaCerrada } from './apertura/CeldaCerrada';
 import { clave, diaCorto, diaLargo, diaMinuscula } from './apertura/semana';
 
 const cubiertos = (n: number) => `${n} ${n === 1 ? 'cubierto' : 'cubiertos'}`;
@@ -294,7 +295,7 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
                         return (
                           <td key={f} className="align-top">
                             {!abreEl(diasCierre, f) ? (
-                              <span className="text-xs text-meta">Cerrado</span>
+                              <CeldaCerrada />
                             ) : p ? (
                               <Celda
                                 p={p}
@@ -315,7 +316,7 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
               {fechas.map((f) => (
                 <li key={f} className="rounded-panel border border-line p-2">
                   <h3 className="px-1 pb-1 text-sm font-semibold text-ink">{diaLargo(f)}</h3>
-                  {!abreEl(diasCierre, f) && <p className="px-1 text-sm text-meta">Cerrado</p>}
+                  {!abreEl(diasCierre, f) && <CeldaCerrada />}
                   <div className="grid gap-1">
                     {franjas.map((franja) => {
                       const p = porClave.get(clave({ fecha: f, franja }));
