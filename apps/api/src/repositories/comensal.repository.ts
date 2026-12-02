@@ -1,4 +1,4 @@
-import type { Barrio, ModeloRa, RestauranteComensal } from '@pgim/shared';
+import type { Barrio, DiaSemana, ModeloRa, RestauranteComensal } from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { prisma } from '../lib/prisma';
 import { aRecetaFila, seleccionReceta, type RecetaFila } from './receta.repository';
@@ -28,6 +28,7 @@ export interface SucursalConMenu {
   nombre: string;
   direccion: string;
   barrio: Barrio;
+  diasCierre: DiaSemana[];
   restaurante: { id: string; nombre: string };
   menuActivo: {
     nombre: string;
@@ -103,6 +104,7 @@ export const comensalRepository: ComensalRepository = {
         nombre: true,
         direccion: true,
         barrio: true,
+        diasCierre: true,
         restauranteId: true,
         restaurante: { select: { id: true, nombre: true } },
         menuActivo: {
