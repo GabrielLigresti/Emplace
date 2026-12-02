@@ -38,10 +38,8 @@ test('del alta del comensal a su primera visita, con el personal en otra sesión
   try {
     await franjas.first().waitFor({ timeout: 5_000 });
   } catch {
-    const manana = new Date(Date.now() + 27 * 3_600_000).toLocaleDateString('en-CA', {
-      timeZone: 'America/Argentina/Buenos_Aires',
-    });
-    await comensal.getByLabel('Fecha').fill(manana);
+    // Hoy ya no tiene turnos: se pasa al siguiente día en que abre la sucursal.
+    await comensal.getByRole('radio').nth(1).click();
   }
   await franjas.first().click();
   await comensal.getByRole('button', { name: 'Asignarme una mesa' }).click();

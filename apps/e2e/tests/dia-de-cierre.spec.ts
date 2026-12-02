@@ -60,9 +60,11 @@ test('el gerente cierra un día con una reserva tomada y el comensal la ve cance
     await expect(confirmacion).toContainText('queda fuera');
     await expect(confirmacion).toContainText(/Lucía Comensal|comensal2/);
     await confirmacion.getByRole('button', { name: 'Guardar y cancelar la reserva' }).click();
+    const plural = diaSemana.toLowerCase().replace(/(?<!s)$/, 's');
     await expect(gerente.getByRole('row', { name: /Centro/ })).toContainText(
-      `Cierra los ${diaSemana.toLowerCase()}`,
+      `Cierra los ${plural}`,
     );
+    await expect(gerente.getByText('Se guardó la sucursal y se canceló 1 reserva.')).toBeVisible();
 
     // El comensal, conectado, recibe el aviso; lo sigue viendo al pasar a "Mis reservas".
     await expect(comensal.getByText('Se canceló tu reserva')).toBeVisible();

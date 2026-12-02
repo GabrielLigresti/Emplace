@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   DIAS_ANTICIPACION_RESERVA,
   MAX_PERSONAS_RESERVA,
-  NOMBRE_DIA,
   abreEl,
-  diaSemanaDe,
   hoyArgentina,
   EVENTOS_SOCKET,
   type CambioSalon,
@@ -18,17 +16,12 @@ import {
 import { LayoutComensal, TituloComensal } from '../../components/LayoutComensal';
 import { LeyendaSalon, MapaSalon, type EstadoMesaDibujo } from '../../components/MapaSalon';
 import { Aviso, Boton, Campo, Chip, EstadoCarga, claseInput } from '../../components/ui';
+import { DiasReservables } from './DiasReservables';
 import { formatoDiaYHora, formatoHora, sumarDias } from '../../lib/formato';
 import { useEventoSocket } from '../../lib/socket';
 import { useAhora } from '../../lib/useAhora';
 import { useGuardar } from '../../lib/useGuardar';
 import { useRecurso } from '../../lib/useRecurso';
-
-// "lunes" → "lunes"; "sábado" → "sábados" (el resto ya termina en s).
-function diaPlural(fecha: string): string {
-  const dia = NOMBRE_DIA[diaSemanaDe(fecha)];
-  return dia.endsWith('s') ? dia : `${dia}s`;
-}
 
 // La leyenda lista solo los estados que el plano muestra. Para el comensal,
 // ocupada e inasistencia se ven como «No disponible» (reservada).
@@ -44,7 +37,7 @@ function estadosPresentes(mesas: MapaDeFranja['mesas']): EstadoMesaDibujo[] {
 export function ReservarPage() {
   const { sucursalId } = useParams();
   const hoy = hoyArgentina();
-  const [fecha, setFecha] = useState(hoy);
+  const [elegida, setElegida] = useState<string | null>(null);
   const [personas, setPersonas] = useState(2);
   const [franja, setFranja] = useState<string | null>(null);
   const [mesaId, setMesaId] = useState<string | null>(null);
@@ -53,8 +46,21 @@ export function ReservarPage() {
 
   const base = `/comensal/sucursales/${sucursalId}`;
   // El nombre sale de la carta pública, que no tiene límite por IP.
-  const sucursal = useRecurso<MenuSucursal>(`/publico/sucursales/${sucursalId}/menu`).datos
-    ?.sucursal;
+  const carta = useRecurso<MenuSucursal>(`/publico/sucursales/${sucursalId}/menu`);
+  const sucursal = carta.datos?.sucursal;
+  // Solo se ofrecen los días en que la sucursal abre, hasta donde se puede reservar. Si
+  // la carta no cargó, no se sabe qué días cierra y la API rechaza los que no corresponden.
+  const cartaLista = Boolean(carta.datos) || carta.error !== null;
+  const dias = useMemo(
+    () =>
+      !cartaLista
+        ? []
+        : Array.from({ length: DIAS_ANTICIPACION_RESERVA + 1 }, (_, i) => sumarDias(hoy, i)).filter(
+            (d) => abreEl(sucursal?.diasCierre ?? [], d),
+          ),
+    [hoy, sucursal, cartaLista],
+  );
+  const fecha = elegida && dias.includes(elegida) ? elegida : (dias[0] ?? null);
   const franjas = useRecurso<FranjaDisponible[]>(
     fecha ? `${base}/franjas?fecha=${fecha}&personas=${personas}` : null,
   );
@@ -69,8 +75,6 @@ export function ReservarPage() {
     setMesaId(null);
     setError(`El turno de las ${formatoHora(franja)} ya empezó. Elegí otro horario.`);
   }, [franja, franjaVigente, setError]);
-  // Día que la sucursal no abre: se avisa en lugar del mensaje genérico de "sin mesas".
-  const cerrado = Boolean(sucursal && fecha && !abreEl(sucursal.diasCierre, fecha));
   const mapa = useRecurso<MapaDeFranja>(
     franja ? `${base}/mapa?inicio=${encodeURIComponent(franja)}&personas=${personas}` : null,
   );
@@ -192,17 +196,16 @@ export function ReservarPage() {
         hora, hasta {DIAS_ANTICIPACION_RESERVA} días antes.
       </p>
 
-      <div className="mb-5 grid grid-cols-2 gap-3">
-        <Campo etiqueta="Fecha">
-          <input
-            type="date"
-            min={hoy}
-            max={sumarDias(hoy, DIAS_ANTICIPACION_RESERVA)}
-            value={fecha}
-            onChange={(e) => cambiarDatos(() => setFecha(e.target.value))}
-            className={claseInput}
-          />
-        </Campo>
+      <section className="mb-4">
+        <h2 className="mb-2 text-sm font-medium text-text">Fecha</h2>
+        <DiasReservables
+          dias={dias}
+          elegido={fecha}
+          hoy={hoy}
+          onElegir={(f) => cambiarDatos(() => setElegida(f))}
+        />
+      </section>
+      <div className="mb-5 max-w-48">
         <Campo etiqueta="Personas">
           <select
             value={personas}
@@ -219,12 +222,7 @@ export function ReservarPage() {
       </div>
 
       <EstadoCarga cargando={franjas.cargando && !franjas.datos} error={franjas.error} />
-      {ofrecidas?.length === 0 && cerrado && (
-        <p className="rounded-panel border border-line bg-surface p-4 text-sm text-meta">
-          La sucursal no abre los {diaPlural(fecha)}. Probá con otra fecha.
-        </p>
-      )}
-      {ofrecidas?.length === 0 && !cerrado && (
+      {ofrecidas?.length === 0 && (
         <p className="rounded-panel border border-line bg-surface p-4 text-sm text-meta">
           No hay mesas disponibles para esa fecha y cantidad de personas. Probá con otra fecha.
         </p>
