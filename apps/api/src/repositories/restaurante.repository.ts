@@ -5,7 +5,7 @@ import {
 } from '@pgim/shared';
 import { prisma } from '../lib/prisma';
 import { crearRolesPredeterminados } from './roles-predeterminados';
-import { columnas, horarios } from './sucursal.repository';
+import { columnas, guardarFranjas } from './sucursal.repository';
 
 // El primero de los roles predeterminados es el que tiene todos los permisos.
 const ROL_ADMINISTRADOR = ROLES_PREDETERMINADOS[0]!.nombre;
@@ -36,11 +36,11 @@ export const restauranteRepository: RestauranteRepository = {
         data: {
           restauranteId,
           ...columnas(sucursal),
-          horariosServicio: { create: horarios(sucursal) },
           configuracionApertura: { create: CONFIGURACION_APERTURA_POR_DEFECTO },
         },
         select: { id: true },
       });
+      await guardarFranjas(tx, restauranteId, sucursalId, sucursal.franjas);
       const roles = await crearRolesPredeterminados(tx, restauranteId);
       const usuario = await tx.usuario.create({
         data: {

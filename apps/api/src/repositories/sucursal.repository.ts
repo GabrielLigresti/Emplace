@@ -1,5 +1,7 @@
 import {
   CONFIGURACION_APERTURA_POR_DEFECTO,
+  rangoDeServicio,
+  type FranjaServicioInput,
   type Sucursal,
   type SucursalInput,
 } from '@pgim/shared';
@@ -25,62 +27,134 @@ const seleccion = {
   nombre: true,
   direccion: true,
   barrio: true,
-  horarioApertura: true,
-  horarioCierre: true,
   toleranciaNoShowMin: true,
   activa: true,
-  horariosServicio: {
-    select: { franja: true, horaInicio: true, horaFin: true },
-    orderBy: { franja: 'asc' },
+  diasCierre: true,
+  franjasServicio: {
+    where: { activa: true },
+    select: { id: true, nombre: true, horaInicio: true, horaFin: true, orden: true },
+    orderBy: { orden: 'asc' },
   },
   menuActivo: { select: { id: true, nombre: true } },
 } satisfies Prisma.SucursalSelect;
 
 type Fila = Prisma.SucursalGetPayload<{ select: typeof seleccion }>;
 
-function aSucursal(fila: Fila): Sucursal {
+function aSucursal({ franjasServicio: filas, ...fila }: Fila): Sucursal {
+  const franjas = filas.map((f) => ({
+    ...f,
+    horaInicio: aHora(f.horaInicio),
+    horaFin: aHora(f.horaFin),
+  }));
+  const rango = rangoDeServicio(franjas);
   return {
     ...fila,
-    horarioApertura: aHora(fila.horarioApertura),
-    horarioCierre: aHora(fila.horarioCierre),
-    horariosServicio: fila.horariosServicio.map((h) => ({
-      franja: h.franja,
-      horaInicio: aHora(h.horaInicio),
-      horaFin: aHora(h.horaFin),
-    })),
+    franjas,
+    horarioApertura: rango?.apertura ?? null,
+    horarioCierre: rango?.cierre ?? null,
   };
 }
 
 export function columnas(
   datos: Pick<
     SucursalInput,
-    | 'nombre'
-    | 'direccion'
-    | 'barrio'
-    | 'horarioApertura'
-    | 'horarioCierre'
-    | 'toleranciaNoShowMin'
-    | 'menuActivoId'
+    'nombre' | 'direccion' | 'barrio' | 'toleranciaNoShowMin' | 'menuActivoId' | 'diasCierre'
   >,
 ) {
   return {
     nombre: datos.nombre,
     direccion: datos.direccion,
     barrio: datos.barrio,
-    horarioApertura: deHora(datos.horarioApertura),
-    horarioCierre: deHora(datos.horarioCierre),
     toleranciaNoShowMin: datos.toleranciaNoShowMin,
+    diasCierre: datos.diasCierre,
     // Sin el campo, el menú activo queda como estaba.
     ...(datos.menuActivoId !== undefined && { menuActivoId: datos.menuActivoId }),
   };
 }
 
-export function horarios(datos: Pick<SucursalInput, 'horariosServicio'>) {
-  return datos.horariosServicio.map((h) => ({
-    franja: h.franja,
-    horaInicio: deHora(h.horaInicio),
-    horaFin: deHora(h.horaFin),
-  }));
+const claveNombre = (nombre: string) => nombre.trim().toLocaleLowerCase('es');
+
+// Deja las franjas de la sucursal como vienen (el orden es el del arreglo):
+// las que traen id se actualizan, las que no se reactivan por nombre si hubo una
+// dada de baja o se crean, y las ausentes pasan a baja lógica porque las
+// referencian turnos, pronósticos y alertas. Va dentro de la transacción de la
+// sucursal; el restauranteId acota todas las consultas.
+export async function guardarFranjas(
+  tx: Prisma.TransactionClient,
+  restauranteId: string,
+  sucursalId: string,
+  franjas: FranjaServicioInput[],
+): Promise<void> {
+  const donde = { sucursalId, sucursal: { restauranteId } };
+  const existentes = await tx.franjaServicio.findMany({ where: donde });
+  const reclamadas = new Map<string, FranjaServicioInput & { orden: number }>();
+  const nuevas: (FranjaServicioInput & { orden: number })[] = [];
+
+  // Primero las que traen un id de esta sucursal; después, por nombre.
+  franjas.forEach((f, orden) => {
+    const propia = f.id && existentes.find((e) => e.id === f.id && !reclamadas.has(e.id));
+    if (propia) reclamadas.set(propia.id, { ...f, orden });
+  });
+  franjas.forEach((f, orden) => {
+    if (f.id && reclamadas.has(f.id)) return;
+    const igual = existentes.find(
+      (e) => !reclamadas.has(e.id) && claveNombre(e.nombre) === claveNombre(f.nombre),
+    );
+    if (igual) reclamadas.set(igual.id, { ...f, orden });
+    else nuevas.push({ ...f, orden });
+  });
+
+  // Fase 1: libera nombres (cruces entre franjas y bajas que chocan con un nombre
+  // que pasa a otra) antes de escribir los definitivos, por la UK sucursal + nombre.
+  const nombresFinales = new Set(
+    [...reclamadas.values(), ...nuevas].map((f) => claveNombre(f.nombre)),
+  );
+  for (const e of existentes) {
+    const destino = reclamadas.get(e.id);
+    if (destino && destino.nombre.trim() !== e.nombre) {
+      await tx.franjaServicio.updateMany({
+        where: { id: e.id, ...donde },
+        data: { nombre: `__${e.id}` },
+      });
+    } else if (!destino && nombresFinales.has(claveNombre(e.nombre))) {
+      await tx.franjaServicio.updateMany({
+        where: { id: e.id, ...donde },
+        data: { nombre: `${e.nombre} (baja ${e.id.slice(0, 8)})` },
+      });
+    }
+  }
+
+  // Fase 2: bajas, actualizaciones y altas.
+  const ausentes = existentes.filter((e) => !reclamadas.has(e.id)).map((e) => e.id);
+  if (ausentes.length > 0) {
+    await tx.franjaServicio.updateMany({
+      where: { id: { in: ausentes }, ...donde },
+      data: { activa: false },
+    });
+  }
+  for (const [id, f] of reclamadas) {
+    await tx.franjaServicio.updateMany({
+      where: { id, ...donde },
+      data: {
+        nombre: f.nombre.trim(),
+        horaInicio: deHora(f.horaInicio),
+        horaFin: deHora(f.horaFin),
+        orden: f.orden,
+        activa: true,
+      },
+    });
+  }
+  if (nuevas.length > 0) {
+    await tx.franjaServicio.createMany({
+      data: nuevas.map((f) => ({
+        sucursalId,
+        nombre: f.nombre.trim(),
+        horaInicio: deHora(f.horaInicio),
+        horaFin: deHora(f.horaFin),
+        orden: f.orden,
+      })),
+    });
+  }
 }
 
 export const sucursalRepository: SucursalRepository = {
@@ -120,32 +194,43 @@ export const sucursalRepository: SucursalRepository = {
     return (await prisma.menu.count({ where: { id: menuId, restauranteId } })) > 0;
   },
 
-  async crear(restauranteId, datos, empleadoId) {
-    const fila = await prisma.sucursal.create({
-      data: {
-        restauranteId,
-        ...columnas(datos),
-        horariosServicio: { create: horarios(datos) },
-        // El asistente de apertura necesita una configuración desde el primer día.
-        configuracionApertura: { create: CONFIGURACION_APERTURA_POR_DEFECTO },
-        empleados: { create: { empleadoId } },
-      },
-      select: seleccion,
+  crear(restauranteId, datos, empleadoId) {
+    return prisma.$transaction(async (tx) => {
+      const { id } = await tx.sucursal.create({
+        data: {
+          restauranteId,
+          ...columnas(datos),
+          // El asistente de apertura necesita una configuración desde el primer día.
+          configuracionApertura: { create: CONFIGURACION_APERTURA_POR_DEFECTO },
+          empleados: { create: { empleadoId } },
+        },
+        select: { id: true },
+      });
+      await guardarFranjas(tx, restauranteId, id, datos.franjas);
+      const fila = await tx.sucursal.findFirstOrThrow({
+        where: { id, restauranteId },
+        select: seleccion,
+      });
+      return aSucursal(fila);
     });
-    return aSucursal(fila);
   },
 
-  async actualizar(restauranteId, id, datos) {
-    const fila = await prisma.sucursal.update({
-      where: { id, restauranteId },
-      data: {
-        ...columnas(datos),
-        ...(datos.activa !== undefined && { activa: datos.activa }),
-        horariosServicio: { deleteMany: {}, create: horarios(datos) },
-      },
-      select: seleccion,
+  actualizar(restauranteId, id, datos) {
+    return prisma.$transaction(async (tx) => {
+      await tx.sucursal.update({
+        where: { id, restauranteId },
+        data: {
+          ...columnas(datos),
+          ...(datos.activa !== undefined && { activa: datos.activa }),
+        },
+      });
+      await guardarFranjas(tx, restauranteId, id, datos.franjas);
+      const fila = await tx.sucursal.findFirstOrThrow({
+        where: { id, restauranteId },
+        select: seleccion,
+      });
+      return aSucursal(fila);
     });
-    return aSucursal(fila);
   },
 
   async desactivar(restauranteId, id) {
