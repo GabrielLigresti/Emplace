@@ -94,15 +94,16 @@ export function MetricasPage() {
 
 function Contenido({ m, actualizando }: { m: Metricas; actualizando: boolean }) {
   const dias = completarDias(m.periodo.desde, m.periodo.hasta, m.ventas.porDia);
-  const hayVentas = m.ventas.total > 0;
+  const { actual } = m.resumen;
+  const hayVentas = actual.ventas > 0;
   const tablaVentas = useVerComoTabla();
   const tablaPlatos = useVerComoTabla();
   const tablaMerma = useVerComoTabla();
   const mejorDia = dias.reduce((a, d) => (d.monto > a.monto ? d : a), dias[0]!);
 
-  const platos = [...m.platosMasPedidos].sort((a, b) => b.unidades - a.unidades);
+  const platos = m.platos.slice(0, 10);
   const motivos = [...m.merma.porMotivo].sort((a, b) => b.valor - a.valor);
-  const ranking = [...m.margenPorPlato].sort(
+  const ranking = [...m.platos].sort(
     (a, b) => (b.margenTotal ?? -Infinity) - (a.margenTotal ?? -Infinity),
   );
   const { excluidas, sinPronostico } = m.proyeccion;
@@ -115,21 +116,21 @@ function Contenido({ m, actualizando }: { m: Metricas; actualizando: boolean }) 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi
           etiqueta="Ventas"
-          valor={formatoPesosEnteros(m.ventas.total)}
+          valor={formatoPesosEnteros(actual.ventas)}
           detalle={`Del ${formatoFecha(m.periodo.desde)} al ${formatoFecha(m.periodo.hasta)}`}
         />
         <Kpi
           etiqueta="Ocupación"
-          valor={porcentaje(m.ocupacion.porcentaje)}
+          valor={porcentaje(actual.ocupacion.porcentaje)}
           detalle={
-            m.ocupacion.porFranja
+            actual.ocupacion.porFranja
               .map((f) => `${NOMBRE_FRANJA[f.franja]} ${porcentaje(f.porcentaje)}`)
               .join(' · ') || undefined
           }
         />
         <Kpi
           etiqueta="Merma"
-          valor={formatoPesosEnteros(m.merma.total)}
+          valor={formatoPesosEnteros(actual.merma)}
           detalle="Valor de lo descartado"
         />
         <Kpi
@@ -158,7 +159,7 @@ function Contenido({ m, actualizando }: { m: Metricas; actualizando: boolean }) 
         {hayVentas ? (
           <VerComoTabla
             tabular={tablaVentas.tabular}
-            resumen={`Ventas por día del ${formatoFecha(m.periodo.desde)} al ${formatoFecha(m.periodo.hasta)}: total ${formatoPesosEnteros(m.ventas.total)}, el mejor día fue el ${formatoFecha(mejorDia.fecha)} con ${formatoPesosEnteros(mejorDia.monto)}.`}
+            resumen={`Ventas por día del ${formatoFecha(m.periodo.desde)} al ${formatoFecha(m.periodo.hasta)}: total ${formatoPesosEnteros(actual.ventas)}, el mejor día fue el ${formatoFecha(mejorDia.fecha)} con ${formatoPesosEnteros(mejorDia.monto)}.`}
             grafico={<GraficoVentas dias={dias} />}
             tabla={
               <div className="max-h-72 overflow-y-auto">
@@ -243,7 +244,7 @@ function Contenido({ m, actualizando }: { m: Metricas; actualizando: boolean }) 
           {motivos.length > 0 ? (
             <VerComoTabla
               tabular={tablaMerma.tabular}
-              resumen={`Merma por motivo, total ${formatoPesosEnteros(m.merma.total)}: ${motivos.map((x) => `${ETIQUETA_MOTIVO_MERMA[x.motivo]}, ${formatoPesosEnteros(x.valor)}`).join('; ')}.`}
+              resumen={`Merma por motivo, total ${formatoPesosEnteros(actual.merma)}: ${motivos.map((x) => `${ETIQUETA_MOTIVO_MERMA[x.motivo]}, ${formatoPesosEnteros(x.valor)}`).join('; ')}.`}
               grafico={
                 <BarrasHorizontales
                   barras={motivos.map((x) => ({
