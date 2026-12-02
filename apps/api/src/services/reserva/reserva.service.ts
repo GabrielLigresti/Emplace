@@ -200,14 +200,19 @@ export function createReservaService(
 
       let fila: FilaReserva | null;
       try {
-        fila = await repo.crear({
-          sucursalId: sucursal.id,
-          mesaId,
-          comensalId,
-          inicio,
-          cantidadPersonas: datos.personas,
-          modoAsignacion: datos.mesaId ? 'MANUAL' : 'AUTOMATICA',
-        });
+        fila = await repo.crear(
+          {
+            sucursalId: sucursal.id,
+            mesaId,
+            comensalId,
+            inicio,
+            cantidadPersonas: datos.personas,
+            modoAsignacion: datos.mesaId ? 'MANUAL' : 'AUTOMATICA',
+          },
+          // Se vuelve a validar dentro de la transacción de alta, con la sucursal
+          // releída bajo lock: un cierre guardado entre tanto la rechaza.
+          (actual) => validarInicio(actual, inicio),
+        );
       } catch (err) {
         // E2: otra reserva tomó la mesa entre el control y el alta; la
         // rechazó el índice único parcial de la base.

@@ -221,6 +221,18 @@ describe('reservaService', () => {
       expect(repo.crear).not.toHaveBeenCalled();
     });
 
+    it('revalida el inicio dentro de la transacción con la sucursal releída bajo lock', async () => {
+      const { service, repo } = servicio();
+      await service.reservar(C, reserva());
+      const validar = repo.crear.mock.calls[0]![1] as (s: SucursalReservable) => void;
+
+      expect(() => validar(sucursal)).not.toThrow();
+      // El 30/10 es viernes: un cierre guardado entre el control y el alta.
+      expect(() => validar({ ...sucursal, diasCierre: ['VIERNES'] })).toThrow(
+        'La sucursal no abre ese día',
+      );
+    });
+
     it('un inicio fuera de los servicios responde 400 Elegí una franja disponible', async () => {
       const { service } = conFranjas([f('Cena', '21:00', '00:00', 0)]);
 
@@ -265,14 +277,17 @@ describe('reservaService', () => {
 
       const creada = await service.reservar(C, reserva());
 
-      expect(repo.crear).toHaveBeenCalledWith({
-        sucursalId: S,
-        mesaId: 'm2',
-        comensalId: C,
-        inicio: new Date(A_LAS_21),
-        cantidadPersonas: 3,
-        modoAsignacion: 'MANUAL',
-      });
+      expect(repo.crear).toHaveBeenCalledWith(
+        {
+          sucursalId: S,
+          mesaId: 'm2',
+          comensalId: C,
+          inicio: new Date(A_LAS_21),
+          cantidadPersonas: 3,
+          modoAsignacion: 'MANUAL',
+        },
+        expect.any(Function),
+      );
       expect(bus.publicar).toHaveBeenCalledWith({
         tipo: 'RESERVA_CREADA',
         reserva: expect.objectContaining({ id: 'R', sucursalId: S, comensalId: C, mesaId: 'm2' }),
@@ -328,6 +343,7 @@ describe('reservaService', () => {
 
       expect(repo.crear).toHaveBeenCalledWith(
         expect.objectContaining({ mesaId: 'm2', modoAsignacion: 'AUTOMATICA' }),
+        expect.any(Function),
       );
     });
 

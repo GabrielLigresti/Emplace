@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { SucursalInput } from '@pgim/shared';
+import { abreEl, type SucursalInput } from '@pgim/shared';
+import { AppError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { crearEscenario, limpiarBase, type Escenario } from '../test/db-setup';
+import { reservaRepository } from './reserva.repository';
 import { sucursalRepository } from './sucursal.repository';
 
 afterAll(() => prisma.$disconnect());
@@ -301,6 +303,87 @@ describe('sucursalRepository.actualizarCancelando', () => {
     expect(await prisma.franjaServicio.count({ where: { sucursalId: e.sucursalId } })).toBe(
       franjasAntes.length,
     );
+  });
+
+  describe('carrera entre el guardado de la sucursal y la creación de una reserva', () => {
+    const MARTES = new Date('2030-01-08T16:00:00Z');
+    const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    function compuerta() {
+      let abrir!: () => void;
+      const abierta = new Promise<void>((r) => (abrir = r));
+      return { abierta, abrir };
+    }
+
+    async function datosDeReserva() {
+      const mesa = await prisma.mesa.findFirstOrThrow({ where: { sucursalId: e.sucursalId } });
+      return {
+        sucursalId: e.sucursalId,
+        mesaId: mesa.id,
+        comensalId: e.comensalId,
+        inicio: MARTES,
+        cantidadPersonas: 2,
+        modoAsignacion: 'MANUAL' as const,
+      };
+    }
+
+    // Validación de la reserva: el día tiene que estar abierto con los datos que lee la transacción.
+    const validarDia = (s: { diasCierre: Parameters<typeof abreEl>[0] }) => {
+      if (!abreEl(s.diasCierre, '2030-01-08'))
+        throw new AppError(400, 'La sucursal no abre ese día');
+    };
+
+    it('si el cierre tiene el lock, la reserva espera, relee los días de cierre y se rechaza', async () => {
+      const dentro = compuerta();
+      const suelta = compuerta();
+      // Un guardado en curso: tiene la fila de la sucursal bloqueada y todavía no confirmó.
+      const guardado = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM sucursal WHERE id = ${e.sucursalId}::uuid FOR UPDATE`;
+        await tx.sucursal.update({ where: { id: e.sucursalId }, data: { diasCierre: ['MARTES'] } });
+        dentro.abrir();
+        await suelta.abierta;
+      });
+      await dentro.abierta;
+      let resuelta = false;
+      const creacion = reservaRepository
+        .crear(await datosDeReserva(), validarDia)
+        .finally(() => (resuelta = true));
+      creacion.catch(() => undefined);
+      await pausa(300);
+      expect(resuelta).toBe(false); // espera el lock del guardado
+      suelta.abrir();
+      await guardado;
+      await expect(creacion).rejects.toMatchObject({ status: 400 });
+      expect(await prisma.reserva.count({ where: { inicio: MARTES } })).toBe(0);
+    });
+
+    it('si la reserva toma el lock primero, el cierre espera y la cancela', async () => {
+      const dentro = compuerta();
+      const suelta = compuerta();
+      const creacion = reservaRepository.crear(await datosDeReserva(), async () => {
+        dentro.abrir();
+        await suelta.abierta;
+      });
+      await dentro.abierta;
+      let terminado = false;
+      const guardado = sucursalRepository
+        .actualizarCancelando(
+          e.restauranteId,
+          e.sucursalId,
+          { ...(await datosActuales(e.sucursalId)), diasCierre: ['MARTES'] },
+          DESDE,
+          (pendientes) => pendientes.map((r) => ({ id: r.id, motivo: 'El local cierra ese día' })),
+        )
+        .finally(() => (terminado = true));
+      await pausa(300);
+      expect(terminado).toBe(false); // bloqueado por el lock de la reserva
+      suelta.abrir();
+      const fila = await creacion;
+      const { canceladas } = await guardado;
+      expect(canceladas.map((c) => c.fila.id)).toEqual([fila!.id]);
+      const guardada = await prisma.reserva.findUniqueOrThrow({ where: { id: fila!.id } });
+      expect(guardada.estado).toBe('CANCELADA');
+    });
   });
 
   it('no cancela reservas de otro restaurante ni las anteriores a la fecha de corte', async () => {

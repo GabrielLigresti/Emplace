@@ -137,6 +137,7 @@ describe('/api/comensal (reservas)', () => {
     expect(res.body).toMatchObject({ id: RESERVA, mesa: { numero: 1 }, estado: 'PENDIENTE' });
     expect(reservaRepository.crear).toHaveBeenCalledWith(
       expect.objectContaining({ comensalId: IDS.comensal }),
+      expect.any(Function),
     );
   });
 

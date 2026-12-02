@@ -9,6 +9,7 @@ import {
   type PaginaReservasPanel,
 } from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
+import { AppError } from '../lib/errors';
 import { aHora } from '../lib/hora';
 import { prisma } from '../lib/prisma';
 import { MARGEN_VENCIMIENTO_MIN, PAGO_VENCE_MIN } from '../domain/pago/pago';
@@ -72,8 +73,15 @@ export interface ReservaRepository {
   // Reserva vigente del comensal a esa hora, en cualquier sucursal.
   comensalTieneReservaEn(comensalId: string, inicio: Date): Promise<boolean>;
   // null si, mientras tanto, entró otra reserva vigente del comensal a esa hora.
-  // Si la mesa ya está tomada, la base rechaza el alta con P2002.
-  crear(datos: DatosReserva): Promise<FilaReserva | null>;
+  // Si la mesa ya está tomada, la base rechaza el alta con P2002. Dentro de la
+  // transacción toma el lock de la sucursal (FOR SHARE, que espera a un guardado
+  // de la sucursal en curso), la relee y corre `validar` antes del alta; así una
+  // reserva no entra en un día que se cierra al mismo tiempo. `validar` lanza si
+  // el inicio ya no es válido con los datos recién leídos.
+  crear(
+    datos: DatosReserva,
+    validar: (sucursal: SucursalReservable) => void | Promise<void>,
+  ): Promise<FilaReserva | null>;
   buscarDelComensal(comensalId: string, id: string): Promise<FilaReserva | null>;
   listarDelComensal(comensalId: string): Promise<FilaReserva[]>;
   // Cambia el estado solo si sigue en `desde`; false si otra operación lo cambió antes.
@@ -230,9 +238,12 @@ export function filtroDeAlcance(alcance: AlcanceReserva): Prisma.ReservaWhereInp
   return {};
 }
 
-export const reservaRepository: ReservaRepository = {
-  async buscarSucursalReservable(sucursalId) {
-    const fila = await prisma.sucursal.findFirst({
+async function leerSucursalReservable(
+  db: Prisma.TransactionClient | typeof prisma,
+  sucursalId: string,
+): Promise<SucursalReservable | null> {
+  {
+    const fila = await db.sucursal.findFirst({
       where: { id: sucursalId, activa: true },
       select: {
         id: true,
@@ -257,6 +268,12 @@ export const reservaRepository: ReservaRepository = {
         })),
       }
     );
+  }
+}
+
+export const reservaRepository: ReservaRepository = {
+  buscarSucursalReservable(sucursalId) {
+    return leerSucursalReservable(prisma, sucursalId);
   },
 
   async listarMesasActivas(sucursalId) {
@@ -289,8 +306,17 @@ export const reservaRepository: ReservaRepository = {
     );
   },
 
-  crear(datos) {
+  crear(datos, validar) {
     return prisma.$transaction(async (tx) => {
+      // La alta de reservas es del comensal, sin tenant: se acota por la sucursal
+      // de la reserva. FOR SHARE alcanza: las altas no se bloquean entre sí y el
+      // FOR UPDATE del guardado de la sucursal sí espera a las que están en curso
+      // (y las ve al cancelar). Va antes de releer los servicios y los días de
+      // cierre, que se leen en una consulta aparte para ver lo que confirmó el guardado.
+      await tx.$queryRaw`SELECT id FROM sucursal WHERE id = ${datos.sucursalId}::uuid FOR SHARE`;
+      const sucursal = await leerSucursalReservable(tx, datos.sucursalId);
+      if (!sucursal) throw new AppError(404, 'La sucursal no existe');
+      await validar(sucursal);
       // Serializa las altas del mismo comensal a la misma hora: sin el lock,
       // dos pedidos simultáneos a mesas distintas pasarían los dos el control.
       const clave = `${datos.comensalId}|${datos.inicio.toISOString()}`;
