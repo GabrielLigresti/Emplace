@@ -3,10 +3,14 @@ import { useNavigate } from 'react-router';
 import {
   administraModulo,
   BARRIOS,
+  NOMBRE_DIA,
   nombreBarrio,
   estaVigente,
   hoyArgentina,
+  sucursalInputSchema,
   type Barrio,
+  type ConflictoReservas,
+  type DiaSemana,
   type Menu,
   type Sucursal,
   type SucursalInput,
@@ -24,22 +28,67 @@ import {
   Modal,
   claseInput,
 } from '../../components/ui';
-import { aNumero } from '../../lib/formato';
+import { ApiError, api } from '../../lib/api';
+import { aNumero, formatoDiaYHora, formatoLista } from '../../lib/formato';
+import {
+  erroresDeServicios,
+  hayErroresServicios,
+  sinErroresServicios,
+} from '../../lib/erroresServicios';
 import { useGuardar } from '../../lib/useGuardar';
 import { useRecurso } from '../../lib/useRecurso';
 import { QrMenuModal } from './QrMenuModal';
 import { useConfirmar } from '../../components/Confirmacion';
 import {
-  HorariosServicioEditor,
-  NOMBRE_FRANJA,
-  servicioAEnviar,
-  servicioInicial,
-} from '../../components/HorariosServicioEditor';
+  ServiciosEditor,
+  serviciosAEnviar,
+  serviciosIniciales,
+} from '../../components/ServiciosEditor';
 
-function horarios(s: Sucursal) {
-  return s.horariosServicio
-    .map((h) => `${NOMBRE_FRANJA[h.franja]} ${h.horaInicio}–${h.horaFin}`)
-    .join(' · ');
+function servicios(s: Sucursal) {
+  return s.franjas.map((f) => `${f.nombre} ${f.horaInicio}–${f.horaFin}`).join(' · ');
+}
+
+function horario(s: Sucursal) {
+  const rango = s.horarioApertura ? `${s.horarioApertura}–${s.horarioCierre}` : '—';
+  if (s.diasCierre.length === 0) return rango;
+  const dias = formatoLista(s.diasCierre.map((d) => NOMBRE_DIA[d]));
+  return (
+    <span>
+      {rango}
+      <span className="block text-xs text-meta">Cierra los {dias}</span>
+    </span>
+  );
+}
+
+const cantidadPersonas = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
+
+// Pide confirmar la cancelación de las reservas que el cambio deja afuera.
+function pedidoDeConflicto(c: ConflictoReservas) {
+  const n = c.reservasAfectadas.length;
+  const una = n === 1;
+  return {
+    mensaje: `Hay ${n} ${una ? 'reserva pendiente que queda fuera' : 'reservas pendientes que quedan fuera'} de los días u horarios nuevos`,
+    detalle: una
+      ? 'Si guardás, se cancela y se avisa al comensal.'
+      : 'Si guardás, se cancelan y se avisa a cada comensal.',
+    lista: c.reservasAfectadas.map(
+      (r) =>
+        `${formatoDiaYHora(r.inicio)} · ${r.comensal} · ${cantidadPersonas(r.cantidadPersonas)}`,
+    ),
+    accion: una ? 'Guardar y cancelar la reserva' : 'Guardar y cancelar las reservas',
+  };
+}
+
+function esConflicto(e: unknown): e is ApiError & { cuerpo: ConflictoReservas } {
+  return (
+    e instanceof ApiError &&
+    e.status === 409 &&
+    typeof e.cuerpo === 'object' &&
+    e.cuerpo !== null &&
+    'reservasAfectadas' in e.cuerpo &&
+    Array.isArray(e.cuerpo.reservasAfectadas)
+  );
 }
 
 // CU-13: sucursales, horarios de servicio y menú activo.
@@ -80,7 +129,7 @@ export function SucursalesPage() {
         descripcion={
           acotada
             ? 'Mostrando las sucursales que tenés asignadas.'
-            : 'Locales del restaurante, su horario y los horarios de almuerzo y cena.'
+            : 'Locales del restaurante, los días que abren y sus servicios.'
         }
         accion={
           tienePermiso('sucursal.crear') && (
@@ -107,8 +156,8 @@ export function SucursalesPage() {
               ),
             },
             { titulo: 'Dirección', valor: (s) => `${s.direccion}, ${nombreBarrio(s.barrio)}` },
-            { titulo: 'Horario', valor: (s) => `${s.horarioApertura}–${s.horarioCierre}` },
-            { titulo: 'Servicio', valor: (s) => horarios(s) || '—' },
+            { titulo: 'Horario', valor: horario },
+            { titulo: 'Servicios', valor: (s) => servicios(s) || '—' },
             { titulo: 'Tolerancia', valor: (s) => `${s.toleranciaNoShowMin} min` },
             { titulo: 'Menú activo', valor: (s) => s.menuActivo?.nombre ?? '—' },
           ]}
@@ -164,8 +213,6 @@ function FormularioSucursal({
   const [nombre, setNombre] = useState(sucursal?.nombre ?? '');
   const [direccion, setDireccion] = useState(sucursal?.direccion ?? '');
   const [barrio, setBarrio] = useState<Barrio | ''>(sucursal?.barrio ?? '');
-  const [apertura, setApertura] = useState(sucursal?.horarioApertura ?? '12:00');
-  const [cierre, setCierre] = useState(sucursal?.horarioCierre ?? '00:00');
   const [tolerancia, setTolerancia] = useState(String(sucursal?.toleranciaNoShowMin ?? 15));
   const [activa, setActiva] = useState(sucursal?.activa ?? true);
   const [menuActivoId, setMenuActivoId] = useState(sucursal?.menuActivo?.id ?? '');
@@ -174,26 +221,65 @@ function FormularioSucursal({
   const puedeElegirMenu = tienePermiso('menu.ver');
   const menus = useRecurso<Menu[]>(puedeElegirMenu ? '/menus' : null);
   const hoy = hoyArgentina();
-  const [servicio, setServicio] = useState(() => servicioInicial(sucursal));
-  const { enviar, enviando, error } = useGuardar();
+  const [serviciosEditables, setServicios] = useState(() => serviciosIniciales(sucursal?.franjas));
+  const [diasCierre, setDiasCierre] = useState<DiaSemana[]>(sucursal?.diasCierre ?? []);
+  const [erroresServicios, setErroresServicios] = useState(sinErroresServicios);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirmar = useConfirmar();
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setError(null);
     const datos: SucursalInput = {
       nombre,
       direccion,
       barrio: barrio as Barrio,
-      horarioApertura: apertura,
-      horarioCierre: cierre,
       toleranciaNoShowMin: aNumero(tolerancia),
-      horariosServicio: servicioAEnviar(servicio),
+      franjas: serviciosAEnviar(serviciosEditables),
+      diasCierre,
       ...(puedeElegirMenu && { menuActivoId: menuActivoId || null }),
       ...(sucursal && { activa }),
     };
-    const respuesta = sucursal
-      ? await enviar(`/sucursales/${sucursal.id}`, 'PUT', datos)
-      : await enviar('/sucursales', 'POST', datos);
-    if (respuesta) onGuardado();
+    // Las reglas de los servicios son las de shared, las mismas que aplica la API.
+    const validacion = sucursalInputSchema.safeParse(datos);
+    const delServicio = erroresDeServicios(validacion.success ? [] : validacion.error.issues);
+    setErroresServicios(delServicio);
+    if (!validacion.success) {
+      if (!hayErroresServicios(delServicio)) setError(validacion.error.issues[0]?.message ?? null);
+      return;
+    }
+    setEnviando(true);
+    try {
+      if (await guardar(datos)) onGuardado();
+    } catch (err) {
+      if (!(err instanceof ApiError)) setError('No se pudo guardar');
+      else if (err.status === 400) {
+        const delServidor = erroresDeServicios(err.detalles);
+        setErroresServicios(delServidor);
+        setError(hayErroresServicios(delServidor) ? null : err.message);
+      } else setError(err.message);
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  // Si el cambio deja reservas afuera, la API responde 409 con la lista: se
+  // reenvía lo mismo con cancelarReservas cuando el gerente confirma.
+  async function guardar(datos: SucursalInput): Promise<boolean> {
+    const ruta = sucursal ? `/sucursales/${sucursal.id}` : '/sucursales';
+    try {
+      await api(ruta, { method: sucursal ? 'PUT' : 'POST', body: datos });
+      return true;
+    } catch (err) {
+      if (!esConflicto(err)) throw err;
+      if (!(await confirmar(pedidoDeConflicto(err.cuerpo)))) return false;
+      await api(ruta, {
+        method: sucursal ? 'PUT' : 'POST',
+        body: { ...datos, cancelarReservas: true },
+      });
+      return true;
+    }
   }
 
   return (
@@ -232,26 +318,6 @@ function FormularioSucursal({
             ))}
           </select>
         </Campo>
-        <div className="grid grid-cols-2 gap-3">
-          <Campo etiqueta="Apertura">
-            <input
-              type="time"
-              required
-              value={apertura}
-              onChange={(e) => setApertura(e.target.value)}
-              className={claseInput}
-            />
-          </Campo>
-          <Campo etiqueta="Cierre" ayuda="00:00 es medianoche">
-            <input
-              type="time"
-              required
-              value={cierre}
-              onChange={(e) => setCierre(e.target.value)}
-              className={claseInput}
-            />
-          </Campo>
-        </div>
         <Campo etiqueta="Tolerancia para inasistencias (minutos)">
           <input
             type="number"
@@ -265,7 +331,13 @@ function FormularioSucursal({
           />
         </Campo>
 
-        <HorariosServicioEditor servicio={servicio} onChange={setServicio} />
+        <ServiciosEditor
+          servicios={serviciosEditables}
+          onChange={setServicios}
+          diasCierre={diasCierre}
+          onChangeDiasCierre={setDiasCierre}
+          errores={erroresServicios}
+        />
 
         <Campo
           etiqueta="Menú activo"
