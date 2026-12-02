@@ -55,15 +55,21 @@ const EPSILON = 1e-9;
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
 // Los servicios los nombra cada sucursal: el artículo sale de la terminación
-// ("el almuerzo", "la merienda"), que acierta en los nombres más comunes.
-const articuloDe = (nombre: string) => (/o$/i.test(nombre.trim()) ? 'el' : 'la');
+// ("el almuerzo", "la merienda"); si no es -o ni -a ("Brunch", "Happy hour"),
+// se dice "el servicio de" para no errarle.
+const conArticulo = (nombre: string) =>
+  /o$/.test(nombre)
+    ? `el ${nombre}`
+    : /a$/.test(nombre)
+      ? `la ${nombre}`
+      : `el servicio de ${nombre}`;
 
 // "la cena del viernes 6", "la merienda del martes 9".
 export function servicioLegible(fecha: string, franja: Pick<FranjaRef, 'nombre'>): string {
   const dia = DIAS[new Date(`${fecha}T00:00:00Z`).getUTCDay()]!;
   const numero = Number(fecha.slice(8, 10));
   const nombre = franja.nombre.trim().toLocaleLowerCase('es');
-  return `${articuloDe(nombre)} ${nombre} del ${dia} ${numero}`;
+  return `${conArticulo(nombre)} del ${dia} ${numero}`;
 }
 
 // "en la cena del viernes 6", "en la merienda del martes 9".

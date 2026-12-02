@@ -241,6 +241,12 @@ describe('momentoLegible', () => {
     expect(momentoLegible('2026-11-14', ALMUERZO)).toBe('en el almuerzo del sábado 14');
   });
 
+  it('sin terminación -o ni -a dice "el servicio de"', () => {
+    expect(momentoLegible('2026-11-15', { nombre: 'Brunch' })).toBe(
+      'en el servicio de brunch del domingo 15',
+    );
+  });
+
   it('las alertas de mesas nombran el servicio nuevo', () => {
     const v = crearVerificadorMesas({
       capacidadMesas: [4],
