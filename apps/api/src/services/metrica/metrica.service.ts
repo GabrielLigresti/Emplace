@@ -181,10 +181,7 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
 
     const conCosto = platos.filter((p) => p.margenTotal !== null);
     const margen = conCosto.length
-      ? redondear(
-          conCosto.reduce((suma, p) => suma + aCentavos(p.margenTotal ?? 0), 0) / 100,
-          2,
-        )
+      ? redondear(conCosto.reduce((suma, p) => suma + aCentavos(p.margenTotal ?? 0), 0) / 100, 2)
       : null;
     const totalMerma = merma.reduce((suma, m) => suma + m.valor, 0);
 

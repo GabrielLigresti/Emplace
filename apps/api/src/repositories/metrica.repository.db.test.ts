@@ -145,15 +145,13 @@ describe('métricas (CU-19)', () => {
       await pago(4000, '2026-10-20T15:00:00Z');
       // 02:00 UTC del día 8 todavía es el día 7 en Argentina.
       await pago(100, '2026-10-08T02:00:00Z');
-      const { ventas } = await consultar();
-      expect(ventas).toEqual({
-        total: 1850.5,
-        porDia: [
-          { fecha: '2026-10-02', monto: 1500.5 },
-          { fecha: '2026-10-03', monto: 250 },
-          { fecha: '2026-10-07', monto: 100 },
-        ],
-      });
+      const { ventas, resumen } = await consultar();
+      expect(resumen.actual.ventas).toBe(1850.5);
+      expect(ventas.porDia).toEqual([
+        { fecha: '2026-10-02', monto: 1500.5 },
+        { fecha: '2026-10-03', monto: 250 },
+        { fecha: '2026-10-07', monto: 100 },
+      ]);
     });
   });
 
@@ -215,22 +213,17 @@ describe('métricas (CU-19)', () => {
       );
 
       const m = await consultar();
-      expect(m.platosMasPedidos).toEqual([
-        { itemMenuId: gaseosa.id, nombre: 'Gaseosa', unidades: 5 },
-        { itemMenuId: tarta.id, nombre: 'Tarta', unidades: 4 },
-        { itemMenuId: e.pizzaId, nombre: 'Pizza', unidades: 3 },
-        { itemMenuId: e.aguaId, nombre: 'Agua', unidades: 2 },
-      ]);
       // Pizza: masa a $1 el gramo × 100 g = $100 (el queso no tiene costo cargado).
-      expect(m.margenPorPlato).toEqual([
+      // Ordenados por unidades; el margen total y el recuento de platos sin costo van al resumen.
+      expect(m.platos).toEqual([
         {
-          itemMenuId: e.pizzaId,
-          nombre: 'Pizza',
-          unidades: 3,
-          precioPromedio: 1066.67,
-          costo: 100,
-          margenUnitario: 966.67,
-          margenTotal: 2900,
+          itemMenuId: gaseosa.id,
+          nombre: 'Gaseosa',
+          unidades: 5,
+          precioPromedio: 150,
+          costo: 80,
+          margenUnitario: 70,
+          margenTotal: 350,
         },
         {
           itemMenuId: tarta.id,
@@ -242,13 +235,13 @@ describe('métricas (CU-19)', () => {
           margenTotal: 1200,
         },
         {
-          itemMenuId: gaseosa.id,
-          nombre: 'Gaseosa',
-          unidades: 5,
-          precioPromedio: 150,
-          costo: 80,
-          margenUnitario: 70,
-          margenTotal: 350,
+          itemMenuId: e.pizzaId,
+          nombre: 'Pizza',
+          unidades: 3,
+          precioPromedio: 1066.67,
+          costo: 100,
+          margenUnitario: 966.67,
+          margenTotal: 2900,
         },
         {
           itemMenuId: e.aguaId,
@@ -260,6 +253,8 @@ describe('métricas (CU-19)', () => {
           margenTotal: null,
         },
       ]);
+      expect(m.resumen.actual.margen).toBe(4450);
+      expect(m.resumen.actual.platosSinCosto).toBe(1);
     });
 
     it('un plato de reventa sin costo cargado queda sin dato', async () => {
@@ -284,15 +279,15 @@ describe('métricas (CU-19)', () => {
         },
       });
       await pedido([{ itemMenuId: alfajor.id, cantidad: 3, precioUnitario: 200 }]);
-      const { margenPorPlato } = await consultar();
-      expect(margenPorPlato[0]).toMatchObject({
+      const { platos } = await consultar();
+      expect(platos[0]).toMatchObject({
         costo: null,
         margenUnitario: null,
         margenTotal: null,
       });
     });
 
-    it('los platos más pedidos son 10', async () => {
+    it('devuelve todos los platos vendidos, de más a menos unidades', async () => {
       const categoria = await prisma.categoria.findFirstOrThrow({
         where: { restauranteId: e.restauranteId },
       });
@@ -309,10 +304,10 @@ describe('métricas (CU-19)', () => {
         lineas.push({ itemMenuId: item.id, cantidad: k, precioUnitario: 100 });
       }
       await pedido(lineas);
-      const { platosMasPedidos } = await consultar();
-      expect(platosMasPedidos).toHaveLength(10);
-      expect(platosMasPedidos[0]).toMatchObject({ nombre: 'Plato 12', unidades: 12 });
-      expect(platosMasPedidos[9]).toMatchObject({ nombre: 'Plato 3', unidades: 3 });
+      const { platos } = await consultar();
+      expect(platos).toHaveLength(12);
+      expect(platos[0]).toMatchObject({ nombre: 'Plato 12', unidades: 12 });
+      expect(platos[11]).toMatchObject({ nombre: 'Plato 1', unidades: 1 });
     });
   });
 
@@ -323,9 +318,9 @@ describe('métricas (CU-19)', () => {
       await merma('DETERIORO', 1, 4);
       await merma('DETERIORO', 100, 4, '2026-10-02T15:00:00Z', e, 'INGRESO');
       await merma('DETERIORO', 100, 4, '2026-10-20T15:00:00Z');
-      const { merma: m } = await consultar();
+      const { merma: m, resumen } = await consultar();
+      expect(resumen.actual.merma).toBe(36.5);
       expect(m).toEqual({
-        total: 36.5,
         porMotivo: [
           { motivo: 'VENCIMIENTO', valor: 32.5 },
           { motivo: 'DETERIORO', valor: 4 },
@@ -370,8 +365,8 @@ describe('métricas (CU-19)', () => {
       await reservaFinalizada(s, '2026-10-03T15:00:00Z', 9, 'CANCELADA');
       await reservaFinalizada(s, '2026-10-10T15:00:00Z', 9);
       // Mesas activas 4 + 2: almuerzo de 4 h = 24 por día (168 en 7 días); cena de 5 h = 30 por día (210).
-      const { ocupacion } = await consultar();
-      expect(ocupacion).toEqual({
+      const { resumen } = await consultar();
+      expect(resumen.actual.ocupacion).toEqual({
         porcentaje: 4.8, // 18 / 378
         porFranja: [
           { franja: 'ALMUERZO', porcentaje: 6 }, // 10 / 168
@@ -384,7 +379,7 @@ describe('métricas (CU-19)', () => {
       const sinMesas = await sucursalNueva('Sin mesas', false);
       await reservaFinalizada(e.sucursalId, '2026-10-02T15:00:00Z', 4);
       const m = await consultar({ ...ctx, sucursales: [{ id: sinMesas.id, nombre: 'Sin mesas' }] });
-      expect(m.ocupacion).toEqual({
+      expect(m.resumen.actual.ocupacion).toEqual({
         porcentaje: null,
         porFranja: [{ franja: 'ALMUERZO', porcentaje: null }],
       });
@@ -458,11 +453,10 @@ describe('métricas (CU-19)', () => {
   describe('período sin datos y aislamiento', () => {
     it('una sucursal sin movimientos devuelve ceros y listas vacías', async () => {
       const m = await consultar();
-      expect(m.ventas).toEqual({ total: 0, porDia: [] });
-      expect(m.platosMasPedidos).toEqual([]);
-      expect(m.margenPorPlato).toEqual([]);
-      expect(m.merma).toEqual({ total: 0, porMotivo: [] });
-      expect(m.ocupacion).toEqual({ porcentaje: null, porFranja: [] });
+      expect(m.ventas).toEqual({ porDia: [], porDiaAnterior: [] });
+      expect(m.platos).toEqual([]);
+      expect(m.merma).toEqual({ porMotivo: [] });
+      expect(m.resumen.actual.ocupacion).toEqual({ porcentaje: null, porFranja: [] });
       expect(m.proyeccion.total).toBe(0);
     });
 
@@ -513,9 +507,9 @@ describe('métricas (CU-19)', () => {
       });
 
       const m = await consultar();
-      expect(m.ventas.total).toBe(0);
-      expect(m.platosMasPedidos).toEqual([]);
-      expect(m.merma.total).toBe(0);
+      expect(m.resumen.actual.ventas).toBe(0);
+      expect(m.platos).toEqual([]);
+      expect(m.resumen.actual.merma).toBe(0);
 
       // Pedir la sucursal ajena o la de otro restaurante responde 403.
       for (const id of [palermo.id, otro.sucursalId]) {

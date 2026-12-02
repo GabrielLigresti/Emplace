@@ -253,7 +253,8 @@ describe('desglose por sucursal', () => {
     );
     return { r, s: createMetricaService(r, apertura()) };
   };
-  const id1 = (ids: string[], _desde: string) => (ids.includes('s1') ? [pago('2026-09-20', 10)] : []);
+  const id1 = (ids: string[], _desde: string) =>
+    ids.includes('s1') ? [pago('2026-09-20', 10)] : [];
 
   it('viene con 2 o más sucursales y sin sucursalId', async () => {
     const { s } = svc();
