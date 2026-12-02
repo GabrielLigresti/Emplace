@@ -145,3 +145,11 @@ export function formatoHace(iso: string, ahora: Date): string {
   if (minutos < 60) return `hace ${minutos} min`;
   return `hace ${Math.floor(minutos / 60)} h`;
 }
+
+const millones = new Intl.NumberFormat('es-AR', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+// Montos grandes en millones, para titulares: 23_000_000 → "$ 23,0 M".
+export const formatoMillones = (valor: number) => `$ ${millones.format(valor / 1_000_000)} M`;
