@@ -228,28 +228,33 @@ export function MetricasPage() {
   );
 }
 
-// Frase principal: cómo le fue al período, con la primera alerta si la hay.
+// Frase principal: cómo le fue al período; debajo, el detalle (días sin ventas y primera alerta).
 function Veredicto({ m, sucursalId }: { m: Metricas; sucursalId: string }) {
+  const { principal, detalle } = veredicto(m, { sucursalId: sucursalId || null });
+  const partes = (lista: typeof principal) =>
+    lista.map((parte, i) =>
+      parte.tono === 'warn' ? (
+        <span key={i} className="text-warn">
+          <TriangleAlert aria-hidden className="mr-1 inline size-[0.7em] align-[-0.05em]" />
+          {parte.texto}
+        </span>
+      ) : parte.enfasis ? (
+        <strong key={i} className="font-semibold">
+          {parte.texto}
+        </strong>
+      ) : (
+        <span key={i}>{parte.texto}</span>
+      ),
+    );
   return (
-    <p
-      aria-live="polite"
-      className="mb-1 mt-3 max-w-[60ch] text-pretty text-xl font-medium tracking-tight text-ink sm:mt-5 sm:text-2xl sm:leading-[34px]"
-    >
-      {veredicto(m, { sucursalId: sucursalId || null }).map((parte, i) =>
-        parte.tono === 'warn' ? (
-          <span key={i} className="text-warn">
-            <TriangleAlert aria-hidden className="mr-1 inline size-[0.7em] align-[-0.05em]" />
-            {parte.texto}
-          </span>
-        ) : parte.enfasis ? (
-          <strong key={i} className="font-semibold">
-            {parte.texto}
-          </strong>
-        ) : (
-          <span key={i}>{parte.texto}</span>
-        ),
+    <div aria-live="polite" className="mb-1 mt-3 max-w-[60ch] sm:mt-5">
+      <p className="text-pretty text-xl font-medium tracking-tight text-ink sm:text-2xl sm:leading-[34px]">
+        {partes(principal)}
+      </p>
+      {detalle.length > 0 && (
+        <p className="mt-2 text-pretty text-base text-meta">{partes(detalle)}</p>
       )}
-    </p>
+    </div>
   );
 }
 

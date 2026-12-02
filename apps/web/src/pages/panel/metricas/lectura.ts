@@ -253,22 +253,32 @@ const diasDelPeriodo = (periodo: { desde: string; hasta: string }) =>
 
 const SIN_ALERTAS: ParteVeredicto = { texto: 'Sin alertas en margen, merma ni ocupación.' };
 
-// Frase principal de la pantalla, en partes para armar el JSX sin HTML en strings. Las ventas
-// se comparan por día con ventas (decisión 10); si el período tiene días sin pagos, lo aclara.
+export interface Veredicto {
+  // Ventas y comparación; en "Todas", también quién creció más y cuánto aporta.
+  principal: ParteVeredicto[];
+  // Línea aparte: días sin ventas registradas y la primera alerta. Vacía si no hay nada que decir.
+  detalle: ParteVeredicto[];
+}
+
+// Veredicto de la pantalla en dos partes, en partes de texto para armar el JSX sin HTML en strings.
+// Las ventas se comparan por día con ventas (decisión 10).
 // Una sucursal, con ventas y comparación:
-//   "Barracas vendió $ 1.200.000, un 20 % más que los 30 días anteriores. La ocupación bajó 3,0 puntos."
+//   principal: "Barracas vendió $ 1.200.000, un 20 % más que los 30 días anteriores."
 //   (en partes: [{ texto: 'Barracas vendió ' }, { texto: '$ 1.200.000', enfasis: true }, { texto: ', un ' },
-//    { texto: '20 % más', enfasis: true }, { texto: ' que los 30 días anteriores.' }, { texto: ' ' },
-//    { texto: 'La ocupación bajó 3,0 puntos.', tono: 'warn' }])
-// Con días sin ventas: "… un 12 % menos por día con ventas que los 7 días anteriores (2 de 7 días sin ventas registradas)."
-// Sin período anterior: "Barracas vendió $ 1.200.000. No hay un período anterior para comparar."
-// Sin ventas: "Barracas no registró ventas en este período."
-// Todas: "Las 2 sucursales vendieron $ 8.384.195, un 25 % menos …; Palermo creció más (…) y aporta el …
-//   Bajó la ocupación en las dos (−2,2 puntos)." (o "En San Telmo bajó la ocupación (−3,0 puntos).")
-export function veredicto(m: Metricas, vista: VistaVeredicto): ParteVeredicto[] {
+//    { texto: '20 % más', enfasis: true }, { texto: ' que los 30 días anteriores.' }])
+//   detalle: "2 de 7 días sin ventas registradas. La ocupación bajó 3,0 puntos." (la alerta con tono warn)
+// Con días sin ventas: principal "… un 12 % menos por día con ventas que los 7 días anteriores."
+// Sin período anterior: principal "Barracas vendió $ 1.200.000. No hay un período anterior para comparar."
+// Período anterior sin ventas: "Barracas vendió $ 1.200.000. En los 30 días anteriores no hubo ventas
+//   registradas." (la ocupación se evalúa igual)
+// Sin ventas: principal "Barracas no registró ventas en este período." y detalle vacío.
+// Todas: principal "Las 2 sucursales vendieron $ 8.384.195, un 25 % menos …; Palermo creció más (…) y aporta el …"
+//   detalle: "Bajó la ocupación en las dos (−2,2 puntos)." (o "En San Telmo bajó la ocupación (−3,0 puntos).")
+export function veredicto(m: Metricas, vista: VistaVeredicto): Veredicto {
   const todas = vista.sucursalId === null && m.porSucursal !== null;
   const { actual, anterior } = m.resumen;
   const dias = diasDelPeriodo(m.periodoAnterior);
+  const diasPeriodo = diasDelPeriodo(m.periodo);
   const comparacion = anterior ? cambioVentasPorDia(actual, anterior) : null;
 
   const sujeto = todas
@@ -278,55 +288,66 @@ export function veredicto(m: Metricas, vista: VistaVeredicto): ParteVeredicto[] 
       'La sucursal');
 
   if (actual.ventas <= 0) {
-    return [
-      { texto: `${sujeto} no ${todas ? 'registraron' : 'registró'} ventas en este período.` },
-    ];
+    return {
+      principal: [
+        { texto: `${sujeto} no ${todas ? 'registraron' : 'registró'} ventas en este período.` },
+      ],
+      detalle: [],
+    };
   }
 
   const verbo = todas ? ' vendieron ' : ' vendió ';
-  const partes: ParteVeredicto[] = [
+  const principal: ParteVeredicto[] = [
     { texto: sujeto + verbo },
     { texto: formatoPesosEnteros(actual.ventas), enfasis: true },
   ];
 
-  // Sin período anterior no hay alertas que dar: no se agrega la segunda oración.
-  if (!comparacion) {
-    partes.push({ texto: '. No hay un período anterior para comparar.' });
-    return partes;
+  const detalle: ParteVeredicto[] = [];
+  if (actual.diasConVentas < diasPeriodo) {
+    detalle.push({
+      texto: `${diasPeriodo - actual.diasConVentas} de ${diasPeriodo} días sin ventas registradas.`,
+    });
   }
 
-  // El total real y la variación por día coinciden cuando ambos períodos tienen los mismos días
-  // con ventas; si no, se aclara que la comparación es por día.
-  const porDia = anterior!.diasConVentas !== actual.diasConVentas ? ' por día con ventas' : '';
-  const cobertura =
-    actual.diasConVentas < diasDelPeriodo(m.periodo)
-      ? ` (${diasDelPeriodo(m.periodo) - actual.diasConVentas} de ${diasDelPeriodo(m.periodo)} días sin ventas registradas)`
-      : '';
-
-  if (comparacion.direccion === 'igual') {
-    partes.push({ texto: `, igual${porDia} que los ${dias} días anteriores${cobertura}.` });
+  // Sin período anterior no hay alertas que dar. Si el anterior existe pero no tuvo ventas, no hay
+  // variación de ventas, pero la ocupación se evalúa igual.
+  if (!anterior) {
+    principal.push({ texto: '. No hay un período anterior para comparar.' });
+    return { principal, detalle };
+  }
+  if (!comparacion) {
+    principal.push({ texto: `. En los ${dias} días anteriores no hubo ventas registradas.` });
   } else {
-    const magnitud = comparacion.texto.slice(1);
-    partes.push(
-      { texto: ', un ' },
-      { texto: `${magnitud} ${comparacion.direccion === 'sube' ? 'más' : 'menos'}`, enfasis: true },
-    );
-    const lider = todas ? sucursalQueMasCrecio(m) : null;
-    if (lider) {
-      partes.push(
-        {
-          texto: `${porDia} que los ${dias} días anteriores${cobertura}; ${lider.nombre} creció más (`,
-        },
-        { texto: `${decimal(lider.crecimiento, 0)} %`, enfasis: true },
-        { texto: `) y aporta el ${decimal(lider.aporte, 0)} %.` },
-      );
+    // El total real y la variación por día coinciden cuando ambos períodos tienen los mismos días
+    // con ventas; si no, se aclara que la comparación es por día.
+    const porDia = anterior.diasConVentas !== actual.diasConVentas ? ' por día con ventas' : '';
+    if (comparacion.direccion === 'igual') {
+      principal.push({ texto: `, igual${porDia} que los ${dias} días anteriores.` });
     } else {
-      partes.push({ texto: `${porDia} que los ${dias} días anteriores${cobertura}.` });
+      const magnitud = comparacion.texto.slice(1);
+      principal.push(
+        { texto: ', un ' },
+        {
+          texto: `${magnitud} ${comparacion.direccion === 'sube' ? 'más' : 'menos'}`,
+          enfasis: true,
+        },
+      );
+      const lider = todas ? sucursalQueMasCrecio(m) : null;
+      if (lider) {
+        principal.push(
+          { texto: `${porDia} que los ${dias} días anteriores; ${lider.nombre} creció más (` },
+          { texto: `${decimal(lider.crecimiento, 0)} %`, enfasis: true },
+          { texto: `) y aporta el ${decimal(lider.aporte, 0)} %.` },
+        );
+      } else {
+        principal.push({ texto: `${porDia} que los ${dias} días anteriores.` });
+      }
     }
   }
 
-  partes.push({ texto: ' ' }, segundaOracion(m, todas));
-  return partes;
+  if (detalle.length) detalle.push({ texto: ' ' });
+  detalle.push(segundaOracion(m, todas));
+  return { principal, detalle };
 }
 
 function segundaOracion(m: Metricas, todas: boolean): ParteVeredicto {
@@ -344,7 +365,9 @@ function segundaOracion(m: Metricas, todas: boolean): ParteVeredicto {
   }));
 
   // Candidatas: una por tipo que aplica a todas las sucursales ("en las dos") y, del resto, las
-  // de cada sucursal. Gana la más importante.
+  // de cada sucursal. Gana la más importante. Las ventas nunca arman "en las dos": la caída del
+  // total ya está en la primera oración y su magnitud no es la de ninguna sucursal; solo entra la
+  // de una sucursal puntual, con su magnitud.
   const candidatas: { tipo: Alerta['tipo']; impacto: number; texto: string }[] = [];
   const tipos = new Set(porSucursal.flatMap((s) => s.lista.map((a) => a.tipo)));
   for (const tipo of tipos) {
@@ -352,20 +375,21 @@ function segundaOracion(m: Metricas, todas: boolean): ParteVeredicto {
       const a = s.lista.find((x) => x.tipo === tipo);
       return a ? [{ nombre: s.nombre, alerta: a }] : [];
     });
-    const impacto = (a: { alerta: Alerta }) => a.alerta.impacto;
-    if (delTipo.length === sucursales.length && sucursales.length >= 2) {
+    if (tipo !== 'ventas' && delTipo.length === sucursales.length && sucursales.length >= 2) {
       const referencia = deTotal.find((a) => a.tipo === tipo) ?? delTipo[0]!.alerta;
       const cuantas = sucursales.length === 2 ? 'las dos' : 'todas';
+      const impactos = delTipo.map((a) => a.alerta.impacto);
       candidatas.push({
         tipo,
-        impacto: delTipo.reduce((suma, a) => suma + impacto(a), 0),
+        // Pesos se suman; la ocupación (puntos) se ordena por el máximo, no por la suma.
+        impacto: tipo === 'ocupacion' ? Math.max(...impactos) : impactos.reduce((x, y) => x + y, 0),
         texto: `${mayuscula(referencia.accion)} en ${cuantas} (${referencia.magnitud}).`,
       });
     } else {
       for (const d of delTipo) {
         candidatas.push({
           tipo,
-          impacto: impacto(d),
+          impacto: d.alerta.impacto,
           texto: `En ${d.nombre} ${d.alerta.corta}.`,
         });
       }
