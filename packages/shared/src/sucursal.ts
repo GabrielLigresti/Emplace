@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { barrioSchema, type Barrio } from './barrios';
-import { horaSchema, minutosFin, minutosInicio, nombreSchema, type Referencia } from './comun';
+import {
+  esHoraValida,
+  horaSchema,
+  minutosFin, minutosInicio,
+  nombreSchema,
+  type Referencia,
+} from './comun';
 
 // Días de la semana; coinciden con el enum DiaSemana de Prisma.
 export const DIAS_SEMANA = [
@@ -22,6 +28,16 @@ export const NOMBRE_DIA: Record<DiaSemana, string> = {
   VIERNES: 'viernes',
   SABADO: 'sábado',
   DOMINGO: 'domingo',
+};
+
+export const NOMBRE_DIA_PLURAL: Record<DiaSemana, string> = {
+  LUNES: 'lunes',
+  MARTES: 'martes',
+  MIERCOLES: 'miércoles',
+  JUEVES: 'jueves',
+  VIERNES: 'viernes',
+  SABADO: 'sábados',
+  DOMINGO: 'domingos',
 };
 
 // Día de la semana de una fecha AAAA-MM-DD (fecha de servicio, sin hora).
@@ -66,6 +82,8 @@ export const franjaServicioInputSchema = z
   })
   .check((ctx) => {
     const f = ctx.value;
+    // Una hora vacía o inválida ya tiene su mensaje: no se suma otro por la misma causa.
+    if (!esHoraValida(f.horaInicio) || !esHoraValida(f.horaFin)) return;
     const duracion = minutosFin(f.horaFin) - minutosInicio(f.horaInicio);
     if (duracion >= 24 * 60) {
       ctx.issues.push({
@@ -74,11 +92,18 @@ export const franjaServicioInputSchema = z
         message: 'Un servicio no puede durar 24 horas',
         path: ['horaFin'],
       });
+    } else if (duracion <= 0) {
+      ctx.issues.push({
+        code: 'custom',
+        input: f,
+        message: 'La hora de fin tiene que ser posterior a la de inicio',
+        path: ['horaFin'],
+      });
     } else if (!tieneTurnoDeReserva(f.horaInicio, f.horaFin)) {
       ctx.issues.push({
         code: 'custom',
         input: f,
-        message: 'El servicio tiene que incluir al menos una hora en punto completa',
+        message: 'Cada servicio tiene que cubrir al menos una hora completa, por ejemplo de 12:00 a 13:00',
         path: ['horaFin'],
       });
     }

@@ -27,12 +27,28 @@ describe('franjaServicioInputSchema', () => {
     const r = franja('12:30', '13:30');
     expect(r.success).toBe(false);
     expect(r.error?.issues[0]?.message).toBe(
-      'El servicio tiene que incluir al menos una hora en punto completa',
+      'Cada servicio tiene que cubrir al menos una hora completa, por ejemplo de 12:00 a 13:00',
     );
   });
 
   it('rechaza un servicio de menos de una hora', () => {
     expect(franja('12:00', '12:45').success).toBe(false);
+  });
+
+  it('con la hora vacía da un solo mensaje, el de la hora', () => {
+    const r = franja('', '13:00');
+    expect(r.error?.issues.map((i) => i.message)).toEqual(['Ingresá la hora']);
+  });
+
+  it('con el fin igual o anterior al inicio avisa que el fin tiene que ser posterior', () => {
+    for (const [i, f] of [
+      ['14:00', '12:00'],
+      ['12:00', '12:00'],
+    ] as const) {
+      expect(franja(i, f).error?.issues.map((x) => x.message)).toEqual([
+        'La hora de fin tiene que ser posterior a la de inicio',
+      ]);
+    }
   });
 
   it('rechaza 00:00-00:00 por durar 24 horas', () => {

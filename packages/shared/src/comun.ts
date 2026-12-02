@@ -15,7 +15,9 @@ export interface Referencia {
 // "12:00 a 00:00" es válido y "inicio < fin" alcanza como regla.
 export const horaSchema = z
   .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora inválida: usá el formato HH:mm');
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Ingresá la hora');
+
+export const esHoraValida = (hora: string) => horaSchema.safeParse(hora).success;
 
 export function minutosInicio(hora: string): number {
   const [h, m] = hora.split(':').map(Number) as [number, number];
