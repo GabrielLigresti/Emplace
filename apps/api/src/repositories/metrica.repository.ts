@@ -14,6 +14,7 @@ import { aRecetaFila, armarReceta, recetaRepository, seleccionReceta } from './r
 export interface LineaVendida {
   itemMenuId: string;
   nombre: string;
+  categoria: Referencia | null;
   unidades: number;
   ingresos: number;
 }
@@ -99,15 +100,16 @@ export const metricaRepository: MetricaRepository = {
     });
     const items = await prisma.itemMenu.findMany({
       where: { restauranteId, id: { in: [...new Set(grupos.map((g) => g.itemMenuId))] } },
-      select: { id: true, nombre: true },
+      select: { id: true, nombre: true, categoria: { select: { id: true, nombre: true } } },
     });
-    const nombres = new Map(items.map((i) => [i.id, i.nombre]));
+    const porId = new Map(items.map((i) => [i.id, i]));
     const porItem = new Map<string, LineaVendida>();
     for (const g of grupos) {
       const unidades = g._sum.cantidad ?? 0;
       const acum = porItem.get(g.itemMenuId) ?? {
         itemMenuId: g.itemMenuId,
-        nombre: nombres.get(g.itemMenuId) ?? '',
+        nombre: porId.get(g.itemMenuId)?.nombre ?? '',
+        categoria: porId.get(g.itemMenuId)?.categoria ?? null,
         unidades: 0,
         ingresos: 0,
       };

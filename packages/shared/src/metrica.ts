@@ -66,6 +66,8 @@ export interface VentaDia {
 export interface PlatoVendido {
   itemMenuId: string;
   nombre: string;
+  // Categoría del plato en la carta; null si no tiene.
+  categoria: Referencia | null;
   unidades: number;
   precioPromedio: number;
   costo: number | null;
@@ -78,6 +80,8 @@ export interface ResumenPeriodo {
   // Margen de los platos con costo; null si ningún plato vendido tiene costo.
   margen: number | null;
   platosSinCosto: number;
+  // Días distintos del período con pagos aprobados.
+  diasConVentas: number;
   merma: number;
   ocupacion: {
     porcentaje: number | null;

@@ -45,6 +45,7 @@ describe('/api/metricas', () => {
     expect(res.body.alcance.sucursales).toHaveLength(1);
     expect(res.body.ventas).toEqual({ porDia: [], porDiaAnterior: [] });
     expect(res.body.resumen.anterior).toBeNull();
+    expect(res.body.resumen.actual.diasConVentas).toBe(0);
     expect(res.body.porSucursal).toBeNull();
     expect(res.body.periodoAnterior.hasta < res.body.periodo.desde).toBe(true);
   });

@@ -219,6 +219,7 @@ describe('métricas (CU-19)', () => {
         {
           itemMenuId: gaseosa.id,
           nombre: 'Gaseosa',
+          categoria: { id: categoria.id, nombre: categoria.nombre },
           unidades: 5,
           precioPromedio: 150,
           costo: 80,
@@ -228,6 +229,7 @@ describe('métricas (CU-19)', () => {
         {
           itemMenuId: tarta.id,
           nombre: 'Tarta',
+          categoria: { id: categoria.id, nombre: categoria.nombre },
           unidades: 4,
           precioPromedio: 500,
           costo: 200,
@@ -237,6 +239,7 @@ describe('métricas (CU-19)', () => {
         {
           itemMenuId: e.pizzaId,
           nombre: 'Pizza',
+          categoria: { id: categoria.id, nombre: categoria.nombre },
           unidades: 3,
           precioPromedio: 1066.67,
           costo: 100,
@@ -246,6 +249,7 @@ describe('métricas (CU-19)', () => {
         {
           itemMenuId: e.aguaId,
           nombre: 'Agua',
+          categoria: { id: categoria.id, nombre: categoria.nombre },
           unidades: 2,
           precioPromedio: 300,
           costo: null,
@@ -255,6 +259,31 @@ describe('métricas (CU-19)', () => {
       ]);
       expect(m.resumen.actual.margen).toBe(4450);
       expect(m.resumen.actual.platosSinCosto).toBe(1);
+    });
+
+    it('cada plato trae la categoría propia, sin cruzar con la de otro restaurante', async () => {
+      await new Promise((r) => setTimeout(r, 5)); // el CUIT del escenario sale de Date.now()
+      const otro = await crearEscenario();
+      const bebidas = await prisma.categoria.create({
+        data: { restauranteId: e.restauranteId, nombre: 'Bebidas' },
+      });
+      await prisma.itemMenu.update({ where: { id: e.aguaId }, data: { categoriaId: bebidas.id } });
+      await pedido([
+        { itemMenuId: e.pizzaId, cantidad: 2, precioUnitario: 1000 },
+        { itemMenuId: e.aguaId, cantidad: 1, precioUnitario: 300 },
+      ]);
+      await pedido(
+        [{ itemMenuId: otro.pizzaId, cantidad: 9, precioUnitario: 1000 }],
+        'ENTREGADO',
+        undefined,
+        otro,
+      );
+      const { platos } = await consultar();
+      expect(platos.map((p) => [p.nombre, p.categoria?.nombre])).toEqual([
+        ['Pizza', 'Principales'],
+        ['Agua', 'Bebidas'],
+      ]);
+      expect(platos[1]?.categoria?.id).toBe(bebidas.id);
     });
 
     it('un plato de reventa sin costo cargado queda sin dato', async () => {

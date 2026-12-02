@@ -170,6 +170,7 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
       return {
         itemMenuId: l.itemMenuId,
         nombre: l.nombre,
+        categoria: l.categoria,
         unidades: l.unidades,
         precioPromedio: redondear(precioPromedio, 2),
         costo: costo === null ? null : redondear(costo, 2),
@@ -189,6 +190,7 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
       ventas: deCentavos(totalVentas),
       margen,
       platosSinCosto: platos.length - conCosto.length,
+      diasConVentas: porDiaCentavos.size,
       merma: redondear(totalMerma, 2),
       ocupacion: ids.length
         ? await ocupacion(ctx, ids, desde, hasta, ahora)

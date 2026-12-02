@@ -87,10 +87,16 @@ describe('platos y margen', () => {
   it('divide el costo de la receta por su rendimiento y ordena los platos por unidades', async () => {
     const r = repo();
     r.lineasEntregadas.mockResolvedValue([
-      { itemMenuId: 'sin', nombre: 'Sin receta', unidades: 50, ingresos: 5000 },
+      { itemMenuId: 'sin', nombre: 'Sin receta', categoria: null, unidades: 50, ingresos: 5000 },
       // Rendimiento 4: el repositorio informa el costo por porción (500 / 4 = 125).
-      { itemMenuId: 'tarta', nombre: 'Tarta', unidades: 10, ingresos: 3000 },
-      { itemMenuId: 'agua', nombre: 'Agua', unidades: 20, ingresos: 6000 },
+      {
+        itemMenuId: 'tarta',
+        nombre: 'Tarta',
+        categoria: { id: 'c1', nombre: 'Principales' },
+        unidades: 10,
+        ingresos: 3000,
+      },
+      { itemMenuId: 'agua', nombre: 'Agua', categoria: null, unidades: 20, ingresos: 6000 },
     ]);
     r.costosDePlatos.mockResolvedValue(
       new Map([
@@ -111,6 +117,8 @@ describe('platos y margen', () => {
       margenUnitario: 175,
       margenTotal: 1750,
     });
+    expect(margenPorPlato[2]?.categoria).toEqual({ id: 'c1', nombre: 'Principales' });
+    expect(margenPorPlato[0]?.categoria).toBeNull();
     expect(margenPorPlato[0]).toMatchObject({
       costo: null,
       margenUnitario: null,
@@ -216,8 +224,8 @@ describe('resumen', () => {
   it('margen es null y platosSinCosto cuenta los platos sin costo', async () => {
     const r = repo();
     r.lineasEntregadas.mockResolvedValue([
-      { itemMenuId: 'a', nombre: 'A', unidades: 2, ingresos: 100 },
-      { itemMenuId: 'b', nombre: 'B', unidades: 1, ingresos: 50 },
+      { itemMenuId: 'a', nombre: 'A', categoria: null, unidades: 2, ingresos: 100 },
+      { itemMenuId: 'b', nombre: 'B', categoria: null, unidades: 1, ingresos: 50 },
     ]);
     r.costosDePlatos.mockResolvedValue(new Map());
     const m = await createMetricaService(r, apertura()).consultar(ctx(['metrica.ver']), {}, AHORA);
@@ -228,8 +236,8 @@ describe('resumen', () => {
   it('el margen suma solo los platos con costo', async () => {
     const r = repo();
     r.lineasEntregadas.mockResolvedValue([
-      { itemMenuId: 'a', nombre: 'A', unidades: 2, ingresos: 100 },
-      { itemMenuId: 'b', nombre: 'B', unidades: 1, ingresos: 50 },
+      { itemMenuId: 'a', nombre: 'A', categoria: null, unidades: 2, ingresos: 100 },
+      { itemMenuId: 'b', nombre: 'B', categoria: null, unidades: 1, ingresos: 50 },
     ]);
     r.costosDePlatos.mockResolvedValue(
       new Map([
@@ -240,6 +248,48 @@ describe('resumen', () => {
     const m = await createMetricaService(r, apertura()).consultar(ctx(['metrica.ver']), {}, AHORA);
     expect(m.resumen.actual.margen).toBe(40);
     expect(m.resumen.actual.platosSinCosto).toBe(1);
+  });
+});
+
+describe('días con ventas', () => {
+  it('cuenta los días distintos con pagos en el actual, el anterior y cada sucursal', async () => {
+    const r = repo();
+    r.pagosAprobados.mockImplementation(async (_r, ids, desde) => {
+      const actual = desde === '2026-10-05';
+      if (actual) {
+        return ids.length === 2
+          ? [
+              pago('2026-10-10', 10),
+              pago('2026-10-10', 5),
+              pago('2026-10-11', 20),
+              pago('2026-10-12', 1),
+            ]
+          : ids[0] === 's1'
+            ? [pago('2026-10-10', 10), pago('2026-10-10', 5), pago('2026-10-11', 20)]
+            : [pago('2026-10-12', 1)];
+      }
+      return ids.includes('s1') ? [pago('2026-09-20', 10), pago('2026-09-21', 10)] : [];
+    });
+    const m = await createMetricaService(r, apertura()).consultar(
+      ctx(['metrica.ver', 'sucursal.crear']),
+      {},
+      AHORA,
+    );
+    expect(m.resumen.actual.diasConVentas).toBe(3);
+    expect(m.resumen.anterior?.diasConVentas).toBe(2);
+    expect(m.porSucursal?.[0]?.actual.diasConVentas).toBe(2);
+    expect(m.porSucursal?.[0]?.anterior?.diasConVentas).toBe(2);
+    expect(m.porSucursal?.[1]?.actual.diasConVentas).toBe(1);
+    expect(m.porSucursal?.[1]?.anterior).toBeNull();
+  });
+
+  it('sin pagos es 0', async () => {
+    const m = await createMetricaService(repo(), apertura()).consultar(
+      ctx(['metrica.ver']),
+      {},
+      AHORA,
+    );
+    expect(m.resumen.actual.diasConVentas).toBe(0);
   });
 });
 
