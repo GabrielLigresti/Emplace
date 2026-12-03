@@ -154,6 +154,33 @@ describe('métricas (CU-19)', () => {
     });
   });
 
+  describe('día operativo', () => {
+    it('un pago antes de las 6:00 del día siguiente a hasta entra; antes de las 6:00 de desde no', async () => {
+      // hasta = 7: las 05:30 del 8 (08:30 UTC) todavía es el día 7.
+      await pago(100, '2026-10-08T08:30:00Z');
+      // Las 06:00 del 8 ya es otro día.
+      await pago(7000, '2026-10-08T09:00:00Z');
+      // desde = 1: las 05:30 del 1 es del 30 de septiembre.
+      await pago(9000, '2026-10-01T08:30:00Z');
+      // Las 06:00 del 1 entra.
+      await pago(10, '2026-10-01T09:00:00Z');
+      const { ventas } = await consultar();
+      expect(ventas.porDia).toEqual([
+        { fecha: '2026-10-01', monto: 10 },
+        { fecha: '2026-10-07', monto: 100 },
+      ]);
+    });
+
+    it('las ventas de platos usan el mismo rango', async () => {
+      const lineas = [{ itemMenuId: e.pizzaId, cantidad: 1, precioUnitario: 10 }];
+      await pedido(lineas, 'ENTREGADO', '2026-10-08T08:30:00Z');
+      await pedido(lineas, 'ENTREGADO', '2026-10-08T09:00:00Z');
+      await pedido(lineas, 'ENTREGADO', '2026-10-01T08:30:00Z');
+      const { platos } = await consultar();
+      expect(platos.reduce((n, p) => n + p.unidades, 0)).toBe(1);
+    });
+  });
+
   describe('platos y margen', () => {
     it('cuenta solo pedidos ENTREGADO, calcula el margen y deja los platos sin costo al final', async () => {
       const harina = await prisma.componenteInventario.findFirstOrThrow({

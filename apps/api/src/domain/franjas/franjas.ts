@@ -63,6 +63,24 @@ export function sumarDias(fecha: string, dias: number): string {
   return new Date(Date.UTC(anio, mes - 1, dia + dias)).toISOString().slice(0, 10);
 }
 
+// Día operativo: una cena de las 23:00 se paga pasada la medianoche y sigue
+// siendo del día que abrió. Un instante antes de esta hora (Argentina) cuenta
+// para el día anterior; a la hora en punto ya es el día nuevo.
+export const HORA_CORTE_DIA_OPERATIVO = 6;
+
+// Día operativo (AAAA-MM-DD) al que pertenece un instante.
+export function diaOperativoDe(instante: Date): string {
+  const hora = new Date(instante.getTime() - DESFASE_ARGENTINA_H * 3_600_000).getUTCHours();
+  const dia = fechaDe(instante);
+  return hora < HORA_CORTE_DIA_OPERATIVO ? sumarDias(dia, -1) : dia;
+}
+
+// Instante en que arranca el día operativo `fecha`: las 06:00 de Argentina.
+export function inicioDeDiaOperativo(fecha: string): Date {
+  const [anio, mes, dia] = partes(fecha);
+  return new Date(Date.UTC(anio, mes - 1, dia, HORA_CORTE_DIA_OPERATIVO + DESFASE_ARGENTINA_H));
+}
+
 // Desde hoy hasta DIAS_ANTICIPACION_RESERVA días después, inclusive. Las
 // fechas AAAA-MM-DD se comparan como texto.
 export function esFechaReservable(fecha: string, ahora: Date): boolean {

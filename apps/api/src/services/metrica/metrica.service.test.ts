@@ -465,3 +465,26 @@ describe('días de cierre', () => {
     expect(m.diasCierre).toEqual([]);
   });
 });
+
+describe('día operativo', () => {
+  it('un pago del lunes a las 02:00 cuenta para el domingo y el lunes de Palermo queda sin ventas', async () => {
+    const r = repo();
+    r.diasCierreDe.mockResolvedValue([{ sucursalId: 's2', diasCierre: ['LUNES'] }]);
+    r.pagosAprobados.mockImplementation(async (_r, _ids, desde) =>
+      desde === '2026-10-05'
+        ? [
+            // Domingo 11 a las 23:00 y lunes 12 a las 02:00 (hora de Argentina).
+            { fecha: new Date('2026-10-12T02:00:00Z'), monto: 10 },
+            { fecha: new Date('2026-10-12T05:00:00Z'), monto: 5 },
+          ]
+        : [],
+    );
+    const m = await createMetricaService(r, apertura()).consultar(
+      ctx(['metrica.ver'], [PALERMO]),
+      { sucursalId: 's2' },
+      AHORA,
+    );
+    expect(m.ventas.porDia).toEqual([{ fecha: '2026-10-11', monto: 15 }]);
+    expect(m.diasCierre).toEqual(['LUNES']);
+  });
+});

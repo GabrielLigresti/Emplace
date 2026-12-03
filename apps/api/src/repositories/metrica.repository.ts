@@ -1,7 +1,7 @@
 import type { DiaSemana, MotivoMerma, Referencia } from '@pgim/shared';
 import { costoTotal, costoUnitario } from '../domain/receta/receta';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
-import { sumarDias } from '../domain/franjas/franjas';
+import { inicioDeDiaOperativo, sumarDias } from '../domain/franjas/franjas';
 import { inicioDeDiaArgentina } from '../lib/dia-argentina';
 import { aHora } from '../lib/hora';
 import { prisma } from '../lib/prisma';
@@ -82,7 +82,10 @@ export const metricaRepository: MetricaRepository = {
     const filas = await prisma.pago.findMany({
       where: {
         estado: 'APROBADO',
-        fecha: { gte: inicioDeDia(desde), lt: inicioDeDia(sumarDias(hasta, 1)) },
+        fecha: {
+          gte: inicioDeDiaOperativo(desde),
+          lt: inicioDeDiaOperativo(sumarDias(hasta, 1)),
+        },
         cuentaMesa: { reserva: { sucursalId: { in: sucursalIds }, sucursal: { restauranteId } } },
       },
       select: { fecha: true, monto: true },
@@ -99,7 +102,11 @@ export const metricaRepository: MetricaRepository = {
           estado: 'ENTREGADO',
           sucursalId: { in: sucursalIds },
           sucursal: { restauranteId },
-          creadoEn: { gte: inicioDeDia(desde), lt: inicioDeDia(sumarDias(hasta, 1)) },
+          // Mismo día operativo que las ventas, para que margen y ventas coincidan.
+          creadoEn: {
+            gte: inicioDeDiaOperativo(desde),
+            lt: inicioDeDiaOperativo(sumarDias(hasta, 1)),
+          },
         },
       },
       _sum: { cantidad: true },

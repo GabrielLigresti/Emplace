@@ -17,7 +17,7 @@ import {
   type Referencia,
 } from '@pgim/shared';
 import { capacidadDeFranja, horasDeFranja } from '../../domain/capacidad/capacidad';
-import { fechaDe, sumarDias } from '../../domain/franjas/franjas';
+import { diaOperativoDe, fechaDe, sumarDias } from '../../domain/franjas/franjas';
 import {
   progresoDatos,
   semanaSiguiente,
@@ -172,7 +172,7 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
 
     const porDiaCentavos = new Map<string, number>();
     for (const p of pagos) {
-      const dia = fechaDe(p.fecha);
+      const dia = diaOperativoDe(p.fecha);
       porDiaCentavos.set(dia, (porDiaCentavos.get(dia) ?? 0) + aCentavos(p.monto));
     }
     const totalVentas = [...porDiaCentavos.values()].reduce((a, b) => a + b, 0);
