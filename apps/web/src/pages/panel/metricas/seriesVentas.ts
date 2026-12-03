@@ -8,7 +8,7 @@ export interface Serie {
   color: string;
   // Período anterior: punteada, no cuenta para el mejor día ni para la banda "sin ventas".
   referencia?: boolean;
-  // Mismo largo que el período; `monto: null` en los días sin pagos (`cerrado` si la sucursal no abría).
+  // Mismo largo que el período; `monto: null` en los días sin pagos (`cerrado` si la sucursal no abría; la serie de referencia nunca lo marca).
   dias: DiaConVenta[];
 }
 
@@ -47,7 +47,9 @@ export function construirSeries(m: Metricas, sucursalId: string): Serie[] {
         m.periodoAnterior.desde,
         m.periodoAnterior.hasta,
         m.ventas.porDiaAnterior,
-        m.diasCierre,
+        // Sin días de cierre: la serie se alinea por posición con el período actual, y sus
+        // fechas caen en otro día de la semana; sus días sin pagos se leen "sin ventas".
+        [],
       ),
     },
   ];
