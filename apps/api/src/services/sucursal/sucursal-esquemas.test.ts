@@ -94,11 +94,24 @@ describe('primerHuecoLibre', () => {
     ).toEqual({ horaInicio: '', horaFin: '' });
   });
 
-  it('con el hueco hasta medianoche termina en 00:00 y sin servicios propone desde 00:00', () => {
+  it('con el hueco hasta medianoche termina en 00:00 y sin servicios propone desde las 6:00', () => {
     expect(primerHuecoLibre([{ horaInicio: '00:00', horaFin: '22:00' }])).toEqual({
       horaInicio: '22:00',
       horaFin: '00:00',
     });
-    expect(primerHuecoLibre([])).toEqual({ horaInicio: '00:00', horaFin: '04:00' });
+    expect(primerHuecoLibre([])).toEqual({ horaInicio: '06:00', horaFin: '10:00' });
+  });
+
+  it('con Almuerzo y Cena por defecto propone la mañana, y la madrugada solo si no queda otro hueco', () => {
+    expect(
+      primerHuecoLibre([
+        { horaInicio: '12:00', horaFin: '16:00' },
+        { horaInicio: '20:00', horaFin: '00:00' },
+      ]),
+    ).toEqual({ horaInicio: '06:00', horaFin: '10:00' });
+    expect(primerHuecoLibre([{ horaInicio: '06:00', horaFin: '00:00' }])).toEqual({
+      horaInicio: '00:00',
+      horaFin: '04:00',
+    });
   });
 });

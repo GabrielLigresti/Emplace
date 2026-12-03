@@ -3,7 +3,8 @@ import { barrioSchema, type Barrio } from './barrios';
 import {
   esHoraValida,
   horaSchema,
-  minutosFin, minutosInicio,
+  minutosFin,
+  minutosInicio,
   nombreSchema,
   type Referencia,
 } from './comun';
@@ -103,7 +104,8 @@ export const franjaServicioInputSchema = z
       ctx.issues.push({
         code: 'custom',
         input: f,
-        message: 'Cada servicio tiene que cubrir al menos una hora completa, por ejemplo de 12:00 a 13:00',
+        message:
+          'Cada servicio tiene que cubrir al menos una hora completa, por ejemplo de 12:00 a 13:00',
         path: ['horaFin'],
       });
     }
@@ -115,7 +117,8 @@ const aHora = (minutos: number) =>
   `${String(Math.floor(minutos / 60) % 24).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}`;
 
 // Primer hueco de al menos una hora completa entre los servicios cargados, para
-// proponer el de un servicio nuevo (hasta 4 h). Sin hueco devuelve horas vacías.
+// proponer el de un servicio nuevo (hasta 4 h). Se busca desde las 6:00 y la
+// madrugada queda como último recurso. Sin hueco devuelve horas vacías.
 export function primerHuecoLibre(
   franjas: readonly Pick<FranjaServicio, 'horaInicio' | 'horaFin'>[],
 ): { horaInicio: string; horaFin: string } {
@@ -123,14 +126,17 @@ export function primerHuecoLibre(
     .filter((f) => esHoraValida(f.horaInicio) && esHoraValida(f.horaFin))
     .map((f) => [minutosInicio(f.horaInicio), minutosFin(f.horaFin)] as const)
     .sort((a, b) => a[0] - b[0]);
-  let libreDesde = 0;
-  for (const [inicio, fin] of [...ocupados, [24 * 60, 24 * 60] as const]) {
-    const desde = Math.ceil(libreDesde / 60) * 60;
-    const hasta = inicio === 24 * 60 ? inicio : Math.floor(inicio / 60) * 60;
-    if (hasta - desde >= 60) {
-      return { horaInicio: aHora(desde), horaFin: aHora(Math.min(hasta, desde + 4 * 60)) };
+  for (const comienzo of [6 * 60, 0]) {
+    let libreDesde = comienzo;
+    for (const [inicio, fin] of [...ocupados, [24 * 60, 24 * 60] as const]) {
+      if (fin <= libreDesde) continue;
+      const desde = Math.ceil(libreDesde / 60) * 60;
+      const hasta = inicio === 24 * 60 ? inicio : Math.floor(inicio / 60) * 60;
+      if (hasta - desde >= 60) {
+        return { horaInicio: aHora(desde), horaFin: aHora(Math.min(hasta, desde + 4 * 60)) };
+      }
+      libreDesde = Math.max(libreDesde, fin);
     }
-    libreDesde = Math.max(libreDesde, fin);
   }
   return { horaInicio: '', horaFin: '' };
 }
