@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 import type { Metricas } from '@pgim/shared';
 import { diasSemanaCerrados, diasSinVentas, veredicto } from './lectura';
 

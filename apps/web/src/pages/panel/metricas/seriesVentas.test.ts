@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 import { diaSinVentas, hayDiasSinVentas, type Serie } from './seriesVentas';
 
 const serie = (id: string, dias: Serie['dias'], referencia = false): Serie => ({

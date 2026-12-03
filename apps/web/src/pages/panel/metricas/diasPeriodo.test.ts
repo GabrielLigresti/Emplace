@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 import { completarDias } from './diasPeriodo';
 
 // 2026-11-02 es lunes.
