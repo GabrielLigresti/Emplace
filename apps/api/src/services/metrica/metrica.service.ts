@@ -242,18 +242,17 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
       }
       const ids = seleccion.map((s) => s.id);
       const anterior = periodoAnterior(periodo.desde, periodo.hasta);
-      const cierres = ids.length ? await repo.diasCierreDe(ctx.restauranteId, ids) : [];
+      const [cierres, actual, previo] = await Promise.all([
+        ids.length ? repo.diasCierreDe(ctx.restauranteId, ids) : Promise.resolve([]),
+        calcularPeriodo(ctx, ids, periodo.desde, periodo.hasta, ahora),
+        calcularPeriodo(ctx, ids, anterior.desde, anterior.hasta, ahora),
+      ]);
       const cierreDe = (id: string): DiaSemana[] =>
         cierres.find((c) => c.sucursalId === id)?.diasCierre ?? [];
       // El total cierra un día solo si cierran todas las sucursales de la selección.
       const diasCierre = ids.length
         ? DIAS_SEMANA.filter((d) => ids.every((id) => cierreDe(id).includes(d)))
         : [];
-
-      const [actual, previo] = await Promise.all([
-        calcularPeriodo(ctx, ids, periodo.desde, periodo.hasta, ahora),
-        calcularPeriodo(ctx, ids, anterior.desde, anterior.hasta, ahora),
-      ]);
 
       // Desglose: una tanda de consultas por sucursal y período. Si el total
       // pasa a ser lento, acá es donde se agrupa en el repositorio.
