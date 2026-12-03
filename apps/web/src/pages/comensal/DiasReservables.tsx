@@ -58,13 +58,17 @@ export function DiasReservables({
     >
       {dias.map((fecha) => {
         const activo = fecha === elegido;
+        // El nombre accesible empieza con el texto visible ("jue 10"), para quien
+        // lo elige por voz, y suma la fecha completa.
+        const texto = textoDia(fecha, hoy);
+        const completo = formatoDiaRelativo(fecha, hoy);
         return (
           <button
             key={fecha}
             type="button"
             role="radio"
             aria-checked={activo}
-            aria-label={formatoDiaRelativo(fecha, hoy)}
+            aria-label={completo.startsWith(texto) ? completo : `${texto}, ${completo}`}
             tabIndex={activo ? 0 : -1}
             data-fecha={fecha}
             onClick={() => onElegir(fecha)}
@@ -74,7 +78,7 @@ export function DiasReservables({
                 : 'border-line-strong bg-surface text-text hover:bg-panel'
             }`}
           >
-            {textoDia(fecha, hoy)}
+            {texto}
           </button>
         );
       })}

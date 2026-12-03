@@ -204,6 +204,11 @@ export function ReservarPage() {
           hoy={hoy}
           onElegir={(f) => cambiarDatos(() => setElegida(f))}
         />
+        {cartaLista && dias.length === 0 && (
+          <p className="rounded-panel border border-line bg-surface p-4 text-sm text-meta">
+            Esta sucursal no tiene días disponibles para reservar.
+          </p>
+        )}
       </section>
       <div className="mb-5 max-w-48">
         <Campo etiqueta="Personas">

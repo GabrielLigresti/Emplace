@@ -40,6 +40,13 @@ describe('franjaServicioInputSchema', () => {
     expect(r.error?.issues.map((i) => i.message)).toEqual(['Ingresá la hora']);
   });
 
+  it('con una hora mal escrita pide una hora válida, con un solo mensaje', () => {
+    const r = franja('25:00', '13:00');
+    expect(r.error?.issues.map((i) => i.message)).toEqual([
+      'Ingresá una hora válida, por ejemplo 21:30',
+    ]);
+  });
+
   it('con el fin igual o anterior al inicio avisa que el fin tiene que ser posterior', () => {
     for (const [i, f] of [
       ['14:00', '12:00'],
