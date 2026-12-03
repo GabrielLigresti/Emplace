@@ -19,7 +19,13 @@ import { veredicto } from './metricas/lectura';
 import { ParteDelPeriodo } from './metricas/ParteDelPeriodo';
 import { PlatosPanel } from './metricas/PlatosPanel';
 import { SemanaQueViene } from './metricas/SemanaQueViene';
-import { construirSeries, hayDiasSinVentas, mejorPunto, type Serie } from './metricas/seriesVentas';
+import {
+  construirSeries,
+  hayDiasCerrados,
+  hayDiasSinVentas,
+  mejorPunto,
+  type Serie,
+} from './metricas/seriesVentas';
 import { useMetricas } from './metricas/useMetricas';
 import { useVerComoTabla } from './metricas/VerComoTabla';
 
@@ -310,7 +316,11 @@ function Contenido({
           {hayVentas ? (
             <>
               {!tablaVentas.tabular && (
-                <Leyenda series={series} conBanda={hayDiasSinVentas(series)} />
+                <Leyenda
+                  series={series}
+                  conBanda={hayDiasSinVentas(series)}
+                  conCerrado={hayDiasCerrados(series)}
+                />
               )}
               {tablaVentas.tabular ? (
                 <TablaVentas series={series} />
@@ -336,8 +346,16 @@ function Contenido({
 }
 
 // Qué es cada línea del gráfico, con su muestra de trazo (sólida o punteada), y la banda de los
-// días sin ventas si hay alguno.
-function Leyenda({ series, conBanda }: { series: Serie[]; conBanda: boolean }) {
+// días sin ventas y la de los días cerrados, si hay alguno.
+function Leyenda({
+  series,
+  conBanda,
+  conCerrado,
+}: {
+  series: Serie[];
+  conBanda: boolean;
+  conCerrado: boolean;
+}) {
   return (
     <ul className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-meta">
       {series.map((s) => (
@@ -354,6 +372,20 @@ function Leyenda({ series, conBanda }: { series: Serie[]; conBanda: boolean }) {
         <li className="flex items-center gap-1.5">
           <span aria-hidden className="h-3 w-4 rounded-sm border border-line bg-panel" />
           Sin ventas registradas
+        </li>
+      )}
+      {conCerrado && (
+        <li className="flex items-center gap-1.5">
+          {/* Misma trama que la banda del gráfico (la del SVG está a 45 grados). */}
+          <span
+            aria-hidden
+            className="h-3 w-4 rounded-sm border border-line bg-panel"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(135deg, transparent 0 3px, var(--color-line-strong) 3px 4.5px)',
+            }}
+          />
+          Cerrado
         </li>
       )}
     </ul>

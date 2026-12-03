@@ -1,5 +1,6 @@
 import type { Metricas } from '@pgim/shared';
 import { cantidadDias, completarDias, type DiaConVenta } from './diasPeriodo';
+import { formatoPesosEnteros } from '../../../lib/formato';
 
 export interface Serie {
   id: string;
@@ -91,4 +92,34 @@ export function diaSinVentas(series: Serie[], i: number): boolean {
 // Hay días sin ventas registradas en todas las series del período: el gráfico los marca con una banda.
 export function hayDiasSinVentas(series: Serie[]): boolean {
   return (series.find((s) => !s.referencia)?.dias ?? []).some((_, i) => diaSinVentas(series, i));
+}
+
+// Un día es "cerrado" si todas las series del período lo marcan así: ninguna sucursal abría ni
+// vendió. El gráfico lo dibuja con una banda rayada, distinta de la de "sin ventas registradas".
+export function diaCerrado(series: Serie[], i: number): boolean {
+  const principales = series.filter((s) => !s.referencia);
+  return principales.length > 0 && principales.every((s) => s.dias[i]?.cerrado === true);
+}
+
+export function hayDiasCerrados(series: Serie[]): boolean {
+  return (series.find((s) => !s.referencia)?.dias ?? []).some((_, i) => diaCerrado(series, i));
+}
+
+// Lo que se dice de una serie en un día, para el aviso y el lector de pantalla: el monto, "sin
+// ventas" o que la sucursal no abrió. Un día cerrado no lleva el nombre de la serie aparte
+// ("Este período cerrado" se leería como que el período terminó).
+export function descripcionDia(
+  serie: Serie,
+  dia: DiaConVenta | undefined,
+): { nombre: string | null; valor: string } {
+  if (dia?.monto == null && dia?.cerrado) {
+    return {
+      nombre: null,
+      valor: serie.id === 'actual' ? 'Sucursal cerrada' : `${serie.nombre} cerrada`,
+    };
+  }
+  return {
+    nombre: serie.nombre,
+    valor: dia?.monto != null ? formatoPesosEnteros(dia.monto) : 'sin ventas',
+  };
 }

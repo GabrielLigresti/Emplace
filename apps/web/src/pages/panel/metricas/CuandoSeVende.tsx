@@ -28,7 +28,7 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
           Con un período tan corto, cada día de la semana tiene una sola muestra.
         </p>
       )}
-      <ul className="mt-3 grid flex-1 grid-cols-7 gap-1.5">
+      <ul className="mt-3 grid flex-1 grid-cols-7 gap-1 sm:gap-1.5">
         {promedios.map((promedio, i) => {
           const mejor = i === indiceMejor;
           const alto = promedio !== null && maximo > 0 ? Math.max((promedio / maximo) * 100, 2) : 0;
@@ -53,7 +53,7 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
                     style={promedio === null ? undefined : { bottom: `calc(${alto}% + 4px)` }}
                   >
                     {cerrado ? (
-                      <span className="rounded-control bg-panel px-1 font-medium text-meta">
+                      <span className="rounded-control bg-panel px-0.5 text-[11px] font-medium tracking-tight text-meta sm:px-1 sm:text-xs sm:tracking-normal">
                         Cerrado
                       </span>
                     ) : promedio === null ? (

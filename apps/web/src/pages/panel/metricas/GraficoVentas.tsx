@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { formatoFecha, formatoPesosEnteros } from '../../../lib/formato';
 import { fechaConDia, type DiaConVenta } from './diasPeriodo';
-import { diaSinVentas, mejorPunto, type Serie } from './seriesVentas';
+import { descripcionDia, diaCerrado, diaSinVentas, mejorPunto, type Serie } from './seriesVentas';
 import { useAncho } from './useAncho';
 
 const MARGEN = { arriba: 28, derecha: 12, abajo: 26, izquierda: 62 };
@@ -24,9 +24,6 @@ function marcaEje(valor: number): string {
   if (valor >= 1000) return `$ ${unDecimal.format(valor / 1000)} mil`;
   return `$ ${unDecimal.format(valor)}`;
 }
-// Lo que se dice de un día: el monto, "cerrado" o "sin ventas".
-const textoMonto = (d: DiaConVenta | undefined) =>
-  d?.monto != null ? formatoPesosEnteros(d.monto) : d?.cerrado ? 'cerrado' : 'sin ventas';
 const diaCorto = (fecha: string) => formatoFecha(fecha).slice(0, 5);
 
 // Marcas del eje vertical: cuatro tramos con un tope "redondo" por encima del máximo.
@@ -91,12 +88,14 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
   const y = (monto: number) => MARGEN.arriba + altoInterior * (1 - monto / tope);
 
   // Días sin pagos en todas las series del período: banda de fondo.
-  // Un día cerrado sin pagos corta la línea pero no lleva banda.
-  const sinVentas = tramos(n, (i) => diaSinVentas(series, i));
-  const bandas = sinVentas.map(([a, b]) => ({
-    izq: Math.max(x(a) - paso / 2, MARGEN.izquierda),
-    der: Math.min(x(b) + paso / 2, ancho - MARGEN.derecha),
-  }));
+  // Los días cerrados sin pagos llevan otra banda, rayada, para distinguirlos de los anteriores.
+  const aBandas = (cumple: (i: number) => boolean) =>
+    tramos(n, cumple).map(([a, b]) => ({
+      izq: Math.max(x(a) - paso / 2, MARGEN.izquierda),
+      der: Math.min(x(b) + paso / 2, ancho - MARGEN.derecha),
+    }));
+  const bandas = aBandas((i) => diaSinVentas(series, i));
+  const bandasCerrado = aBandas((i) => diaCerrado(series, i));
 
   const pasoX = pasoEjeX(n, ancho < 480);
   const indicesX = Array.from({ length: Math.ceil(n / pasoX) }, (_, k) => k * pasoX);
@@ -145,8 +144,8 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
   const textoDia = dia
     ? `${fechaConDia(dia.fecha)}: ${series
         .map((s) => {
-          const d = s.dias[activo!];
-          return `${s.nombre} ${textoMonto(d)}`;
+          const { nombre, valor } = descripcionDia(s, s.dias[activo!]);
+          return nombre ? `${nombre} ${valor}` : valor;
         })
         .join(', ')}`
     : '';
@@ -197,6 +196,28 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
           setTeclado(false);
         }}
       >
+        <defs>
+          <pattern
+            id="franja-cerrado"
+            width={5}
+            height={5}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width={5} height={5} fill="var(--color-panel)" />
+            <line x1={0} y1={0} x2={0} y2={5} stroke="var(--color-line-strong)" strokeWidth={1.5} />
+          </pattern>
+        </defs>
+        {bandasCerrado.map((b, i) => (
+          <rect
+            key={`c${i}`}
+            x={b.izq}
+            y={MARGEN.arriba}
+            width={Math.max(b.der - b.izq, 0)}
+            height={altoInterior}
+            fill="url(#franja-cerrado)"
+          />
+        ))}
         {bandas.map((b, i) => (
           <rect
             key={i}
@@ -315,14 +336,15 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
             <span className="text-meta">{fechaConDia(dia.fecha)}</span>
             {series.map((s) => {
               const monto = s.dias[activo!]?.monto;
+              const { nombre, valor } = descripcionDia(s, s.dias[activo!]);
               return (
                 <span key={s.id}>
                   {' · '}
-                  <span className="text-meta">{s.nombre}</span>{' '}
+                  {nombre && <span className="text-meta">{nombre} </span>}
                   <span
                     className={`tabular-nums ${monto == null ? 'text-meta' : 'font-semibold text-ink'}`}
                   >
-                    {textoMonto(s.dias[activo!])}
+                    {valor}
                   </span>
                 </span>
               );
@@ -441,11 +463,17 @@ export function TablaVentas({ series }: { series: Serie[] }) {
                       key={s.id}
                       className={`h-11 px-2 text-right tabular-nums sm:h-9 ${cerrado ? 'bg-panel font-medium text-meta' : monto == null ? 'text-meta' : ''}`}
                     >
-                      {cerrado
-                        ? 'Cerrado'
-                        : monto == null
-                          ? SIN_VENTAS
-                          : formatoPesosEnteros(monto)}
+                      {cerrado ? (
+                        'Cerrado'
+                      ) : monto == null ? (
+                        <>
+                          {/* En celular la frase completa parte la celda en dos renglones. */}
+                          <span className="sm:hidden">Sin ventas</span>
+                          <span className="hidden sm:inline">{SIN_VENTAS}</span>
+                        </>
+                      ) : (
+                        formatoPesosEnteros(monto)
+                      )}
                     </td>
                   );
                 })}
