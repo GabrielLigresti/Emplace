@@ -60,6 +60,11 @@ export interface MetricaRepository {
     desde: string,
     hasta: string,
   ): Promise<DatosOcupacion[]>;
+  // Días de cierre vigentes de cada sucursal.
+  diasCierreDe(
+    restauranteId: string,
+    sucursalIds: string[],
+  ): Promise<{ sucursalId: string; diasCierre: DiaSemana[] }[]>;
 }
 
 const inicioDeDia = inicioDeDiaArgentina;
@@ -202,5 +207,12 @@ export const metricaRepository: MetricaRepository = {
       capacidadesMesas: s.mesas.map((m) => m.capacidad),
       reservas: s.reservas,
     }));
+  },
+  async diasCierreDe(restauranteId, sucursalIds) {
+    const filas = await prisma.sucursal.findMany({
+      where: { restauranteId, id: { in: sucursalIds } },
+      select: { id: true, diasCierre: true },
+    });
+    return filas.map((s) => ({ sucursalId: s.id, diasCierre: s.diasCierre }));
   },
 };

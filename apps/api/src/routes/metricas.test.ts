@@ -13,6 +13,7 @@ jest.mock('../repositories/metrica.repository', () => ({
     costosDePlatos: jest.fn().mockResolvedValue(new Map()),
     mermaPorMotivo: jest.fn().mockResolvedValue([]),
     datosDeOcupacion: jest.fn().mockResolvedValue([]),
+    diasCierreDe: jest.fn().mockResolvedValue([]),
   },
 }));
 jest.mock('../repositories/apertura.repository', () => ({

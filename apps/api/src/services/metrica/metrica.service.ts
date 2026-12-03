@@ -1,5 +1,6 @@
 import {
   abreEl,
+  DIAS_SEMANA,
   administraModulo,
   errorDePeriodo,
   hoyArgentina,
@@ -7,6 +8,7 @@ import {
   resolverPeriodo,
   type CodigoPermiso,
   type ConsultaMetricas,
+  type DiaSemana,
   type FranjaRef,
   type Metricas,
   type PlatoVendido,
@@ -240,6 +242,13 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
       }
       const ids = seleccion.map((s) => s.id);
       const anterior = periodoAnterior(periodo.desde, periodo.hasta);
+      const cierres = ids.length ? await repo.diasCierreDe(ctx.restauranteId, ids) : [];
+      const cierreDe = (id: string): DiaSemana[] =>
+        cierres.find((c) => c.sucursalId === id)?.diasCierre ?? [];
+      // El total cierra un día solo si cierran todas las sucursales de la selección.
+      const diasCierre = ids.length
+        ? DIAS_SEMANA.filter((d) => ids.every((id) => cierreDe(id).includes(d)))
+        : [];
 
       const [actual, previo] = await Promise.all([
         calcularPeriodo(ctx, ids, periodo.desde, periodo.hasta, ahora),
@@ -261,6 +270,7 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
               actual: act.resumen,
               anterior: ant.hayPagos ? ant.resumen : null,
               porDia: act.porDia,
+              diasCierre: DIAS_SEMANA.filter((d) => cierreDe(s.id).includes(d)),
             };
           }),
         );
@@ -272,6 +282,7 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
         alcance: { sucursales: alcance.sucursales, etiquetaTotal: alcance.etiquetaTotal },
         resumen: { actual: actual.resumen, anterior: previo.hayPagos ? previo.resumen : null },
         ventas: { porDia: actual.porDia, porDiaAnterior: previo.porDia },
+        diasCierre,
         porSucursal,
         platos: actual.platos,
         merma: { porMotivo: actual.mermaPorMotivo },

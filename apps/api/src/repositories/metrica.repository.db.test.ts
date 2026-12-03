@@ -467,6 +467,27 @@ describe('métricas (CU-19)', () => {
     });
   });
 
+  describe('días de cierre', () => {
+    it('devuelve los de cada sucursal pedida y nada de otro restaurante', async () => {
+      await new Promise((r) => setTimeout(r, 5)); // el CUIT del escenario sale de Date.now()
+      const otro = await crearEscenario();
+      await prisma.sucursal.update({
+        where: { id: e.sucursalId },
+        data: { diasCierre: ['LUNES', 'MARTES'] },
+      });
+      const palermo = await sucursalNueva('Palermo');
+      expect(
+        await metricaRepository.diasCierreDe(e.restauranteId, [e.sucursalId, palermo.id]),
+      ).toEqual(
+        expect.arrayContaining([
+          { sucursalId: e.sucursalId, diasCierre: ['LUNES', 'MARTES'] },
+          { sucursalId: palermo.id, diasCierre: [] },
+        ]),
+      );
+      expect(await metricaRepository.diasCierreDe(e.restauranteId, [otro.sucursalId])).toEqual([]);
+    });
+  });
+
   describe('período sin datos y aislamiento', () => {
     it('una sucursal sin movimientos devuelve ceros y listas vacías', async () => {
       // Sin servicios activos no hay capacidad contra la cual medir.

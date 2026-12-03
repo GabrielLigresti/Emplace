@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fechaSchema, type Referencia } from './comun';
 import type { MotivoMerma } from './stock';
-import type { FranjaRef } from './sucursal';
+import type { DiaSemana, FranjaRef } from './sucursal';
 
 // Consulta de métricas (CU-19). Las fechas son AAAA-MM-DD de Argentina.
 
@@ -100,6 +100,9 @@ export interface Metricas {
   // `anterior` es null si el período anterior no tuvo pagos aprobados.
   resumen: { actual: ResumenPeriodo; anterior: ResumenPeriodo | null };
   ventas: { porDia: VentaDia[]; porDiaAnterior: VentaDia[] };
+  // Días de la semana en que cierra la selección: los de la sucursal elegida, o
+  // los que cierran todas las del alcance. El período anterior usa los mismos.
+  diasCierre: DiaSemana[];
   // Solo sin sucursalId y con 2 o más sucursales en el alcance; si no, null.
   porSucursal:
     | {
@@ -107,6 +110,7 @@ export interface Metricas {
         actual: ResumenPeriodo;
         anterior: ResumenPeriodo | null;
         porDia: VentaDia[];
+        diasCierre: DiaSemana[];
       }[]
     | null;
   platos: PlatoVendido[];

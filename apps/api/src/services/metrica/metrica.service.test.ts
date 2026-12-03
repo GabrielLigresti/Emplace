@@ -16,6 +16,7 @@ const repo = (): jest.Mocked<MetricaRepository> => ({
   costosDePlatos: jest.fn().mockResolvedValue(new Map()),
   mermaPorMotivo: jest.fn().mockResolvedValue([]),
   datosDeOcupacion: jest.fn().mockResolvedValue([]),
+  diasCierreDe: jest.fn().mockResolvedValue([]),
 });
 const apertura = (): jest.Mocked<AperturaRepository> => ({
   obtenerConfiguracion: jest.fn().mockResolvedValue(null),
@@ -411,5 +412,56 @@ describe('desglose por sucursal', () => {
     expect(porSuc).toEqual({ s1: 50, s2: 0 });
     // 4 cubiertos sobre 88 de capacidad (8 + 80): 4,5 %, no el promedio (25 %).
     expect(m.resumen.actual.ocupacion.porcentaje).toBe(4.5);
+  });
+});
+
+describe('días de cierre', () => {
+  const cierres = (r: ReturnType<typeof repo>) =>
+    r.diasCierreDe.mockResolvedValue([
+      { sucursalId: 's1', diasCierre: ['LUNES', 'MARTES'] },
+      { sucursalId: 's2', diasCierre: ['MARTES', 'DOMINGO'] },
+    ]);
+  const consultar = (
+    r: ReturnType<typeof repo>,
+    consulta: Parameters<ReturnType<typeof createMetricaService>['consultar']>[1] = {},
+  ) =>
+    createMetricaService(r, apertura()).consultar(
+      ctx(['metrica.ver', 'sucursal.crear']),
+      consulta,
+      AHORA,
+    );
+
+  it('el total cierra solo los días en que cierran todas las sucursales', async () => {
+    const r = repo();
+    cierres(r);
+    const m = await consultar(r);
+    expect(m.diasCierre).toEqual(['MARTES']);
+    expect(r.diasCierreDe).toHaveBeenCalledWith('r1', ['s1', 's2']);
+  });
+
+  it('cada sucursal del desglose trae sus propios días de cierre', async () => {
+    const r = repo();
+    cierres(r);
+    const m = await consultar(r);
+    expect(m.porSucursal?.map((x) => x.diasCierre)).toEqual([
+      ['LUNES', 'MARTES'],
+      ['MARTES', 'DOMINGO'],
+    ]);
+  });
+
+  it('con una sucursal elegida, los días son los de esa sucursal', async () => {
+    const r = repo();
+    cierres(r);
+    const m = await consultar(r, { sucursalId: 's2' });
+    expect(m.diasCierre).toEqual(['MARTES', 'DOMINGO']);
+    expect(m.porSucursal).toBeNull();
+    expect(r.diasCierreDe).toHaveBeenCalledWith('r1', ['s2']);
+  });
+
+  it('sin sucursales en el alcance no hay días de cierre', async () => {
+    const r = repo();
+    r.sucursalesActivas.mockResolvedValue([]);
+    const m = await consultar(r);
+    expect(m.diasCierre).toEqual([]);
   });
 });
