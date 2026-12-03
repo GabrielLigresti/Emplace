@@ -8,7 +8,7 @@ export interface Serie {
   color: string;
   // Período anterior: punteada, no cuenta para el mejor día ni para la banda "sin ventas".
   referencia?: boolean;
-  // Mismo largo que el período; `monto: null` en los días sin pagos.
+  // Mismo largo que el período; `monto: null` en los días sin pagos (`cerrado` si la sucursal no abría).
   dias: DiaConVenta[];
 }
 
@@ -28,7 +28,7 @@ export function construirSeries(m: Metricas, sucursalId: string): Serie[] {
       id: s.sucursal.id,
       nombre: s.sucursal.nombre,
       color: COLORES_SUCURSAL[i % COLORES_SUCURSAL.length]!,
-      dias: completarDias(desde, hasta, s.porDia),
+      dias: completarDias(desde, hasta, s.porDia, s.diasCierre),
     }));
   }
   return [
@@ -36,7 +36,7 @@ export function construirSeries(m: Metricas, sucursalId: string): Serie[] {
       id: 'actual',
       nombre: 'Este período',
       color: COLORES_SUCURSAL[0]!,
-      dias: completarDias(desde, hasta, m.ventas.porDia),
+      dias: completarDias(desde, hasta, m.ventas.porDia, m.diasCierre),
     },
     {
       id: 'anterior',
@@ -47,6 +47,7 @@ export function construirSeries(m: Metricas, sucursalId: string): Serie[] {
         m.periodoAnterior.desde,
         m.periodoAnterior.hasta,
         m.ventas.porDiaAnterior,
+        m.diasCierre,
       ),
     },
   ];
@@ -74,10 +75,18 @@ export function mejorPunto(series: Serie[]): MejorPunto | null {
   return mejor;
 }
 
-// Hay días sin pagos en todas las series del período: el gráfico los marca con una banda.
-export function hayDiasSinVentas(series: Serie[]): boolean {
+// Un día es "sin ventas registradas" si ninguna serie del período tuvo pagos y al menos una abría:
+// un día cerrado sin pagos no es una ausencia de ventas.
+export function diaSinVentas(series: Serie[], i: number): boolean {
   const principales = series.filter((s) => !s.referencia);
-  return (principales[0]?.dias ?? []).some((_, i) =>
-    principales.every((s) => s.dias[i]?.monto === null),
+  return (
+    principales.length > 0 &&
+    principales.every((s) => s.dias[i]?.monto === null) &&
+    principales.some((s) => !s.dias[i]?.cerrado)
   );
+}
+
+// Hay días sin ventas registradas en todas las series del período: el gráfico los marca con una banda.
+export function hayDiasSinVentas(series: Serie[]): boolean {
+  return (series.find((s) => !s.referencia)?.dias ?? []).some((_, i) => diaSinVentas(series, i));
 }

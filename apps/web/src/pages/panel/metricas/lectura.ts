@@ -1,4 +1,12 @@
-import type { Metricas, PlatoVendido, ResumenPeriodo, VentaDia } from '@pgim/shared';
+import {
+  abreEl,
+  DIAS_SEMANA as DIAS_DE_LA_SEMANA,
+  type DiaSemana,
+  type Metricas,
+  type PlatoVendido,
+  type ResumenPeriodo,
+  type VentaDia,
+} from '@pgim/shared';
 import { formatoPesosEnteros } from '../../../lib/formato';
 
 // Reglas de lectura de las métricas: funciones puras, sin JSX.
@@ -251,6 +259,29 @@ const diasDelPeriodo = (periodo: { desde: string; hasta: string }) =>
     (Date.parse(`${periodo.hasta}T00:00:00Z`) - Date.parse(`${periodo.desde}T00:00:00Z`)) / MS_DIA,
   ) + 1;
 
+// Días abiertos del período y cuántos de ellos no tuvieron pagos. Un día cerrado sin pagos no es
+// "sin ventas"; uno con pagos cuenta como abierto aunque su día de la semana figure como cerrado.
+// Período lun 02 a dom 08, cierra los lunes, pagos el martes y el miércoles → { abiertos: 6, sinVentas: 4 }
+export function diasSinVentas(
+  periodo: { desde: string; hasta: string },
+  porDia: VentaDia[],
+  diasCierre: readonly DiaSemana[],
+): { abiertos: number; sinVentas: number } {
+  const conPagos = new Set(porDia.filter((d) => d.monto > 0).map((d) => d.fecha));
+  let abiertos = 0;
+  let sinVentas = 0;
+  for (let t = Date.parse(`${periodo.desde}T00:00:00Z`); ; t += MS_DIA) {
+    const fecha = new Date(t).toISOString().slice(0, 10);
+    if (fecha > periodo.hasta) break;
+    if (conPagos.has(fecha)) abiertos += 1;
+    else if (abreEl(diasCierre, fecha)) {
+      abiertos += 1;
+      sinVentas += 1;
+    }
+  }
+  return { abiertos, sinVentas };
+}
+
 const SIN_ALERTAS: ParteVeredicto = { texto: 'Sin alertas en margen, merma ni ocupación.' };
 
 export interface Veredicto {
@@ -278,7 +309,6 @@ export function veredicto(m: Metricas, vista: VistaVeredicto): Veredicto {
   const todas = vista.sucursalId === null && m.porSucursal !== null;
   const { actual, anterior } = m.resumen;
   const dias = diasDelPeriodo(m.periodoAnterior);
-  const diasPeriodo = diasDelPeriodo(m.periodo);
   const comparacion = anterior ? cambioVentasPorDia(actual, anterior) : null;
 
   const sujeto = todas
@@ -303,9 +333,10 @@ export function veredicto(m: Metricas, vista: VistaVeredicto): Veredicto {
   ];
 
   const detalle: ParteVeredicto[] = [];
-  if (actual.diasConVentas < diasPeriodo) {
+  const sinPagos = diasSinVentas(m.periodo, m.ventas.porDia, m.diasCierre);
+  if (sinPagos.sinVentas > 0) {
     detalle.push({
-      texto: `${diasPeriodo - actual.diasConVentas} de ${diasPeriodo} días sin ventas registradas.`,
+      texto: `${sinPagos.sinVentas} de ${sinPagos.abiertos} días sin ventas registradas.`,
     });
   }
 
@@ -487,4 +518,13 @@ export function promedioPorDiaSemana(porDia: VentaDia[]): (number | null)[] {
     cuentas[indice]! += 1;
   }
   return sumas.map((suma, i) => (cuentas[i]! > 0 ? suma / cuentas[i]! : null));
+}
+
+// Qué días de la semana (lunes a domingo) se muestran como "Cerrado": los de cierre sin ventas
+// en el período. Si un día de cierre tiene pagos (historial reclasificado), la venta gana.
+export function diasSemanaCerrados(
+  promedios: (number | null)[],
+  diasCierre: readonly DiaSemana[],
+): boolean[] {
+  return promedios.map((p, i) => p === null && diasCierre.includes(DIAS_DE_LA_SEMANA[i]!));
 }

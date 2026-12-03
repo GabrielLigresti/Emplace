@@ -1,19 +1,32 @@
-import type { VentaDia } from '@pgim/shared';
+import { abreEl, type DiaSemana, type VentaDia } from '@pgim/shared';
 import { sumarDias } from '../../../lib/formato';
 
 // Un día del período: `monto` es null si no hubo pagos ("sin ventas registradas", no un cero).
+// `cerrado` es que la sucursal no abre ese día de la semana y no hubo pagos: no es "sin ventas".
 export interface DiaConVenta {
   fecha: string;
   monto: number | null;
+  cerrado: boolean;
 }
 
-// La API omite los días sin ventas: se completan con null, uno por día del período.
-export function completarDias(desde: string, hasta: string, porDia: VentaDia[]): DiaConVenta[] {
+// La API omite los días sin ventas: se completan con null, uno por día del período. Un día con
+// pagos nunca es cerrado, aunque su día de la semana figure como de cierre (historial reclasificado).
+export function completarDias(
+  desde: string,
+  hasta: string,
+  porDia: VentaDia[],
+  diasCierre: readonly DiaSemana[] = [],
+): DiaConVenta[] {
   const montos = new Map(porDia.map((d) => [d.fecha, d.monto]));
   const dias: DiaConVenta[] = [];
   for (let fecha = desde; fecha <= hasta; fecha = sumarDias(fecha, 1)) {
     const monto = montos.get(fecha);
-    dias.push({ fecha, monto: monto !== undefined && monto > 0 ? monto : null });
+    const conVentas = monto !== undefined && monto > 0;
+    dias.push({
+      fecha,
+      monto: conVentas ? monto : null,
+      cerrado: !conVentas && !abreEl(diasCierre, fecha),
+    });
   }
   return dias;
 }

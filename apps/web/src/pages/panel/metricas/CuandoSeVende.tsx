@@ -2,7 +2,7 @@ import type { Metricas } from '@pgim/shared';
 import { Panel } from '../../../components/ui';
 import { formatoCifraCorta, formatoPesosEnteros } from '../../../lib/formato';
 import { DIAS_SEMANA, DIAS_SEMANA_CORTO, cantidadDias } from './diasPeriodo';
-import { promedioPorDiaSemana } from './lectura';
+import { diasSemanaCerrados, promedioPorDiaSemana } from './lectura';
 
 const ALTO_BARRAS = 72;
 const decimal = (valor: number) =>
@@ -11,6 +11,7 @@ const decimal = (valor: number) =>
 // Promedio de ventas por día de la semana (solo los días con ventas) y ocupación por servicio.
 export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: string }) {
   const promedios = promedioPorDiaSemana(m.ventas.porDia);
+  const cerrados = diasSemanaCerrados(promedios, m.diasCierre);
   const maximo = Math.max(...promedios.map((p) => p ?? 0), 0);
   const indiceMejor = maximo > 0 ? promedios.indexOf(maximo) : -1;
   const { porFranja } = m.resumen.actual.ocupacion;
@@ -19,7 +20,8 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
   return (
     <Panel titulo="Cuándo se vende" className={className}>
       <p className="-mt-2 text-xs leading-[17px] text-meta">
-        Promedio de ventas por día de la semana, en pesos y sin contar los días sin ventas
+        Promedio de ventas por día de la semana, en pesos y sin contar los días sin ventas ni los de
+        cierre
       </p>
       {periodoCorto && (
         <p className="mt-1 text-xs leading-[17px] text-meta">
@@ -30,7 +32,8 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
         {promedios.map((promedio, i) => {
           const mejor = i === indiceMejor;
           const alto = promedio !== null && maximo > 0 ? Math.max((promedio / maximo) * 100, 2) : 0;
-          const detalle = `${DIAS_SEMANA[i]}: ${promedio === null ? 'sin ventas' : `${formatoPesosEnteros(promedio)} de promedio`}`;
+          const cerrado = cerrados[i]!;
+          const detalle = `${DIAS_SEMANA[i]}: ${cerrado ? 'cerrado' : promedio === null ? 'sin ventas' : `${formatoPesosEnteros(promedio)} de promedio`}`;
           return (
             <li
               key={DIAS_SEMANA[i]}
@@ -49,7 +52,15 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
                     className={`absolute left-1/2 w-max -translate-x-1/2 text-center tabular-nums ${promedio === null ? 'bottom-0' : 'whitespace-nowrap'}`}
                     style={promedio === null ? undefined : { bottom: `calc(${alto}% + 4px)` }}
                   >
-                    {promedio === null ? '—' : formatoCifraCorta(promedio)}
+                    {cerrado ? (
+                      <span className="rounded-control bg-panel px-1 font-medium text-meta">
+                        Cerrado
+                      </span>
+                    ) : promedio === null ? (
+                      '—'
+                    ) : (
+                      formatoCifraCorta(promedio)
+                    )}
                   </span>
                   {alto > 0 && (
                     <span

@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { formatoFecha, formatoPesosEnteros } from '../../../lib/formato';
 import { fechaConDia, type DiaConVenta } from './diasPeriodo';
-import { mejorPunto, type Serie } from './seriesVentas';
+import { diaSinVentas, mejorPunto, type Serie } from './seriesVentas';
 import { useAncho } from './useAncho';
 
 const MARGEN = { arriba: 28, derecha: 12, abajo: 26, izquierda: 62 };
@@ -24,6 +24,9 @@ function marcaEje(valor: number): string {
   if (valor >= 1000) return `$ ${unDecimal.format(valor / 1000)} mil`;
   return `$ ${unDecimal.format(valor)}`;
 }
+// Lo que se dice de un día: el monto, "cerrado" o "sin ventas".
+const textoMonto = (d: DiaConVenta | undefined) =>
+  d?.monto != null ? formatoPesosEnteros(d.monto) : d?.cerrado ? 'cerrado' : 'sin ventas';
 const diaCorto = (fecha: string) => formatoFecha(fecha).slice(0, 5);
 
 // Marcas del eje vertical: cuatro tramos con un tope "redondo" por encima del máximo.
@@ -88,7 +91,8 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
   const y = (monto: number) => MARGEN.arriba + altoInterior * (1 - monto / tope);
 
   // Días sin pagos en todas las series del período: banda de fondo.
-  const sinVentas = tramos(n, (i) => principales.every((s) => s.dias[i]?.monto === null));
+  // Un día cerrado sin pagos corta la línea pero no lleva banda.
+  const sinVentas = tramos(n, (i) => diaSinVentas(series, i));
   const bandas = sinVentas.map(([a, b]) => ({
     izq: Math.max(x(a) - paso / 2, MARGEN.izquierda),
     der: Math.min(x(b) + paso / 2, ancho - MARGEN.derecha),
@@ -141,8 +145,8 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
   const textoDia = dia
     ? `${fechaConDia(dia.fecha)}: ${series
         .map((s) => {
-          const monto = s.dias[activo!]?.monto;
-          return `${s.nombre} ${monto == null ? 'sin ventas' : formatoPesosEnteros(monto)}`;
+          const d = s.dias[activo!];
+          return `${s.nombre} ${textoMonto(d)}`;
         })
         .join(', ')}`
     : '';
@@ -318,7 +322,7 @@ export function GraficoVentas({ series, resumen }: { series: Serie[]; resumen: s
                   <span
                     className={`tabular-nums ${monto == null ? 'text-meta' : 'font-semibold text-ink'}`}
                   >
-                    {monto == null ? 'sin ventas' : formatoPesosEnteros(monto)}
+                    {textoMonto(s.dias[activo!])}
                   </span>
                 </span>
               );
@@ -431,12 +435,17 @@ export function TablaVentas({ series }: { series: Serie[] }) {
                 </th>
                 {series.map((s) => {
                   const monto = s.dias[i]?.monto;
+                  const cerrado = monto == null && s.dias[i]?.cerrado;
                   return (
                     <td
                       key={s.id}
-                      className={`h-11 px-2 text-right tabular-nums sm:h-9 ${monto == null ? 'text-meta' : ''}`}
+                      className={`h-11 px-2 text-right tabular-nums sm:h-9 ${cerrado ? 'bg-panel font-medium text-meta' : monto == null ? 'text-meta' : ''}`}
                     >
-                      {monto == null ? SIN_VENTAS : formatoPesosEnteros(monto)}
+                      {cerrado
+                        ? 'Cerrado'
+                        : monto == null
+                          ? SIN_VENTAS
+                          : formatoPesosEnteros(monto)}
                     </td>
                   );
                 })}
