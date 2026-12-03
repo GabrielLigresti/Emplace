@@ -77,14 +77,16 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
       </ul>
 
       {porFranja.length > 0 && (
-        <div className="mt-4 grid gap-2 border-t border-line pt-3">
-          <p className="text-xs leading-[17px] text-meta">Ocupación por servicio</p>
+        <div className="mt-4 grid grid-cols-[minmax(4rem,max-content)_minmax(0,1fr)_3.5rem] items-center gap-x-2.5 gap-y-2 border-t border-line pt-3">
+          <p className="col-span-3 text-xs leading-[17px] text-meta">Ocupación por servicio</p>
           {porFranja.map((f) => (
             <div
               key={f.franja.id}
-              className="grid grid-cols-[4rem_minmax(0,1fr)_3.5rem] items-center gap-2.5 text-sm"
+              className="col-span-3 grid grid-cols-subgrid items-center text-sm"
             >
-              <span>{f.franja.nombre}</span>
+              <span className="max-w-36 truncate" title={f.franja.nombre}>
+                {f.franja.nombre}
+              </span>
               <div className="h-2 overflow-hidden rounded-full bg-panel" aria-hidden>
                 {f.porcentaje !== null && f.porcentaje > 0 && (
                   <div
