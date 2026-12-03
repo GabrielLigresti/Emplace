@@ -1,6 +1,12 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { ZodError } from 'zod';
-import { AppError, esClaveDuplicada, esRegistroInexistente } from '../lib/errors';
+import type { ConflictoReservas } from '@pgim/shared';
+import {
+  AppError,
+  ConflictoReservasError,
+  esClaveDuplicada,
+  esRegistroInexistente,
+} from '../lib/errors';
 
 export const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json({ error: 'Recurso no encontrado' });
@@ -19,6 +25,14 @@ function errorDeCuerpo(err: unknown): { status: number; tipo: string } | null {
 }
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+  if (err instanceof ConflictoReservasError) {
+    const cuerpo: ConflictoReservas = {
+      error: err.message,
+      reservasAfectadas: err.reservasAfectadas,
+    };
+    res.status(err.status).json(cuerpo);
+    return;
+  }
   if (err instanceof AppError) {
     res
       .status(err.status)

@@ -7,7 +7,9 @@ import { expect, type Page } from '@playwright/test';
 
 export const RAIZ_API = resolve(__dirname, '../../api');
 
-export const DATABASE_URL = 'postgresql://pgim:pgim@localhost:5432/pgim_e2e?schema=public';
+// E2E_DATABASE_URL permite correr contra otra base (por ejemplo, la de una rama con migraciones propias).
+export const DATABASE_URL =
+  process.env.E2E_DATABASE_URL ?? 'postgresql://pgim:pgim@localhost:5432/pgim_e2e?schema=public';
 export const PUERTO_API = 3001;
 export const PUERTO_WEB = 5174;
 export const URL_WEB = `http://localhost:${PUERTO_WEB}`;
@@ -33,21 +35,26 @@ export function ejecutarSql(sql: string) {
   });
 }
 
-// Centro abre las 24 h, con los dos servicios cubriendo el día: así hay
-// franjas de reserva a cualquier hora en la que se corra la prueba. La
-// tolerancia sube a 60 min para que, al llevar la reserva a la hora en punto
-// más cercana (ver moverReservaAhora), siempre quede dentro de la ventana.
+// Centro abre las 24 h: sin días de cierre y con los servicios activos repartiéndose el día
+// en partes iguales (sin superponerse), así hay franjas de reserva a cualquier hora en la que
+// se corra la prueba. La tolerancia sube a 60 min para que, al llevar la reserva a la hora en
+// punto más cercana (ver moverReservaAhora), siempre quede dentro de la ventana.
 export function abrirCentroTodoElDia() {
   ejecutarSql(`
-    UPDATE sucursal SET horario_apertura = '00:00', horario_cierre = '00:00',
-        tolerancia_no_show_min = 60
+    UPDATE sucursal SET dias_cierre = '{}', tolerancia_no_show_min = 60
       WHERE nombre = 'Centro';
-    UPDATE horario_servicio SET hora_inicio = '00:00', hora_fin = '15:00'
-      WHERE franja = 'ALMUERZO'
-        AND sucursal_id IN (SELECT id FROM sucursal WHERE nombre = 'Centro');
-    UPDATE horario_servicio SET hora_inicio = '15:00', hora_fin = '00:00'
-      WHERE franja = 'CENA'
-        AND sucursal_id IN (SELECT id FROM sucursal WHERE nombre = 'Centro');
+    WITH activas AS (
+      SELECT id,
+        row_number() OVER (ORDER BY orden, nombre) AS pos,
+        count(*) OVER () AS total
+      FROM franja_servicio
+      WHERE activa AND sucursal_id IN (SELECT id FROM sucursal WHERE nombre = 'Centro')
+    )
+    UPDATE franja_servicio f SET
+      hora_inicio = make_time(((a.pos - 1) * 24 / a.total)::int, 0, 0),
+      hora_fin = CASE WHEN a.pos = a.total THEN '00:00'::time
+                      ELSE make_time((a.pos * 24 / a.total)::int, 0, 0) END
+    FROM activas a WHERE f.id = a.id;
   `);
 }
 

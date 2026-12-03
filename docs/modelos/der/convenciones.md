@@ -16,7 +16,7 @@ Las columnas `varchar` del DER no fijan longitud, así que se implementan como `
 
 ## Tipos enumerados
 
-Las columnas cuyo tipo es un nombre en PascalCase (`EstadoReserva`, `FranjaServicio`, etc.) son tipos `ENUM` de PostgreSQL. El nombre y los valores coinciden con la enumeración del diagrama de clases. Los cuatro enumerados que no están en el diagrama de clases son discriminadores de herencia o de estrategia:
+Las columnas cuyo tipo es un nombre en PascalCase (`EstadoReserva`, `DiaSemana`, etc.) son tipos `ENUM` de PostgreSQL. El nombre y los valores coinciden con la enumeración del diagrama de clases. Los cuatro enumerados que no están en el diagrama de clases son discriminadores de herencia o de estrategia:
 
 | Tipo | Valores | Columna |
 |---|---|---|

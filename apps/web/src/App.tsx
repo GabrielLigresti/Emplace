@@ -4,6 +4,7 @@ import type { CodigoPermiso } from '@pgim/shared';
 import { RutaProtegida } from './auth/RutaProtegida';
 import { SesionProvider } from './auth/SesionProvider';
 import { ProveedorAvisos } from './components/AvisoEmergente';
+import { AvisosComensal } from './components/AvisosComensal';
 import { ProveedorConfirmacion } from './components/Confirmacion';
 import { PanelLayout } from './components/PanelLayout';
 import { ProveedorCarrito } from './lib/carrito';
@@ -176,6 +177,8 @@ export default function App() {
                 <Route path="/puntos" element={paraComensal(<MisPuntosPage />)} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
+              {/* Una sola vez, fuera de las páginas: navegar no reinicia los avisos. */}
+              <AvisosComensal />
             </ProveedorConfirmacion>
           </BrowserRouter>
         </ProveedorCarrito>

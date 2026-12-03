@@ -15,6 +15,8 @@ export type TipoEventoReserva =
 export interface ReservaDelEvento {
   id: string;
   sucursalId: string;
+  // Para el aviso al comensal, sin volver a la base.
+  sucursalNombre: string;
   comensalId: string;
   mesaId: string;
   inicio: Date;
@@ -24,6 +26,10 @@ export interface ReservaDelEvento {
 export interface EventoReserva {
   tipo: TipoEventoReserva;
   reserva: ReservaDelEvento;
+  // Solo en RESERVA_CANCELADA: motivo que ve el comensal y si la canceló el
+  // restaurante (staff, día de cierre o cambio de horario) y no él.
+  motivoCancelacion?: string | null;
+  porRestaurante?: boolean;
 }
 
 // Cada evento lleva la sucursal y el titular para que los notificadores

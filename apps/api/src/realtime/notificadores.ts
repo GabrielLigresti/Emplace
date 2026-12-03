@@ -40,7 +40,16 @@ export function registrarNotificadores(io: Pick<Server, 'to' | 'in'>, bus: BusEv
   // NotificadorComensal: el titular ve su reserva, sus pedidos y su mesa.
   const dejarComensal = bus.suscribir((evento) => {
     if (esEventoReserva(evento)) {
-      const cambio: CambioReserva = { id: evento.reserva.id, estado: evento.reserva.estado };
+      const { reserva } = evento;
+      const cambio: CambioReserva = {
+        id: reserva.id,
+        estado: reserva.estado,
+        inicio: reserva.inicio.toISOString(),
+        sucursal: reserva.sucursalNombre,
+        motivoCancelacion: evento.motivoCancelacion ?? null,
+        // Solo la cancelación que hace el restaurante abre el aviso al comensal.
+        porRestaurante: evento.porRestaurante ?? false,
+      };
       io.to(salaComensal(evento.reserva.comensalId)).emit(EVENTOS_SOCKET.cambioReserva, cambio);
       return;
     }

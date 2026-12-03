@@ -9,6 +9,7 @@ import {
 import { diasDelHistorial, instanteBA, sumarDias } from './reloj';
 import { insumosNecesarios, type Receta } from '../domain/receta/receta';
 import type { CuentaCerrada } from './tipos';
+import { abreEl } from '@pgim/shared';
 
 const HOY = '2026-11-27';
 const DIAS = diasDelHistorial(HOY).slice(-28);
@@ -343,5 +344,26 @@ describe('generarStock', () => {
       expect(r.existenciaFinal.get(c.id)! / media).toBeGreaterThanOrEqual(10);
     }
     expect(sumarDias(DIAS.at(-1)!, 1)).toBe(HOY);
+  });
+
+  it('con día de cierre, ni mermas ni tandas caen en un día cerrado', () => {
+    const { entrada: base } = armar(ESCASOS);
+    const diasCierre = ['LUNES' as const];
+    const diaDe = (fecha: unknown) =>
+      new Date((fecha as Date).getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+    // Como en la seed real, un día cerrado no tiene pedidos.
+    const e: EntradaStock = {
+      ...base,
+      diasCierre,
+      consumos: base.consumos.filter((c) => abreEl(diasCierre, diaDe(c.fecha))),
+    };
+    expect(DIAS.some((d) => !abreEl(diasCierre, d))).toBe(true);
+    const r = generarStock(crearAzar(SEMILLA + 5), e);
+    expect(r.tandas.length).toBeGreaterThan(0);
+    expect(r.movimientos.some((m) => m.tipo === 'MERMA')).toBe(true);
+    for (const t of r.tandas) expect(abreEl(diasCierre, diaDe(t.fecha))).toBe(true);
+    for (const m of r.movimientos.filter((x) => x.tipo === 'MERMA')) {
+      expect(abreEl(diasCierre, diaDe(m.fecha))).toBe(true);
+    }
   });
 });

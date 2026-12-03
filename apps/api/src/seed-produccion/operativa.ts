@@ -1,6 +1,7 @@
 // Operativa diaria de la seed de producción: reservas, cuentas, pedidos, pagos, comprobantes y
 // alertas de inasistencia. Es una función pura: el azar, la estructura y los días llegan por
 // parámetro y devuelve filas listas para `createMany`.
+import { abreEl, minutosFin, minutosInicio } from '@pgim/shared';
 import { formatearComprobante } from '../domain/pago/pago';
 import { DURACION_FRANJA_MIN } from '../domain/reserva/reserva';
 import type { Prisma } from '../generated/prisma/client';
@@ -66,7 +67,7 @@ const OBSERVACIONES = [
 ];
 
 type Plato = EstructuraSucursal['platos'][number];
-type Franja = 'ALMUERZO' | 'CENA';
+type Franja = EstructuraSucursal['horarios'][number];
 type Par = [Plato, number];
 
 interface Turno {
@@ -119,11 +120,13 @@ function elegirAbiertas(azar: Azar, creadas: number[], fraccionResuelta: number)
   return new Set(claves.slice(0, abiertas).map((c) => c.i));
 }
 
+// Horas en punto en que empieza una reserva de 1 h dentro del servicio (como `iniciosDelDia`).
 function horasDe(horario: { horaInicio: string; horaFin: string }): number[] {
-  const ini = Number(horario.horaInicio.split(':')[0]);
-  let fin = Number(horario.horaFin.split(':')[0]);
-  if (fin <= ini) fin = 24;
-  return Array.from({ length: fin - ini }, (_, i) => ini + i);
+  const ini = Math.ceil(minutosInicio(horario.horaInicio) / 60);
+  const fin = minutosFin(horario.horaFin) / 60;
+  const horas: number[] = [];
+  for (let h = ini; h + 1 <= fin; h++) horas.push(h);
+  return horas;
 }
 
 function armarPools(platos: Plato[]): Pools {
@@ -147,13 +150,18 @@ function armarPools(platos: Plato[]): Pools {
 function armarTurnos(azar: Azar, sucursales: EstructuraSucursal[], dias: string[]): Turno[] {
   const turnos: Turno[] = [];
   sucursales.forEach((s, suc) => {
-    const horasPorFranja = new Map<Franja, number[]>(s.horarios.map((h) => [h.franja, horasDe(h)]));
-    const franjas = [...horasPorFranja.keys()];
+    const horasPorFranja = new Map<string, number[]>(s.horarios.map((h) => [h.id, horasDe(h)]));
+    // La demanda se reparte entre la cena y los otros servicios (almuerzo, merienda…).
+    const cena = s.horarios.find((h) => h.nombre === 'Cena') ?? s.horarios[s.horarios.length - 1]!;
+    const otros = s.horarios.filter((h) => h !== cena);
+    const almuerzo = otros[0] ?? cena;
     const capacidadMaxima = Math.max(...s.mesas.map((m) => m.capacidad));
     const base = s.grande ? BASE_GRANDE : BASE_CHICA;
     const pCenaBase = DE_MEDIODIA.has(s.restaurante) ? 0.4 : 0.62;
 
     dias.forEach((fecha, i) => {
+      // Los días de cierre de la sucursal no tienen turnos.
+      if (!abreEl(s.diasCierre ?? [], fecha)) return;
       const dia = new Date(fechaAMs(fecha)).getUTCDay();
       // Los últimos meses un poco más altos que los primeros (media 1).
       const tendencia = 0.93 + 0.14 * (dias.length > 1 ? i / (dias.length - 1) : 0.5);
@@ -170,11 +178,19 @@ function armarTurnos(azar: Azar, sucursales: EstructuraSucursal[], dias: string[
       for (let k = 0; k < total; k++) {
         const personas = Math.min(azar.ponderado(PERSONAS), capacidadMaxima);
         for (let intento = 0; intento < 15; intento++) {
-          const franja: Franja =
-            franjas.length === 1 ? franjas[0]! : azar() < pCena ? 'CENA' : 'ALMUERZO';
-          const horas = horasPorFranja.get(franja);
+          let franja: Franja;
+          if (s.horarios.length === 1) franja = s.horarios[0]!;
+          else if (otros.length === 1) franja = azar() < pCena ? cena : almuerzo;
+          else {
+            // Tres o más servicios: la cena pesa pCena y el resto se reparte en partes iguales.
+            franja = azar.ponderado<Franja>([
+              [cena, pCena],
+              ...otros.map((h) => [h, (1 - pCena) / otros.length] as [Franja, number]),
+            ]);
+          }
+          const horas = horasPorFranja.get(franja.id);
           if (!horas) continue;
-          const pesos = PESO_HORA[franja];
+          const pesos = PESO_HORA[franja === cena ? 'CENA' : 'ALMUERZO'];
           const hora = azar.ponderado(horas.map((h, j) => [h, pesos[j] ?? 2] as [number, number]));
           const usadas = ocupadas.get(hora) ?? new Set<number>();
           const libres = s.mesas
@@ -418,7 +434,7 @@ export function generarOperativa(
         tipo: 'INASISTENCIA',
         severidad: 'INFO',
         fechaServicio: new Date(`${t.fecha}T00:00:00Z`),
-        franja: t.franja,
+        franjaId: t.franja.id,
         descripcion: `${comensal.nombre} no llegó a su reserva de las ${horaArgentina(new Date(inicioMs))} h, mesa ${mesa.numero}`,
         creadaEn: new Date(
           inicioMs + (TOLERANCIA_NO_SHOW_MIN + azar.entero(0, 4)) * MIN + segundos(),

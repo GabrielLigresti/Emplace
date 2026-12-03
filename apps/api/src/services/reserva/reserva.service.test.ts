@@ -1,4 +1,4 @@
-import type { Mesa, ReservaInput } from '@pgim/shared';
+import type { DiaSemana, Mesa, ReservaInput } from '@pgim/shared';
 import type { BusEventos } from '../../domain/eventos/eventos';
 import type {
   FilaReserva,
@@ -22,9 +22,9 @@ const sucursal: SucursalReservable = {
   id: S,
   nombre: 'Centro',
   restauranteId: 'restaurante',
-  horarioApertura: '12:00',
-  horarioCierre: '00:00',
   toleranciaNoShowMin: 15,
+  franjas: [{ id: 'f1', nombre: 'Servicio', horaInicio: '12:00', horaFin: '00:00', orden: 0 }],
+  diasCierre: [],
 };
 
 function mesa(id: string, numero: number, capacidad: number): Mesa {
@@ -47,6 +47,7 @@ function fila(cambios: Partial<FilaReserva> = {}): FilaReserva {
     cantidadPersonas: 3,
     modoAsignacion: 'MANUAL',
     estado: 'PENDIENTE',
+    motivoCancelacion: null,
     toleranciaNoShowMin: 15,
     ...cambios,
   };
@@ -162,6 +163,88 @@ describe('reservaService', () => {
     });
   });
 
+  describe('servicios configurables y días de cierre', () => {
+    const conFranjas = (franjas: SucursalReservable['franjas'], diasCierre: DiaSemana[] = []) =>
+      servicio(
+        repoFalso({
+          buscarSucursalReservable: jest
+            .fn()
+            .mockResolvedValue({ ...sucursal, franjas, diasCierre }),
+        }),
+      );
+    const f = (nombre: string, horaInicio: string, horaFin: string, orden: number) => ({
+      id: nombre,
+      nombre,
+      horaInicio,
+      horaFin,
+      orden,
+    });
+
+    it('con tres servicios ofrece la unión ordenada y sin repetidos de sus inicios', async () => {
+      // El almuerzo y la merienda se superponen a las 15:00 y 16:00.
+      const { service } = conFranjas([
+        f('Cena', '21:00', '00:00', 2),
+        f('Merienda', '15:00', '17:00', 1),
+        f('Almuerzo', '12:00', '16:00', 0),
+      ]);
+
+      const horas = (await service.franjasDisponibles(S, '2026-10-31', 2)).map((x) => x.hora);
+
+      expect(horas).toEqual([
+        '12:00',
+        '13:00',
+        '14:00',
+        '15:00',
+        '16:00',
+        '21:00',
+        '22:00',
+        '23:00',
+      ]);
+    });
+
+    it('un día de cierre no ofrece franjas', async () => {
+      // 2026-10-31 es sábado.
+      const { service } = conFranjas(sucursal.franjas, ['SABADO']);
+
+      expect(await service.franjasDisponibles(S, '2026-10-31', 2)).toEqual([]);
+    });
+
+    it('reservar en un día de cierre responde 400 La sucursal no abre ese día', async () => {
+      const { service, repo } = conFranjas(sucursal.franjas, ['SABADO']);
+
+      await expect(
+        service.reservar(C, reserva({ inicio: '2026-10-31T23:00:00.000Z' })),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: 'La sucursal no abre ese día',
+      });
+      expect(repo.crear).not.toHaveBeenCalled();
+    });
+
+    it('revalida el inicio dentro de la transacción con la sucursal releída bajo lock', async () => {
+      const { service, repo } = servicio();
+      await service.reservar(C, reserva());
+      const validar = repo.crear.mock.calls[0]![1] as (s: SucursalReservable) => void;
+
+      expect(() => validar(sucursal)).not.toThrow();
+      // El 30/10 es viernes: un cierre guardado entre el control y el alta.
+      expect(() => validar({ ...sucursal, diasCierre: ['VIERNES'] })).toThrow(
+        'La sucursal no abre ese día',
+      );
+    });
+
+    it('un inicio fuera de los servicios responde 400 Elegí una franja disponible', async () => {
+      const { service } = conFranjas([f('Cena', '21:00', '00:00', 0)]);
+
+      await expect(
+        service.reservar(C, reserva({ inicio: '2026-10-31T17:00:00.000Z' })),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: 'Elegí una franja disponible',
+      });
+    });
+  });
+
   describe('mapa', () => {
     it('el mapa marca libres, reservadas y chicas', async () => {
       const repo = repoFalso({
@@ -194,14 +277,17 @@ describe('reservaService', () => {
 
       const creada = await service.reservar(C, reserva());
 
-      expect(repo.crear).toHaveBeenCalledWith({
-        sucursalId: S,
-        mesaId: 'm2',
-        comensalId: C,
-        inicio: new Date(A_LAS_21),
-        cantidadPersonas: 3,
-        modoAsignacion: 'MANUAL',
-      });
+      expect(repo.crear).toHaveBeenCalledWith(
+        {
+          sucursalId: S,
+          mesaId: 'm2',
+          comensalId: C,
+          inicio: new Date(A_LAS_21),
+          cantidadPersonas: 3,
+          modoAsignacion: 'MANUAL',
+        },
+        expect.any(Function),
+      );
       expect(bus.publicar).toHaveBeenCalledWith({
         tipo: 'RESERVA_CREADA',
         reserva: expect.objectContaining({ id: 'R', sucursalId: S, comensalId: C, mesaId: 'm2' }),
@@ -257,6 +343,7 @@ describe('reservaService', () => {
 
       expect(repo.crear).toHaveBeenCalledWith(
         expect.objectContaining({ mesaId: 'm2', modoAsignacion: 'AUTOMATICA' }),
+        expect.any(Function),
       );
     });
 
@@ -322,7 +409,12 @@ describe('reservaService', () => {
         'CANCELADA',
       );
       expect(bus.publicar).toHaveBeenCalledWith(
-        expect.objectContaining({ tipo: 'RESERVA_CANCELADA' }),
+        expect.objectContaining({
+          tipo: 'RESERVA_CANCELADA',
+          porRestaurante: false,
+          motivoCancelacion: null,
+          reserva: expect.objectContaining({ sucursalNombre: 'Centro' }),
+        }),
       );
       expect(cancelada).toMatchObject({ estado: 'CANCELADA', cancelable: false });
     });
@@ -706,6 +798,8 @@ describe('cancelación desde el panel', () => {
     expect(cancelada).toMatchObject({ estado: 'CANCELADA', cancelable: false });
     expect(bus.publicar).toHaveBeenCalledWith({
       tipo: 'RESERVA_CANCELADA',
+      motivoCancelacion: null,
+      porRestaurante: true,
       reserva: expect.objectContaining({ estado: 'CANCELADA' }),
     });
   });

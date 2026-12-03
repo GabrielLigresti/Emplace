@@ -14,6 +14,7 @@ erDiagram
     BENEFICIO ||--o{ BENEFICIO_APLICADO : aplicado_en
     SUCURSAL ||--|| CONFIGURACION_APERTURA : parametriza
     SUCURSAL ||--o{ PRONOSTICO : proyecta
+    FRANJA_SERVICIO ||--o{ PRONOSTICO : proyectada_en
     PRONOSTICO ||--o{ DEMANDA_ITEM : detalla
     ITEM_MENU ||--o{ DEMANDA_ITEM : estimado_en
     SUCURSAL ||--o{ PLANIFICACION_TURNOS : planifica
@@ -23,6 +24,7 @@ erDiagram
     PRONOSTICO |o--o{ ALERTA : genera
     EXISTENCIA |o--o{ ALERTA : dispara
     ITEM_MENU |o--o{ ALERTA : dispara
+    FRANJA_SERVICIO |o--o{ ALERTA : afecta
 
     PROGRAMA_FIDELIDAD {
         uuid id PK
@@ -96,7 +98,7 @@ erDiagram
         uuid id PK
         uuid sucursal_id FK
         date fecha_servicio
-        FranjaServicio franja "ALMUERZO | CENA"
+        uuid franja_id FK
         int cubiertos_estimados
         int limite_inferior
         int limite_superior
@@ -121,7 +123,7 @@ erDiagram
         Severidad severidad "INFO | ADVERTENCIA | CRITICA"
         text descripcion
         date fecha_servicio "null si no aplica al tipo"
-        FranjaServicio franja "ALMUERZO | CENA; null si no aplica al tipo"
+        uuid franja_id FK "null si no aplica al tipo"
         Arquetipo arquetipo "solo FALTANTE_PERSONAL"
         int cantidad "null si no aplica al tipo"
         timestamptz creada_en
@@ -131,6 +133,9 @@ erDiagram
         uuid id PK
     }
     SUCURSAL {
+        uuid id PK
+    }
+    FRANJA_SERVICIO {
         uuid id PK
     }
     COMENSAL {

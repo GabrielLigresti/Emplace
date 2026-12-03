@@ -10,7 +10,6 @@ describe('comensalRepository.listarSucursales', () => {
   it('trae las sucursales activas de todos los restaurantes, con barrio y solo los campos públicos', async () => {
     const a = await crearEscenario();
     const b = await crearEscenario();
-    const base = await prisma.sucursal.findUniqueOrThrow({ where: { id: a.sucursalId } });
     await prisma.sucursal.create({
       data: {
         restauranteId: a.restauranteId,
@@ -18,8 +17,6 @@ describe('comensalRepository.listarSucursales', () => {
         direccion: 'Calle Cerrada 1',
         barrio: 'BELGRANO',
         activa: false,
-        horarioApertura: base.horarioApertura,
-        horarioCierre: base.horarioCierre,
         toleranciaNoShowMin: 15,
       },
     });

@@ -15,13 +15,12 @@ const sucursal: RegistroRestaurante['sucursal'] = {
   nombre: 'Casa central',
   direccion: 'Calle Falsa 123',
   barrio: 'SAN_NICOLAS',
-  horarioApertura: '12:00',
-  horarioCierre: '23:30',
   toleranciaNoShowMin: 15,
-  horariosServicio: [
-    { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-    { franja: 'CENA', horaInicio: '20:00', horaFin: '23:30' },
+  franjas: [
+    { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+    { nombre: 'Cena', horaInicio: '20:00', horaFin: '23:30' },
   ],
+  diasCierre: [],
 };
 
 const alta = (cambios: Partial<AltaRestaurante> = {}): AltaRestaurante => ({
@@ -69,11 +68,14 @@ describe('restauranteRepository.registrar', () => {
 
     const fila = await prisma.sucursal.findUniqueOrThrow({
       where: { id: sucursalId },
-      include: { horariosServicio: true, configuracionApertura: true },
+      include: { franjasServicio: { orderBy: { orden: 'asc' } }, configuracionApertura: true },
     });
     expect(fila).toMatchObject({ restauranteId: empleado.restauranteId, nombre: 'Casa central' });
     expect(fila.menuActivoId).toBeNull();
-    expect(fila.horariosServicio).toHaveLength(2);
+    expect(fila.franjasServicio.map((f) => [f.nombre, f.orden, f.activa])).toEqual([
+      ['Almuerzo', 0, true],
+      ['Cena', 1, true],
+    ]);
     expect(fila.configuracionApertura).toMatchObject({
       semanasHistoricoMinimo: CONFIGURACION_APERTURA_POR_DEFECTO.semanasHistoricoMinimo,
     });

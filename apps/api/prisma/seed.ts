@@ -1,6 +1,6 @@
 // Datos ficticios de prueba. Es idempotente: se puede correr varias veces sin
 // duplicar filas (npm run db:seed -w @pgim/api).
-import { CONFIGURACION_APERTURA_POR_DEFECTO, type UnidadBase } from '@pgim/shared';
+import { CONFIGURACION_APERTURA_POR_DEFECTO, type DiaSemana, type UnidadBase } from '@pgim/shared';
 import { prisma } from '../src/lib/prisma';
 import { hashPassword } from '../src/lib/password';
 import type { Prisma } from '../src/generated/prisma/client';
@@ -116,10 +116,48 @@ const EMPLEADOS: {
   },
 ];
 
-const HORARIOS_SERVICIO = [
-  { franja: 'ALMUERZO', horaInicio: hora('12:00'), horaFin: hora('16:00') },
-  { franja: 'CENA', horaInicio: hora('20:00'), horaFin: hora('00:00') },
-] as const;
+type FranjaDeSeed = { nombre: string; horaInicio: string; horaFin: string };
+
+const FRANJAS_SERVICIO: readonly FranjaDeSeed[] = [
+  { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+  { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
+];
+
+// Centro suma la merienda (16:30 a 19:30: turnos de reserva a las 17 y a las 18).
+const FRANJAS_CENTRO: readonly FranjaDeSeed[] = [
+  { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+  { nombre: 'Merienda', horaInicio: '16:30', horaFin: '19:30' },
+  { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
+];
+
+// Palermo no abre los lunes: los generadores de la demo saltean esos días.
+const DIAS_CIERRE: Record<NombreSucursal, DiaSemana[]> = { Centro: [], Palermo: ['LUNES'] };
+
+// Idempotente y sin borrar: turnos, pronósticos y alertas referencian a las franjas. Las que ya
+// no están en la lista se dan de baja (activa = false).
+async function seedFranjas(
+  tx: Prisma.TransactionClient,
+  sucursalId: string,
+  franjas: readonly FranjaDeSeed[] = FRANJAS_SERVICIO,
+) {
+  await tx.franjaServicio.updateMany({
+    where: { sucursalId, nombre: { notIn: franjas.map((f) => f.nombre) } },
+    data: { activa: false },
+  });
+  for (const [orden, franja] of franjas.entries()) {
+    const f = {
+      ...franja,
+      horaInicio: hora(franja.horaInicio),
+      horaFin: hora(franja.horaFin),
+      orden,
+    };
+    await tx.franjaServicio.upsert({
+      where: { sucursalId_nombre: { sucursalId, nombre: f.nombre } },
+      update: { ...f, activa: true },
+      create: { sucursalId, ...f },
+    });
+  }
+}
 
 const CATEGORIAS = [
   { nombre: 'Entradas', requiereReceta: false, admiteObservaciones: true },
@@ -422,8 +460,9 @@ const COCINA_DE: Record<NombreSucursal, string> = {
   Palermo: 'cocinero@demo.pgim.test',
 };
 
-// Historial de ventas: Centro con 12 semanas y Palermo con 5, para mostrar el progreso.
-const SEMANAS_HISTORIAL: Record<NombreSucursal, number> = { Centro: 12, Palermo: 5 };
+// Historial de ventas: Centro con 12 semanas y Palermo con 8 (el mínimo del pronóstico), así
+// la pantalla de Apertura muestra la columna "Cerrado" de los lunes de Palermo.
+const SEMANAS_HISTORIAL: Record<NombreSucursal, number> = { Centro: 12, Palermo: 8 };
 
 // Faltantes de la demo del simulador en Centro: el queso provolone no alcanza.
 const STOCK_PROVOLONE_DEMO = 15000;
@@ -436,8 +475,6 @@ async function seedSucursalCerrada(tx: Prisma.TransactionClient, restauranteId: 
   const datos = {
     direccion: 'Av. Cabildo 1500',
     barrio: 'BELGRANO',
-    horarioApertura: hora('12:00'),
-    horarioCierre: hora('00:00'),
     toleranciaNoShowMin: 15,
     activa: false,
   } as const;
@@ -484,8 +521,6 @@ async function seedSegundoRestaurante(tx: Prisma.TransactionClient, passwordHash
   const datosSucursal = {
     direccion: 'Av. Corrientes 5400',
     barrio: 'VILLA_CRESPO',
-    horarioApertura: hora('12:00'),
-    horarioCierre: hora('00:00'),
     toleranciaNoShowMin: 15,
     activa: true,
   } as const;
@@ -497,10 +532,7 @@ async function seedSegundoRestaurante(tx: Prisma.TransactionClient, passwordHash
     : await tx.sucursal.create({
         data: { restauranteId, nombre: 'Villa Crespo', ...datosSucursal },
       });
-  await tx.horarioServicio.deleteMany({ where: { sucursalId: sucursal.id } });
-  await tx.horarioServicio.createMany({
-    data: HORARIOS_SERVICIO.map((h) => ({ sucursalId: sucursal.id, ...h })),
-  });
+  await seedFranjas(tx, sucursal.id);
   await seedSalon(tx, sucursal.id, { capacidades: [2, 4, 4, 6] });
   await tx.configuracionApertura.upsert({
     where: { sucursalId: sucursal.id },
@@ -632,9 +664,8 @@ async function main(): Promise<void> {
       const datos = {
         direccion,
         barrio,
-        horarioApertura: hora('12:00'),
-        horarioCierre: hora('00:00'),
         toleranciaNoShowMin: 15,
+        diasCierre: DIAS_CIERRE[nombre],
         activa: true,
       };
       const existente = await tx.sucursal.findFirst({
@@ -645,10 +676,7 @@ async function main(): Promise<void> {
         : await tx.sucursal.create({ data: { restauranteId: restaurante.id, nombre, ...datos } });
       sucursalIds.set(nombre, sucursal.id);
 
-      await tx.horarioServicio.deleteMany({ where: { sucursalId: sucursal.id } });
-      await tx.horarioServicio.createMany({
-        data: HORARIOS_SERVICIO.map((h) => ({ sucursalId: sucursal.id, ...h })),
-      });
+      await seedFranjas(tx, sucursal.id, nombre === 'Centro' ? FRANJAS_CENTRO : FRANJAS_SERVICIO);
 
       await seedSalon(tx, sucursal.id, SALONES[nombre]);
 

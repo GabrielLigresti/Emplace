@@ -29,6 +29,7 @@ function reserva(cambios: Partial<FilaReservaPanel> = {}): FilaReservaPanel {
     cantidadPersonas: 2,
     modoAsignacion: 'MANUAL',
     estado: 'ACTIVA',
+    motivoCancelacion: null,
     toleranciaNoShowMin: 15,
     comensalNombre: 'Ana',
     comensalTelefono: null,

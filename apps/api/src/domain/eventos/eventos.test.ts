@@ -5,6 +5,7 @@ const evento: EventoReserva = {
   reserva: {
     id: 'R',
     sucursalId: 'S',
+    sucursalNombre: 'Centro',
     comensalId: 'C',
     mesaId: 'M',
     inicio: new Date('2026-10-30T23:00:00.000Z'),

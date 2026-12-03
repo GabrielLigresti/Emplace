@@ -60,19 +60,29 @@ describe('apertura: historial', () => {
     ]);
   });
 
-  it('devuelve horarios como HH:mm e ítems del menú activo con precio numérico', async () => {
-    await prisma.horarioServicio.create({
-      data: {
-        sucursalId: e.sucursalId,
-        franja: 'CENA',
-        horaInicio: new Date('1970-01-01T20:00:00Z'),
-        horaFin: new Date('1970-01-01T00:00:00Z'),
-      },
+  it('devuelve las franjas activas como HH:mm e ítems del menú activo con precio numérico', async () => {
+    await prisma.franjaServicio.update({
+      where: { id: e.franjaAlmuerzoId },
+      data: { activa: false },
     });
     await prisma.itemMenu.update({ where: { id: e.aguaId }, data: { activo: false } });
     const h = await aperturaRepository.historial(e.restauranteId, e.sucursalId);
-    expect(h.horarios).toEqual([{ franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' }]);
+    expect(h.horarios).toEqual([
+      { id: e.franjaCenaId, nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
+    ]);
     expect(h.items).toEqual([{ id: e.pizzaId, nombre: 'Pizza', precio: 1000 }]);
+  });
+
+  it('el historial trae los días de cierre de la sucursal y filtra por restaurante', async () => {
+    await prisma.sucursal.update({
+      where: { id: e.sucursalId },
+      data: { diasCierre: ['LUNES', 'MARTES'] },
+    });
+    const h = await aperturaRepository.historial(e.restauranteId, e.sucursalId);
+    expect(h.diasCierre).toEqual(['LUNES', 'MARTES']);
+    const otro = await crearEscenario();
+    const ajeno = await aperturaRepository.historial(otro.restauranteId, e.sucursalId);
+    expect(ajeno.diasCierre).toEqual([]);
   });
 
   it('lee y actualiza la configuración filtrando por restaurante', async () => {

@@ -201,6 +201,12 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
         barrio: 'CABALLITO',
         foto: 'nonna-ermelinda-caballito.webp',
         salon: SALON_GRANDE,
+        // Suma la merienda entre el almuerzo y la cena.
+        franjas: [
+          { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+          { nombre: 'Merienda', horaInicio: '16:30', horaFin: '19:30' },
+          { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
+        ],
       },
       {
         nombre: 'Villa Urquiza',
@@ -208,6 +214,7 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
         barrio: 'VILLA_URQUIZA',
         foto: 'nonna-ermelinda-villa-urquiza.webp',
         salon: SALON_CHICO,
+        diasCierre: ['LUNES'],
       },
     ],
     categorias: [categoria('Entradas'), categoria('Pastas'), categoria('Postres'), BEBIDAS],

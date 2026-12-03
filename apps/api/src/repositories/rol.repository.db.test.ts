@@ -10,10 +10,9 @@ const sucursal: RegistroRestaurante['sucursal'] = {
   nombre: 'Casa central',
   direccion: 'Calle Falsa 123',
   barrio: 'SAN_NICOLAS',
-  horarioApertura: '12:00',
-  horarioCierre: '23:30',
   toleranciaNoShowMin: 15,
-  horariosServicio: [{ franja: 'CENA', horaInicio: '20:00', horaFin: '23:30' }],
+  franjas: [{ nombre: 'Cena', horaInicio: '20:00', horaFin: '23:30' }],
+  diasCierre: [],
 };
 
 async function crearRestaurante(cuit: string, email: string) {

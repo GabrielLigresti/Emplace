@@ -1,3 +1,5 @@
+import type { ReservaAfectada } from '@pgim/shared';
+
 // Error de negocio con el status HTTP que corresponde; el errorHandler lo
 // traduce a la respuesta sin exponer detalles internos. `detalles` sirve para
 // marcar errores puntuales de un formulario (por ejemplo, una línea de receta).
@@ -35,4 +37,16 @@ export function camposDeClaveDuplicada(err: unknown): string[] {
     ?.cause?.constraint as { fields?: unknown; index?: unknown } | undefined;
   const candidatos = [meta.target, constraint?.fields, constraint?.index].flat();
   return candidatos.filter((c): c is string => typeof c === 'string').map((c) => c.toLowerCase());
+}
+
+// 409 del PUT de sucursal: el cambio cancelaría reservas pendientes y el
+// gerente todavía no lo confirmó. La lista va en el cuerpo, junto al mensaje.
+export class ConflictoReservasError extends AppError {
+  constructor(readonly reservasAfectadas: ReservaAfectada[]) {
+    super(
+      409,
+      'Hay reservas pendientes que se cancelarían con este cambio. Confirmá para cancelarlas.',
+    );
+    this.name = 'ConflictoReservasError';
+  }
 }

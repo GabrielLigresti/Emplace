@@ -135,8 +135,6 @@ describe('reservaRepository.listarPanel', () => {
           nombre: 'Centro',
           direccion: 'Calle Falsa 789',
           barrio: 'SAN_NICOLAS',
-          horarioApertura: new Date('1970-01-01T12:00:00Z'),
-          horarioCierre: new Date('1970-01-01T00:00:00Z'),
           toleranciaNoShowMin: 15,
           mesas: { create: { numero: 1, capacidad: 4, posX: 10, posY: 10 } },
         },
@@ -183,8 +181,6 @@ describe('reservaRepository.listarPanel', () => {
         nombre: 'Norte',
         direccion: 'Calle Falsa 456',
         barrio: 'SAN_NICOLAS',
-        horarioApertura: new Date('1970-01-01T12:00:00Z'),
-        horarioCierre: new Date('1970-01-01T00:00:00Z'),
         toleranciaNoShowMin: 15,
         mesas: { create: { numero: 1, capacidad: 4, posX: 10, posY: 10 } },
       },
@@ -197,8 +193,6 @@ describe('reservaRepository.listarPanel', () => {
         nombre: 'Norte',
         direccion: 'Calle Falsa 456',
         barrio: 'SAN_NICOLAS',
-        horarioApertura: new Date('1970-01-01T12:00:00Z'),
-        horarioCierre: new Date('1970-01-01T00:00:00Z'),
         toleranciaNoShowMin: 15,
         mesas: { create: { numero: 1, capacidad: 4, posX: 10, posY: 10 } },
       },
@@ -266,5 +260,91 @@ describe('reservaRepository.listarDelComensal', () => {
 
     expect(filas).toHaveLength(51);
     expect(filas.at(-1)?.id).toBe(e.reservaId);
+  });
+});
+
+describe('reservaRepository: sucursal reservable, cierre y motivo de cancelación', () => {
+  async function reservar(estado: EstadoReserva, inicio: string, escenario = e) {
+    const mesa = await prisma.mesa.findFirstOrThrow({
+      where: { sucursalId: escenario.sucursalId },
+    });
+    const { id } = await prisma.reserva.create({
+      data: {
+        sucursalId: escenario.sucursalId,
+        mesaId: mesa.id,
+        comensalId: escenario.comensalId,
+        inicio: new Date(inicio),
+        cantidadPersonas: 2,
+        modoAsignacion: 'MANUAL',
+        estado,
+      },
+    });
+    return id;
+  }
+
+  it('buscarSucursalReservable trae las franjas activas por orden y los días de cierre', async () => {
+    await prisma.franjaServicio.create({
+      data: {
+        sucursalId: e.sucursalId,
+        nombre: 'Merienda',
+        horaInicio: new Date('1970-01-01T17:00:00Z'),
+        horaFin: new Date('1970-01-01T19:00:00Z'),
+        orden: 2,
+        activa: false,
+      },
+    });
+    await prisma.sucursal.update({ where: { id: e.sucursalId }, data: { diasCierre: ['LUNES'] } });
+    const s = await reservaRepository.buscarSucursalReservable(e.sucursalId);
+    expect(s).toMatchObject({ id: e.sucursalId, diasCierre: ['LUNES'], toleranciaNoShowMin: 15 });
+    expect(s!.franjas.map((f) => [f.nombre, f.horaInicio, f.horaFin, f.orden])).toEqual([
+      ['Almuerzo', '12:00', '16:00', 0],
+      ['Cena', '20:00', '00:00', 1],
+    ]);
+  });
+
+  it('cambiarEstado guarda el motivo solo si viene, y lo expone en la fila', async () => {
+    const id = await reservar('PENDIENTE', '2030-01-02T23:00:00.000Z');
+    const alcance = { restauranteId: e.restauranteId, sucursalId: e.sucursalId };
+    expect(
+      await reservaRepository.cambiarEstado(
+        alcance,
+        id,
+        'PENDIENTE',
+        'CANCELADA',
+        'El local cierra ese día',
+      ),
+    ).toBe(true);
+    const fila = await reservaRepository.buscarEnSucursal(e.restauranteId, e.sucursalId, id);
+    expect(fila).toMatchObject({
+      estado: 'CANCELADA',
+      motivoCancelacion: 'El local cierra ese día',
+    });
+
+    const otra = await reservar('PENDIENTE', '2030-01-03T23:00:00.000Z');
+    await reservaRepository.cambiarEstado(alcance, otra, 'PENDIENTE', 'CANCELADA');
+    expect(
+      (await reservaRepository.buscarEnSucursal(e.restauranteId, e.sucursalId, otra))
+        ?.motivoCancelacion,
+    ).toBeNull();
+  });
+
+  it('pendientesFuturas trae solo las PENDIENTE desde la fecha, de esa sucursal y restaurante', async () => {
+    const antes = await reservar('PENDIENTE', '2030-01-01T23:00:00.000Z');
+    const despues = await reservar('PENDIENTE', '2030-01-05T23:00:00.000Z');
+    const primera = await reservar('PENDIENTE', '2030-01-02T23:00:00.000Z');
+    await reservar('CANCELADA', '2030-01-03T23:00:00.000Z');
+    await reservar('ACTIVA', '2030-01-04T23:00:00.000Z');
+    const ajeno = await crearEscenario();
+    await reservar('PENDIENTE', '2030-01-03T23:00:00.000Z', ajeno);
+
+    const desde = new Date('2030-01-02T00:00:00.000Z');
+    const filas = await reservaRepository.pendientesFuturas(e.restauranteId, e.sucursalId, desde);
+    expect(filas.map((f) => f.id)).toEqual([primera, despues]);
+    expect(filas.map((f) => f.id)).not.toContain(antes);
+    expect(filas[0]).toMatchObject({ comensalNombre: 'Comensal de prueba', cantidadPersonas: 2 });
+    // Con el restaurante de otro, la misma sucursal no devuelve nada.
+    expect(
+      await reservaRepository.pendientesFuturas(ajeno.restauranteId, e.sucursalId, desde),
+    ).toEqual([]);
   });
 });
