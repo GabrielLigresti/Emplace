@@ -1,7 +1,6 @@
 import type { Metricas } from '@pgim/shared';
 import { Panel } from '../../../components/ui';
 import { formatoCifraCorta, formatoPesosEnteros } from '../../../lib/formato';
-import { NOMBRE_FRANJA } from '../apertura/semana';
 import { DIAS_SEMANA, DIAS_SEMANA_CORTO, cantidadDias } from './diasPeriodo';
 import { promedioPorDiaSemana } from './lectura';
 
@@ -71,10 +70,10 @@ export function CuandoSeVende({ m, className = '' }: { m: Metricas; className?: 
           <p className="text-xs leading-[17px] text-meta">Ocupación por servicio</p>
           {porFranja.map((f) => (
             <div
-              key={f.franja}
+              key={f.franja.id}
               className="grid grid-cols-[4rem_minmax(0,1fr)_3.5rem] items-center gap-2.5 text-sm"
             >
-              <span>{NOMBRE_FRANJA[f.franja]}</span>
+              <span>{f.franja.nombre}</span>
               <div className="h-2 overflow-hidden rounded-full bg-panel" aria-hidden>
                 {f.porcentaje !== null && f.porcentaje > 0 && (
                   <div

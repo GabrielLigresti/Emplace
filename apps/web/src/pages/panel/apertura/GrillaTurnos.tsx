@@ -1,7 +1,8 @@
 import { TriangleAlert } from 'lucide-react';
-import type { Franja, PlanificacionSemana } from '@pgim/shared';
+import { abreEl, type DiaSemana, type FranjaRef, type PlanificacionSemana } from '@pgim/shared';
 import { Etiqueta, Panel } from '../../../components/ui';
-import { NOMBRE_FRANJA, clave, diaCorto, diaLargo } from './semana';
+import { CeldaCerrada } from './CeldaCerrada';
+import { clave, diaCorto, diaLargo } from './semana';
 
 type Rol = 'MOZO' | 'COCINERO';
 const ROLES: { rol: Rol; titulo: string; singular: string; plural: string }[] = [
@@ -19,7 +20,7 @@ interface Bloque {
 }
 
 // Un bloque por rol y franja: quiénes están asignados frente a cuántos hacen falta.
-function bloquesDe(plan: PlanificacionSemana, fecha: string, franja: Franja): Bloque[] | null {
+function bloquesDe(plan: PlanificacionSemana, fecha: string, franja: FranjaRef): Bloque[] | null {
   const k = clave({ fecha, franja });
   const dotacion = plan.dotacion.filter((d) => clave(d) === k);
   if (dotacion.length === 0) return null;
@@ -93,10 +94,12 @@ export function GrillaTurnos({
   plan,
   fechas,
   franjas,
+  diasCierre,
 }: {
   plan: PlanificacionSemana;
   fechas: string[];
-  franjas: Franja[];
+  franjas: FranjaRef[];
+  diasCierre: DiaSemana[];
 }) {
   return (
     <Panel titulo="Turnos de la semana">
@@ -114,15 +117,19 @@ export function GrillaTurnos({
           </thead>
           <tbody>
             {franjas.map((franja) => (
-              <tr key={franja}>
+              <tr key={franja.id}>
                 <th scope="row" className="pr-2 text-left align-top text-sm font-medium text-ink">
-                  {NOMBRE_FRANJA[franja]}
+                  {franja.nombre}
                 </th>
                 {fechas.map((f) => {
                   const bloques = bloquesDe(plan, f, franja);
                   return (
                     <td key={f} className="align-top">
-                      {bloques && <Celda bloques={bloques} />}
+                      {!abreEl(diasCierre, f) ? (
+                        <CeldaCerrada />
+                      ) : (
+                        bloques && <Celda bloques={bloques} />
+                      )}
                     </td>
                   );
                 })}
@@ -136,15 +143,14 @@ export function GrillaTurnos({
         {fechas.map((f) => (
           <li key={f} className="rounded-panel border border-line p-2">
             <h3 className="px-1 pb-1 text-sm font-semibold text-ink">{diaLargo(f)}</h3>
+            {!abreEl(diasCierre, f) && <CeldaCerrada />}
             <div className="grid gap-2">
               {franjas.map((franja) => {
                 const bloques = bloquesDe(plan, f, franja);
                 if (!bloques) return null;
                 return (
-                  <div key={franja} className="grid gap-1">
-                    <span className="px-1 text-xs font-medium text-meta">
-                      {NOMBRE_FRANJA[franja]}
-                    </span>
+                  <div key={franja.id} className="grid gap-1">
+                    <span className="px-1 text-xs font-medium text-meta">{franja.nombre}</span>
                     <Celda bloques={bloques} />
                   </div>
                 );

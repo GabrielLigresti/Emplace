@@ -1,4 +1,4 @@
-import type { Franja } from '@pgim/shared';
+import { abreEl, type DiaSemana } from '@pgim/shared';
 import {
   elegirMesa,
   iniciosDelDia,
@@ -19,7 +19,8 @@ export interface EntradaHistorial {
   hoy: Date;
   semanas: number;
   mesas: MesaCandidata[];
-  horarios: { franja: Franja; horaInicio: string; horaFin: string }[];
+  horarios: { nombre: string; horaInicio: string; horaFin: string }[];
+  diasCierre?: DiaSemana[]; // días en que la sucursal no abre: no tienen reservas
   platos: { id: string; precio: number }[];
 }
 
@@ -33,7 +34,9 @@ export interface ReservaGenerada {
 // Ocupación objetivo sobre la capacidad de la franja: más demanda el viernes y
 // el sábado, menos el lunes (índice = día de la semana, 0 = domingo).
 const FACTOR_DIA = [0.75, 0.45, 0.5, 0.55, 0.65, 0.9, 1];
-const FACTOR_FRANJA: Record<Franja, number> = { ALMUERZO: 0.8, CENA: 1 };
+// Por nombre de servicio; los que no figuran (desayuno, merienda…) usan el valor por defecto.
+const FACTOR_FRANJA: Record<string, number> = { Almuerzo: 0.8, Cena: 1 };
+const FACTOR_FRANJA_DEFECTO = 0.7;
 const OCUPACION_PICO = 0.6;
 const TENDENCIA_TOTAL = 0.15; // crecimiento a lo largo de todo el historial
 const RUIDO = 0.1; // ±10 %
@@ -65,6 +68,7 @@ export function generarReservasHistorial(entrada: EntradaHistorial): ReservaGene
   const reservas: ReservaGenerada[] = [];
   for (let d = 0; d < dias; d++) {
     const fecha = sumarDias(primero, d);
+    if (!abreEl(entrada.diasCierre ?? [], fecha)) continue;
     const tendencia = 1 + TENDENCIA_TOTAL * (d / dias);
     for (const h of horarios) {
       const inicios = iniciosDelDia(fecha, h.horaInicio, h.horaFin);
@@ -76,7 +80,7 @@ export function generarReservasHistorial(entrada: EntradaHistorial): ReservaGene
           inicios.length *
           OCUPACION_PICO *
           FACTOR_DIA[diaSemana(fecha)]! *
-          FACTOR_FRANJA[h.franja] *
+          (FACTOR_FRANJA[h.nombre] ?? FACTOR_FRANJA_DEFECTO) *
           tendencia *
           ruido,
       );

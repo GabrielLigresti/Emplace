@@ -12,6 +12,7 @@ export function aReservaPanel(fila: FilaReservaPanel, ahora: Date): ReservaPanel
     inicio: fila.inicio.toISOString(),
     cantidadPersonas: fila.cantidadPersonas,
     estado: fila.estado,
+    motivoCancelacion: fila.motivoCancelacion,
     limiteLlegada: limiteDeLlegada(ctx).toISOString(),
     activable: fila.estado === 'PENDIENTE' && puedeActivarse(ctx),
     cerrable: fila.estado === 'ACTIVA',

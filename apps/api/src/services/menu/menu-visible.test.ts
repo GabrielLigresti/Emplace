@@ -71,6 +71,7 @@ const sucursal: SucursalConMenu = {
   nombre: 'Centro',
   direccion: 'Calle 1',
   barrio: 'SAN_NICOLAS',
+  diasCierre: [],
   restaurante: { id: 'r', nombre: 'Demo' },
   menuActivo: {
     nombre: 'Carta',

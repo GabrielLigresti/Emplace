@@ -129,7 +129,7 @@ export const alertaRepository: AlertaRepository = {
   },
 
   async crearInasistencia(reserva) {
-    // El restaurante se deriva de la sucursal del evento y filtra mesa y horarios.
+    // El restaurante se deriva de la sucursal del evento y filtra mesa y franjas.
     const { restauranteId } = await prisma.sucursal.findUniqueOrThrow({
       where: { id: reserva.sucursalId },
       select: { restauranteId: true },
@@ -147,15 +147,18 @@ export const alertaRepository: AlertaRepository = {
         },
         select: { numero: true },
       }),
-      prisma.horarioServicio.findMany({
-        where: { sucursalId: reserva.sucursalId, sucursal: { restauranteId } },
-        select: { franja: true, horaInicio: true, horaFin: true },
+      prisma.franjaServicio.findMany({
+        where: { sucursalId: reserva.sucursalId, activa: true, sucursal: { restauranteId } },
+        select: { id: true, nombre: true, orden: true, horaInicio: true, horaFin: true },
+        orderBy: { orden: 'asc' },
       }),
     ]);
     const servicio = servicioDeReserva(
       reserva.inicio,
       horarios.map((h) => ({
-        franja: h.franja,
+        id: h.id,
+        nombre: h.nombre,
+        orden: h.orden,
         horaInicio: aHora(h.horaInicio),
         horaFin: aHora(h.horaFin),
       })),
@@ -166,7 +169,7 @@ export const alertaRepository: AlertaRepository = {
         tipo: 'INASISTENCIA',
         severidad: 'INFO',
         fechaServicio: servicio ? new Date(`${servicio.fecha}T00:00:00Z`) : null,
-        franja: servicio?.franja ?? null,
+        franjaId: servicio?.franja.id ?? null,
         descripcion: `${comensal.nombre} no llegó a su reserva de las ${horaArgentina(reserva.inicio)} h, mesa ${mesa.numero}`,
       },
       select: seleccionAlerta,

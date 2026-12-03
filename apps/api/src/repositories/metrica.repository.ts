@@ -1,4 +1,4 @@
-import type { MotivoMerma, Referencia } from '@pgim/shared';
+import type { DiaSemana, MotivoMerma, Referencia } from '@pgim/shared';
 import { costoTotal, costoUnitario } from '../domain/receta/receta';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
 import { sumarDias } from '../domain/franjas/franjas';
@@ -22,6 +22,7 @@ export interface LineaVendida {
 export interface DatosOcupacion {
   sucursalId: string;
   horarios: HorarioServicioDatos[];
+  diasCierre: DiaSemana[];
   capacidadesMesas: number[];
   reservas: { inicio: Date; cantidadPersonas: number }[];
 }
@@ -175,7 +176,8 @@ export const metricaRepository: MetricaRepository = {
       where: { restauranteId, id: { in: sucursalIds } },
       select: {
         id: true,
-        horariosServicio: { orderBy: { horaInicio: 'asc' } },
+        diasCierre: true,
+        franjasServicio: { where: { activa: true }, orderBy: { orden: 'asc' } },
         mesas: { where: { activa: true }, select: { capacidad: true } },
         reservas: {
           where: {
@@ -189,11 +191,14 @@ export const metricaRepository: MetricaRepository = {
     });
     return sucursales.map((s) => ({
       sucursalId: s.id,
-      horarios: s.horariosServicio.map((h) => ({
-        franja: h.franja,
+      horarios: s.franjasServicio.map((h) => ({
+        id: h.id,
+        nombre: h.nombre,
+        orden: h.orden,
         horaInicio: aHora(h.horaInicio),
         horaFin: aHora(h.horaFin),
       })),
+      diasCierre: s.diasCierre,
       capacidadesMesas: s.mesas.map((m) => m.capacidad),
       reservas: s.reservas,
     }));

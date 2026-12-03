@@ -1,12 +1,17 @@
-import type {
-  AsistenteApertura,
-  ConfiguracionApertura,
-  PlanificacionSemana,
-  ProgresoDatos,
+import {
+  abreEl,
+  type AsistenteApertura,
+  type ConfiguracionApertura,
+  type PlanificacionSemana,
+  type ProgresoDatos,
 } from '@pgim/shared';
 import { busEventos, type BusEventos } from '../../domain/eventos/eventos';
 import { horasDeFranja } from '../../domain/capacidad/capacidad';
-import { pronosticarSemana, servicioDeReserva } from '../../domain/pronostico/pronostico';
+import {
+  pronosticarSemana,
+  servicioDeReserva,
+  type HistorialVentas,
+} from '../../domain/pronostico/pronostico';
 import { estadoDePlanificacion } from '../../domain/planificacion/planificacion';
 import {
   asignacionGolosaBalanceada,
@@ -18,7 +23,6 @@ import {
   crearVerificadorStock,
   type Verificador,
 } from '../../domain/verificadores/verificadores';
-import type { Franja } from '@pgim/shared';
 import type { Prisma } from '../../generated/prisma/client';
 import { AppError } from '../../lib/errors';
 import {
@@ -67,19 +71,22 @@ export function createAperturaService(
       async planificar(tx, todos) {
         const config = await configuracionDe(t, tx);
         const ctx = await plan.contexto(t, semanaDesde, tx);
-        // Una franja que la sucursal ya no atiende (se le quitó el horario) no
-        // se verifica ni pide personal, aunque haya quedado un pronóstico viejo.
-        const franjasActivas = new Set(ctx.horarios.map((h) => h.franja));
-        const pronosticos = todos.filter((p) => franjasActivas.has(p.franja));
-        const horasPorFranja = new Map<Franja, number>(
-          ctx.horarios.map((h) => [h.franja, horasDeFranja(h)]),
+        // Un servicio que la sucursal ya no atiende (se dio de baja) o un día en
+        // que ya no abre no se verifica ni pide personal, aunque haya quedado un
+        // pronóstico viejo.
+        const franjasActivas = new Set(ctx.horarios.map((h) => h.id));
+        const pronosticos = todos.filter(
+          (p) => franjasActivas.has(p.franja.id) && abreEl(ctx.diasCierre, p.fecha),
+        );
+        const horasPorFranja = new Map<string, number>(
+          ctx.horarios.map((h) => [h.id, horasDeFranja(h)]),
         );
 
         const reservados = new Map<string, number>();
         for (const r of ctx.reservas) {
           const servicio = servicioDeReserva(r.inicio, ctx.horarios);
           if (!servicio) continue;
-          const clave = `${servicio.fecha}|${servicio.franja}`;
+          const clave = `${servicio.fecha}|${servicio.franja.id}`;
           reservados.set(clave, (reservados.get(clave) ?? 0) + r.cantidadPersonas);
         }
 
@@ -111,15 +118,31 @@ export function createAperturaService(
     t: TenantSucursal,
     semanaDesde: string,
     progresoAfuera: ProgresoDatos,
+    historial: Pick<HistorialVentas, 'horarios' | 'diasCierre'>,
     fresco?: ProgresoDatos,
     existente?: PlanificacionSemana | null,
   ): Promise<AsistenteApertura> {
     const progreso = fresco ?? progresoAfuera;
+    const franjas = [...historial.horarios]
+      .sort((a, b) => a.orden - b.orden)
+      .map(({ id, nombre, orden }) => ({ id, nombre, orden }));
+    const diasCierre = historial.diasCierre;
     if (!progreso.suficiente && !existente)
-      return { semanaDesde, progreso, pronosticos: [], planificacion: null };
-    const pronosticos = await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde);
-    const planificacion = existente ?? (await plan.deSemana(t, semanaDesde));
-    return { semanaDesde, progreso, pronosticos, planificacion };
+      return { semanaDesde, progreso, pronosticos: [], planificacion: null, franjas, diasCierre };
+    // Si se cerró un día después de generar la semana, lo guardado de ese día no cuenta.
+    const abre = <X extends { fecha: string | null }>(x: X) =>
+      !x.fecha || abreEl(diasCierre, x.fecha);
+    const pronosticos = (
+      await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde)
+    ).filter(abre);
+    const guardada = existente ?? (await plan.deSemana(t, semanaDesde));
+    const planificacion = guardada && {
+      ...guardada,
+      alertas: guardada.alertas.filter(abre),
+      turnos: guardada.turnos.filter(abre),
+      dotacion: guardada.dotacion.filter(abre),
+    };
+    return { semanaDesde, progreso, pronosticos, planificacion, franjas, diasCierre };
   }
 
   return {
@@ -133,14 +156,12 @@ export function createAperturaService(
       // Una semana ya planificada se devuelve aunque el historial ya no alcance
       // (los datos de la semana quedaron guardados).
       const existente = await plan.deSemana(t, semanaDesde);
-      if (existente) return responder(t, semanaDesde, progreso, undefined, existente);
-      if (!progreso.suficiente) {
-        return { semanaDesde, progreso, pronosticos: [], planificacion: null };
-      }
+      if (existente) return responder(t, semanaDesde, progreso, historial, undefined, existente);
+      if (!progreso.suficiente) return responder(t, semanaDesde, progreso, historial);
 
       const { fases, ultimo } = fasesDe(t, semanaDesde, ahora);
       await plan.planificar(t, semanaDesde, fases);
-      return responder(t, semanaDesde, progreso, ultimo.progreso);
+      return responder(t, semanaDesde, progreso, historial, ultimo.progreso);
     },
 
     // Una semana confirmada se rechaza con 409 aunque el historial ya no alcance
@@ -153,12 +174,12 @@ export function createAperturaService(
       const existente = await plan.deSemana(t, semanaDesde);
       if (existente) estadoDePlanificacion(existente.estado).regenerar();
       if (!progreso.suficiente) {
-        return responder(t, semanaDesde, progreso, undefined, existente);
+        return responder(t, semanaDesde, progreso, historial, undefined, existente);
       }
 
       const { fases, ultimo } = fasesDe(t, semanaDesde, ahora);
       await plan.reemplazarYPlanificar(t, semanaDesde, fases);
-      return responder(t, semanaDesde, progreso, ultimo.progreso);
+      return responder(t, semanaDesde, progreso, historial, ultimo.progreso);
     },
 
     // El aviso a la sucursal sale apenas se hace el commit, antes de releer la

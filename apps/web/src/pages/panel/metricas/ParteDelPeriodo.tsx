@@ -8,7 +8,6 @@ import {
 } from '@pgim/shared';
 import { Panel } from '../../../components/ui';
 import { formatoMillones, formatoPesosEnteros } from '../../../lib/formato';
-import { NOMBRE_FRANJA } from '../apertura/semana';
 import { cambio as calcularCambio, porDiaConVentas, UMBRAL, type Cambio } from './lectura';
 import { PildoraCambio } from './PildoraCambio';
 
@@ -148,7 +147,7 @@ function celdaMerma({ actual, anterior }: Columna, comoPorcentaje: boolean): Cel
 
 function detalleOcupacion({ actual }: Columna): string | undefined {
   const franjas = actual.ocupacion.porFranja
-    .map((f) => `${NOMBRE_FRANJA[f.franja]}\u00a0${porcentaje(f.porcentaje, 1)}`)
+    .map((f) => `${f.franja.nombre}\u00a0${porcentaje(f.porcentaje, 1)}`)
     .join(' · ');
   return franjas || undefined;
 }

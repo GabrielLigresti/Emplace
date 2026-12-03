@@ -1,7 +1,7 @@
 // Turnos de personal, planificaciones semanales y alertas de planificación de la seed de
 // producción. Reutiliza la asignación y el texto de los faltantes del dominio, así que el
 // resultado es el que armaría la app.
-import type { Franja } from '@pgim/shared';
+import type { FranjaRef } from '@pgim/shared';
 import { CONFIGURACION_APERTURA_POR_DEFECTO } from '@pgim/shared';
 import { horasDeFranja } from '../domain/capacidad/capacidad';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
@@ -46,7 +46,7 @@ export interface EntradaTurnos {
   semanas: string[];
   // Los de esta sucursal; solo se usan los mozos y los cocineros.
   empleados: EmpleadoGenerado[];
-  // Clave `AAAA-MM-DD|FRANJA` (ver `cubiertosPorDiaFranja`).
+  // Clave `AAAA-MM-DD|id de la franja` (ver `cubiertosPorDiaFranja`).
   cubiertosPorDiaFranja: Map<string, number>;
   horarios: HorarioServicioDatos[];
   uso?: UsoEmpleados;
@@ -58,8 +58,8 @@ export interface SalidaTurnos {
   alertas: Prisma.AlertaCreateManyInput[];
 }
 
-export function claveDiaFranja(fecha: string, franja: Franja): string {
-  return `${fecha}|${franja}`;
+export function claveDiaFranja(fecha: string, franjaId: string): string {
+  return `${fecha}|${franjaId}`;
 }
 
 // Cubiertos de cada día y franja de una sucursal, a partir de las filas de reserva de la
@@ -78,7 +78,7 @@ export function cubiertosPorDiaFranja(
     if (r.sucursalId !== sucursal.id || r.estado === 'CANCELADA') continue;
     const servicio = servicioDeReserva(new Date(r.inicio), sucursal.horarios);
     if (!servicio) continue;
-    const clave = claveDiaFranja(servicio.fecha, servicio.franja);
+    const clave = claveDiaFranja(servicio.fecha, servicio.franja.id);
     mapa.set(clave, (mapa.get(clave) ?? 0) + r.cantidadPersonas);
   }
   return mapa;
@@ -93,7 +93,7 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
   const { sucursalId, hoy, semanas, cubiertosPorDiaFranja: cubiertos, horarios } = entrada;
   const uso = entrada.uso ?? crearUsoEmpleados();
   const config = CONFIGURACION_APERTURA_POR_DEFECTO;
-  const horas = new Map<Franja, number>(horarios.map((h) => [h.franja, horasDeFranja(h)]));
+  const horas = new Map<string, number>(horarios.map((h) => [h.id, horasDeFranja(h)]));
 
   const asignables = entrada.empleados
     .filter((e) => e.arquetipo === 'MOZO' || e.arquetipo === 'COCINERO')
@@ -146,18 +146,24 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
     });
 
     // Dotación de la semana, por día y franja con servicio.
-    const slots: { fecha: string; franja: Franja; cubiertos: number }[] = [];
+    const slots: { fecha: string; franja: FranjaRef; cubiertos: number }[] = [];
     for (let d = 0; d < 7; d++) {
       const fecha = sumarDias(lunes, d);
-      for (const franja of ['ALMUERZO', 'CENA'] as const) {
-        const c = cubiertos.get(claveDiaFranja(fecha, franja));
-        if (c && c > 0) slots.push({ fecha, franja, cubiertos: c });
+      for (const h of [...horarios].sort((a, b) => a.orden - b.orden)) {
+        const c = cubiertos.get(claveDiaFranja(fecha, h.id));
+        if (c && c > 0) {
+          slots.push({
+            fecha,
+            franja: { id: h.id, nombre: h.nombre, orden: h.orden },
+            cubiertos: c,
+          });
+        }
       }
     }
     const dotacion: DotacionRequerida[] = [];
     for (const s of slots) {
       const mozos = techo(s.cubiertos / config.cubiertosPorMozo);
-      const capacidadCocinero = config.platosPorCocineroHora * (horas.get(s.franja) ?? 0);
+      const capacidadCocinero = config.platosPorCocineroHora * (horas.get(s.franja.id) ?? 0);
       const cocineros =
         capacidadCocinero > 0 ? techo((s.cubiertos * PLATOS_POR_CUBIERTO) / capacidadCocinero) : 0;
       if (mozos > 0)
@@ -183,7 +189,8 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
 
     // Alertas de la semana: las inyecciones llevan los picos (las franjas con más cubiertos).
     const picos = [...slots].sort(
-      (a, b) => b.cubiertos - a.cubiertos || porId(a.fecha, b.fecha) || porId(a.franja, b.franja),
+      (a, b) =>
+        b.cubiertos - a.cubiertos || porId(a.fecha, b.fecha) || a.franja.orden - b.franja.orden,
     );
     const mozoDe = new Set(asignables.filter((e) => e.arquetipo === 'MOZO').map((e) => e.id));
     let siguientePico = 0;
@@ -193,7 +200,7 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
       if (!slot) break;
       // Un mozo que no se pudo cubrir en el pico: se lo saca del turno y `faltantes` lo detecta.
       const idx = turnos.findIndex(
-        (t) => t.fecha === slot.fecha && t.franja === slot.franja && mozoDe.has(t.empleadoId),
+        (t) => t.fecha === slot.fecha && t.franja.id === slot.franja.id && mozoDe.has(t.empleadoId),
       );
       if (idx >= 0) turnos = turnos.filter((_, i) => i !== idx);
     }
@@ -206,7 +213,7 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
         severidad: a.severidad,
         descripcion: a.descripcion,
         fechaServicio: new Date(`${a.fecha}T00:00:00Z`),
-        franja: a.franja,
+        franjaId: a.franja?.id ?? null,
         arquetipo: a.arquetipo,
         cantidad: a.cantidad,
         creadaEn: generadaEn,
@@ -233,13 +240,13 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
         empleadoId: t.empleadoId,
         sucursalId,
         fecha: new Date(`${t.fecha}T00:00:00Z`),
-        franja: t.franja,
+        franjaId: t.franja.id,
       });
       const ocupado = uso.ocupado.get(t.empleadoId) ?? new Set<string>();
-      ocupado.add(claveDiaFranja(t.fecha, t.franja));
+      ocupado.add(claveDiaFranja(t.fecha, t.franja.id));
       uso.ocupado.set(t.empleadoId, ocupado);
       const clave = `${t.empleadoId}|${lunes}`;
-      uso.horas.set(clave, (uso.horas.get(clave) ?? 0) + (horas.get(t.franja) ?? 0));
+      uso.horas.set(clave, (uso.horas.get(clave) ?? 0) + (horas.get(t.franja.id) ?? 0));
     }
   }
   return salida;

@@ -1,5 +1,5 @@
 // Tipos de los datos fijos de los restaurantes de la seed de producción.
-import type { Barrio } from '@pgim/shared';
+import type { Barrio, DiaSemana } from '@pgim/shared';
 import type { ModeloRaSeed, RecetaSeed, SalonSeed } from '../seed-comun';
 
 export interface CategoriaSeed {
@@ -36,6 +36,9 @@ export interface SucursalSeed {
   // Archivo dentro de apps/web/public/fotos-deploy/sucursales.
   foto: string;
   salon: SalonSeed;
+  // Servicios propios de la sucursal; sin esto usa almuerzo y cena.
+  franjas?: { nombre: string; horaInicio: string; horaFin: string }[];
+  diasCierre?: DiaSemana[];
 }
 
 export interface RestauranteSeed {

@@ -1,4 +1,11 @@
-import { DIAS_ANTICIPACION_RESERVA, hoyArgentina, minutosFin, minutosInicio } from '@pgim/shared';
+import {
+  DIAS_ANTICIPACION_RESERVA,
+  abreEl,
+  hoyArgentina,
+  minutosFin,
+  minutosInicio,
+  type DiaSemana,
+} from '@pgim/shared';
 
 // Franjas de reserva de 1 h a la hora en punto (decisión de reservas por
 // franja de 1 h). Las fechas y horas son de Argentina, UTC−3 fijo sin horario
@@ -27,6 +34,23 @@ export function iniciosDelDia(fecha: string, apertura: string, cierre: string): 
     inicios.push(new Date(Date.UTC(anio, mes - 1, dia, h + DESFASE_ARGENTINA_H)));
   }
   return inicios;
+}
+
+// Inicios de reserva de una fecha con los servicios de la sucursal: la unión
+// ordenada y sin repetidos de los de cada servicio. Un día de cierre no tiene.
+export function iniciosDelServicio(
+  fecha: string,
+  franjas: readonly { horaInicio: string; horaFin: string }[],
+  diasCierre: readonly DiaSemana[],
+): Date[] {
+  if (!abreEl(diasCierre, fecha)) return [];
+  const porInstante = new Map<number, Date>();
+  for (const f of franjas) {
+    for (const inicio of iniciosDelDia(fecha, f.horaInicio, f.horaFin)) {
+      porInstante.set(inicio.getTime(), inicio);
+    }
+  }
+  return [...porInstante.values()].sort((a, b) => a.getTime() - b.getTime());
 }
 
 // Fecha de Argentina de un instante (AAAA-MM-DD).

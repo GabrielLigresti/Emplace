@@ -52,9 +52,9 @@ note right of AC : E1. Historial insuficiente: muestra\nel avance (ej. "5 de 8 s
 
 AC -> AA : planificarSemana(sucursal, semanaDesde)
 activate AA
-note over AA #D5E8D4 : por cada día de la semana siguiente
+note over AA #D5E8D4 : por cada día de la semana siguiente en que la sucursal abre (abreEl)
 AA -> AA : generarPronostico(sucursal, fecha)
-note over EP #D5E8D4 : por cada franja configurada y cada uno de los tres métodos
+note over EP #D5E8D4 : por cada franja de servicio activa y cada uno de los tres métodos
 AA -> EP : pronosticar(historial, fecha, franja)
 activate EP
 EP --> AA : Pronostico (valor, rango, MAPE\ne ingreso estimado)

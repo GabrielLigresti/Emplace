@@ -1,9 +1,8 @@
 import { minutosFin, minutosInicio } from '@pgim/shared';
-import type { HorarioServicioDatos } from '../pronostico/pronostico';
 
 // Duración de una franja en horas. Si cruza la medianoche (fin <= inicio,
 // salvo 00:00, que es 24:00), el fin cae al día siguiente.
-export function horasDeFranja(horario: HorarioServicioDatos): number {
+export function horasDeFranja(horario: { horaInicio: string; horaFin: string }): number {
   const inicio = minutosInicio(horario.horaInicio);
   let fin = minutosFin(horario.horaFin);
   if (fin <= inicio) fin += 24 * 60;

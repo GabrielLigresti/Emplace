@@ -2,13 +2,13 @@ import { capacidadDeFranja, horasDeFranja } from './capacidad';
 
 describe('horasDeFranja', () => {
   it('calcula franjas dentro del día', () => {
-    expect(horasDeFranja({ franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '15:00' })).toBe(3);
+    expect(horasDeFranja({ horaInicio: '12:00', horaFin: '15:00' })).toBe(3);
   });
   it('trata 00:00 como fin del día', () => {
-    expect(horasDeFranja({ franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' })).toBe(4);
+    expect(horasDeFranja({ horaInicio: '20:00', horaFin: '00:00' })).toBe(4);
   });
   it('cruza la medianoche', () => {
-    expect(horasDeFranja({ franja: 'CENA', horaInicio: '20:00', horaFin: '01:30' })).toBe(5.5);
+    expect(horasDeFranja({ horaInicio: '20:00', horaFin: '01:30' })).toBe(5.5);
   });
 });
 
