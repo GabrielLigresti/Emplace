@@ -1,4 +1,12 @@
-import { elegirMesa, esFechaReservable, fechaDe, iniciosDelDia, sumarDias } from './franjas';
+import {
+  diaOperativoDe,
+  elegirMesa,
+  esFechaReservable,
+  fechaDe,
+  iniciosDelDia,
+  inicioDeDiaOperativo,
+  sumarDias,
+} from './franjas';
 
 const iso = (fechas: Date[]) => fechas.map((f) => f.toISOString());
 
@@ -68,5 +76,28 @@ describe('elegirMesa', () => {
 
   it('para 2 personas elige la de 2', () => {
     expect(elegirMesa(mesas, new Set(), 2)?.numero).toBe(1);
+  });
+});
+
+describe('día operativo', () => {
+  it('antes de las 6:00 de Argentina cuenta para el día anterior', () => {
+    expect(diaOperativoDe(new Date('2026-09-07T08:59:00Z'))).toBe('2026-09-06');
+  });
+
+  it('a las 6:00 en punto ya es el día nuevo', () => {
+    expect(diaOperativoDe(new Date('2026-09-07T09:00:00Z'))).toBe('2026-09-07');
+  });
+
+  it('las 23:30 son del mismo día', () => {
+    expect(diaOperativoDe(new Date('2026-09-08T02:30:00Z'))).toBe('2026-09-07');
+  });
+
+  it('cruza el mes', () => {
+    expect(diaOperativoDe(new Date('2026-10-01T05:00:00Z'))).toBe('2026-09-30');
+  });
+
+  it('el inicio del día operativo son las 6:00 de Argentina', () => {
+    expect(inicioDeDiaOperativo('2026-09-07').toISOString()).toBe('2026-09-07T09:00:00.000Z');
+    expect(diaOperativoDe(inicioDeDiaOperativo('2026-09-07'))).toBe('2026-09-07');
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   EVENTOS_SOCKET,
@@ -7,33 +7,24 @@ import {
   type EscaneoEnRevision,
   type TipoAlertaPanel,
 } from '@pgim/shared';
-import { Bell, Box, Package, UserX, UtensilsCrossed, X, type LucideIcon } from 'lucide-react';
+import { Bell, Box, Package, UserX, UtensilsCrossed, type LucideIcon } from 'lucide-react';
 import { useSesion } from '../auth/SesionProvider';
 import { TEXTOS_ALERTA } from '../lib/alertas';
-import { formatoHace } from '../lib/formato';
 import { useEventoSocket } from '../lib/socket';
-import { Etiqueta } from './ui';
+import {
+  BotonCerrar,
+  CLASE_BOTON,
+  CLASE_ICONO,
+  CLASE_TARJETA,
+  Tarjeta,
+  useEscritorio,
+  type Aviso,
+  type TonoAviso,
+} from './TarjetaAviso';
 
 // Avisos que aparecen arriba a la derecha cuando llega una alerta o termina de
 // generarse un modelo 3D. Cerrarlos no resuelve nada: la alerta sigue en
 // Alertas y el modelo, en Platos. Lo que llega sin conexión no se muestra.
-
-type TonoAviso = 'bad' | 'warn' | 'acento' | 'neutro';
-
-interface Aviso {
-  // Identifica el origen: evita mostrar dos veces lo mismo.
-  clave: string;
-  tono: TonoAviso;
-  icono: LucideIcon;
-  etiqueta: string;
-  // Instante ISO desde el que se cuenta "hace N min".
-  desde: string;
-  titulo: string;
-  cuerpo: string;
-  accion: { texto: string; ruta: string; primaria?: boolean };
-  // Solo el modelo 3D ofrece "Más tarde".
-  postergable?: boolean;
-}
 
 const ICONO_ALERTA: Record<TipoAlertaPanel, LucideIcon> = {
   STOCK_INSUFICIENTE: Package,
@@ -45,13 +36,6 @@ const TONO_ALERTA: Record<TipoAlertaPanel, TonoAviso> = {
   STOCK_INSUFICIENTE: 'bad',
   PLATO_SIN_RECETA: 'warn',
   INASISTENCIA: 'warn',
-};
-
-const CLASE_ICONO: Record<TonoAviso, string> = {
-  bad: 'bg-bad-soft text-bad',
-  warn: 'bg-warn-soft text-warn',
-  acento: 'bg-accent-soft text-accent-ink',
-  neutro: 'bg-panel text-meta',
 };
 
 const MAXIMO_ESCRITORIO = 3;
@@ -88,20 +72,6 @@ function avisoDeModelo(escaneo: EscaneoEnRevision): Aviso {
     },
     postergable: true,
   };
-}
-
-const CONSULTA_ESCRITORIO = '(min-width: 768px)';
-
-function useEscritorio(): boolean {
-  return useSyncExternalStore(
-    (alCambiar) => {
-      const consulta = window.matchMedia(CONSULTA_ESCRITORIO);
-      consulta.addEventListener('change', alCambiar);
-      return () => consulta.removeEventListener('change', alCambiar);
-    },
-    () => window.matchMedia(CONSULTA_ESCRITORIO).matches,
-    () => true,
-  );
 }
 
 // Se monta con key = sucursal de trabajo (como el proveedor de alertas): al
@@ -242,73 +212,6 @@ function AvisosConSocket({
   );
 }
 
-const CLASE_TARJETA =
-  'pointer-events-auto grid grid-cols-[36px_1fr_36px] gap-x-3 rounded-panel border border-line bg-surface p-4 shadow-flotante';
-
-const CLASE_BOTON =
-  'inline-flex min-h-11 items-center justify-center rounded-control px-3 text-sm font-semibold md:min-h-9';
-
-function Tarjeta({
-  aviso,
-  ahora,
-  posicion,
-  onCerrar,
-}: {
-  aviso: Aviso;
-  ahora: Date;
-  posicion?: { numero: number; total: number };
-  onCerrar: () => void;
-}) {
-  const Icono = aviso.icono;
-  const meta = formatoHace(aviso.desde, ahora);
-  return (
-    <div role={aviso.tono === 'bad' ? 'alert' : 'status'} className={CLASE_TARJETA}>
-      <span
-        aria-hidden
-        className={`grid size-9 place-items-center rounded-full ${CLASE_ICONO[aviso.tono]}`}
-      >
-        <Icono className="size-[18px]" />
-      </span>
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Etiqueta tono={aviso.tono}>{aviso.etiqueta}</Etiqueta>
-          {posicion && posicion.total > 1 && (
-            <Etiqueta>
-              {posicion.numero} de {posicion.total}
-            </Etiqueta>
-          )}
-          <span className="text-xs text-meta">{meta}</span>
-        </div>
-        <p className="mt-1.5 text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">
-          {aviso.titulo}
-        </p>
-      </div>
-      <BotonCerrar onClick={onCerrar} />
-      <div className="col-span-3 mt-1">
-        <p className="text-[13px] text-text">{aviso.cuerpo}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Link
-            to={aviso.accion.ruta}
-            onClick={onCerrar}
-            className={`${CLASE_BOTON} ${aviso.accion.primaria ? 'bg-accent text-white hover:bg-accent-hover' : 'bg-accent-soft text-accent-ink'}`}
-          >
-            {aviso.accion.texto}
-          </Link>
-          {aviso.postergable && (
-            <button
-              type="button"
-              onClick={onCerrar}
-              className={`${CLASE_BOTON} font-medium text-meta hover:bg-panel`}
-            >
-              Más tarde
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function TarjetaAgrupada({ total, onCerrar }: { total: number; onCerrar: () => void }) {
   return (
     <div role="status" className={CLASE_TARJETA}>
@@ -337,18 +240,5 @@ function TarjetaAgrupada({ total, onCerrar }: { total: number; onCerrar: () => v
         </div>
       </div>
     </div>
-  );
-}
-
-function BotonCerrar({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label="Cerrar aviso"
-      onClick={onClick}
-      className="-mr-2 -mt-2 inline-flex size-11 items-center justify-center self-start justify-self-end rounded-control text-meta hover:bg-panel md:size-9"
-    >
-      <X aria-hidden className="size-4" />
-    </button>
   );
 }

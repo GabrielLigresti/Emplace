@@ -1,3 +1,4 @@
+import type { FranjaRef } from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
 import type { FilaPronostico } from '../domain/pronostico/pronostico';
 import { crearVerificadorStock, type AlertaNueva } from '../domain/verificadores/verificadores';
@@ -17,14 +18,19 @@ const SEMANA = '2026-11-09'; // lunes
 const AHORA = new Date('2026-11-04T15:00:00Z');
 const hora = (hhmm: string) => new Date(`1970-01-01T${hhmm}:00Z`);
 
+// Los servicios del escenario: Almuerzo (12:00-16:00) y Cena (20:00-00:00).
+type Servicio = 'ALMUERZO' | 'CENA';
+let franjas: Record<Servicio, FranjaRef>;
+const ref = (servicio: Servicio) => franjas[servicio];
+
 const fila = (
   fecha: string,
-  franja: 'ALMUERZO' | 'CENA',
+  franja: Servicio,
   demanda: FilaPronostico['demanda'] = [],
   cubiertos = 10,
 ): FilaPronostico => ({
   fecha,
-  franja,
+  franja: ref(franja),
   cubiertosEstimados: cubiertos,
   limiteInferior: 8,
   limiteSuperior: 12,
@@ -40,7 +46,7 @@ const vacio: ResultadoPlanificacion = { alertas: [], turnos: [] };
 const fases = (
   filas: FilaPronostico[],
   resultado: (
-    pronosticos: { id: string; fecha: string; franja: string }[],
+    pronosticos: { id: string; fecha: string; franja: FranjaRef }[],
   ) => ResultadoPlanificacion = () => vacio,
 ): jest.Mocked<FasesPlanificacion> => ({
   pronosticar: jest.fn(async (_tx: Prisma.TransactionClient) => ({ suficiente: true, filas })),
@@ -54,7 +60,7 @@ const alertaSobre = (id: string | null, fecha: string): AlertaNueva => ({
   pronosticoId: id,
   existenciaId: null,
   fecha,
-  franja: 'CENA',
+  franja: ref('CENA'),
   arquetipo: null,
   cantidad: 3,
 });
@@ -66,6 +72,10 @@ describe('planificación de turnos', () => {
   beforeEach(async () => {
     await limpiarBase();
     e = await crearEscenario();
+    franjas = {
+      ALMUERZO: { id: e.franjaAlmuerzoId, nombre: 'Almuerzo', orden: 0 },
+      CENA: { id: e.franjaCenaId, nombre: 'Cena', orden: 1 },
+    };
     tenant = { restauranteId: e.restauranteId, sucursalId: e.sucursalId };
   });
 
@@ -106,12 +116,23 @@ describe('planificación de turnos', () => {
     return usuario.id;
   }
 
-  async function horarios(sucursalId: string) {
-    await prisma.horarioServicio.createMany({
-      data: [
-        { sucursalId, franja: 'ALMUERZO', horaInicio: hora('12:00'), horaFin: hora('16:00') },
-        { sucursalId, franja: 'CENA', horaInicio: hora('20:00'), horaFin: hora('00:00') },
-      ],
+  // Una sucursal más del mismo restaurante, con los mismos dos servicios.
+  async function sucursalNorte() {
+    return prisma.sucursal.create({
+      data: {
+        restauranteId: e.restauranteId,
+        nombre: 'Norte',
+        direccion: 'x',
+        barrio: 'SAN_NICOLAS',
+        toleranciaNoShowMin: 15,
+        franjasServicio: {
+          create: [
+            { nombre: 'Almuerzo', horaInicio: hora('12:00'), horaFin: hora('16:00'), orden: 0 },
+            { nombre: 'Cena', horaInicio: hora('20:00'), horaFin: hora('00:00'), orden: 1 },
+          ],
+        },
+      },
+      include: { franjasServicio: true },
     });
   }
 
@@ -122,26 +143,32 @@ describe('planificación de turnos', () => {
       SEMANA,
       fases([fila('2026-11-09', 'CENA')], (p) => ({
         alertas: [alertaSobre(p[0]!.id, '2026-11-09')],
-        turnos: [{ empleadoId: mozo, fecha: '2026-11-09', franja: 'CENA' }],
+        turnos: [{ empleadoId: mozo, fecha: '2026-11-09', franja: ref('CENA') }],
       })),
     );
     expect(creada).toBe(true);
     const plan = await planificacionRepository.deSemana(tenant, SEMANA);
     expect(plan).toMatchObject({ estado: 'BORRADOR', semanaDesde: SEMANA, confirmadaEn: null });
     expect(plan!.turnos).toEqual([
-      { fecha: '2026-11-09', franja: 'CENA', empleadoId: mozo, nombre: 'Ana', arquetipo: 'MOZO' },
+      {
+        fecha: '2026-11-09',
+        franja: ref('CENA'),
+        empleadoId: mozo,
+        nombre: 'Ana',
+        arquetipo: 'MOZO',
+      },
     ]);
     expect(plan!.alertas).toEqual([
       expect.objectContaining({
         tipo: 'CAPACIDAD_MESAS',
         fecha: '2026-11-09',
-        franja: 'CENA',
+        franja: ref('CENA'),
         cantidad: 3,
       }),
     ]);
     // La dotación sale de los turnos y de los faltantes, no se guarda.
     expect(plan!.dotacion).toEqual([
-      { fecha: '2026-11-09', franja: 'CENA', arquetipo: 'MOZO', cantidad: 1 },
+      { fecha: '2026-11-09', franja: ref('CENA'), arquetipo: 'MOZO', cantidad: 1 },
     ]);
   });
 
@@ -156,10 +183,10 @@ describe('planificación de turnos', () => {
       ]),
     );
     const r = await aperturaRepository.pronosticosDeSemana(e.restauranteId, e.sucursalId, SEMANA);
-    expect(r.map((p) => `${p.fecha} ${p.franja}`)).toEqual([
-      '2026-11-09 ALMUERZO',
-      '2026-11-09 CENA',
-      '2026-11-10 CENA',
+    expect(r.map((p) => `${p.fecha} ${p.franja.nombre}`)).toEqual([
+      '2026-11-09 Almuerzo',
+      '2026-11-09 Cena',
+      '2026-11-10 Cena',
     ]);
     expect(r[0]).toMatchObject({ ingresoEstimado: 1234.5, errorMape: 12.34 });
     expect(r[0]!.demanda).toEqual([{ itemMenuId: e.pizzaId, nombre: 'Pizza', cantidad: 3 }]);
@@ -190,12 +217,12 @@ describe('planificación de turnos', () => {
             cantidad: 2,
           },
         ],
-        turnos: [{ empleadoId: mozo, fecha: '2026-11-09', franja: 'CENA' }],
+        turnos: [{ empleadoId: mozo, fecha: '2026-11-09', franja: ref('CENA') }],
       })),
     );
     const plan = await planificacionRepository.deSemana(tenant, SEMANA);
     expect(plan!.dotacion).toEqual([
-      { fecha: '2026-11-09', franja: 'CENA', arquetipo: 'MOZO', cantidad: 3 },
+      { fecha: '2026-11-09', franja: ref('CENA'), arquetipo: 'MOZO', cantidad: 3 },
     ]);
     expect(plan!.alertas[0]).toMatchObject({ tipo: 'FALTANTE_PERSONAL', arquetipo: 'MOZO' });
   });
@@ -216,8 +243,8 @@ describe('planificación de turnos', () => {
     const malos = fases([fila('2026-11-09', 'CENA')], (p) => ({
       alertas: [alertaSobre(p[0]!.id, '2026-11-09')],
       turnos: [
-        { empleadoId: mozo, fecha: '2026-11-09', franja: 'CENA' },
-        { empleadoId: e.sucursalId, fecha: '2026-11-09', franja: 'CENA' },
+        { empleadoId: mozo, fecha: '2026-11-09', franja: ref('CENA') },
+        { empleadoId: e.sucursalId, fecha: '2026-11-09', franja: ref('CENA') },
       ],
     }));
     await expect(planificacionRepository.planificar(tenant, SEMANA, malos)).rejects.toThrow();
@@ -243,7 +270,7 @@ describe('planificación de turnos', () => {
       data: {
         sucursalId: e.sucursalId,
         fechaServicio: new Date(`${SEMANA}T00:00:00Z`),
-        franja: 'CENA',
+        franjaId: e.franjaCenaId,
         cubiertosEstimados: 7,
         limiteInferior: 5,
         limiteSuperior: 9,
@@ -259,7 +286,7 @@ describe('planificación de turnos', () => {
     expect(f.planificar).toHaveBeenCalledWith(expect.anything(), [
       expect.objectContaining({
         fecha: '2026-11-09',
-        franja: 'CENA',
+        franja: ref('CENA'),
         cubiertosEstimados: 7,
         demanda: [{ itemMenuId: e.pizzaId, cantidad: 4 }],
       }),
@@ -283,7 +310,7 @@ describe('planificación de turnos', () => {
       SEMANA,
       fases([fila('2026-11-09', 'CENA'), fila('2026-11-10', 'CENA')], (p) => ({
         alertas: p.map((x) => alertaSobre(x.id, x.fecha)),
-        turnos: [{ empleadoId: mozo, fecha: '2026-11-09', franja: 'CENA' }],
+        turnos: [{ empleadoId: mozo, fecha: '2026-11-09', franja: ref('CENA') }],
       })),
     );
     // Otra semana: no se toca.
@@ -391,7 +418,7 @@ describe('planificación de turnos', () => {
       SEMANA,
       fases([fila('2026-11-09', 'CENA')], () => ({
         alertas: [],
-        turnos: [{ empleadoId: mozo, fecha: '2026-11-09', franja: 'CENA' }],
+        turnos: [{ empleadoId: mozo, fecha: '2026-11-09', franja: ref('CENA') }],
       })),
     );
     const antes = (await planificacionRepository.deSemana(tenant, SEMANA))!;
@@ -465,8 +492,6 @@ describe('planificación de turnos', () => {
         nombre: 'Norte',
         direccion: 'x',
         barrio: 'SAN_NICOLAS',
-        horarioApertura: hora('12:00'),
-        horarioCierre: hora('00:00'),
         toleranciaNoShowMin: 15,
       },
     });
@@ -492,19 +517,7 @@ describe('planificación de turnos', () => {
 
   describe('contexto', () => {
     it('trae solo empleados activos de la sucursal; los turnos de otras sucursales ocupan la franja y suman horas', async () => {
-      await horarios(e.sucursalId);
-      const norte = await prisma.sucursal.create({
-        data: {
-          restauranteId: e.restauranteId,
-          nombre: 'Norte',
-          direccion: 'x',
-          barrio: 'SAN_NICOLAS',
-          horarioApertura: hora('12:00'),
-          horarioCierre: hora('00:00'),
-          toleranciaNoShowMin: 15,
-        },
-      });
-      await horarios(norte.id);
+      const norte = await sucursalNorte();
       const ana = await empleado(e.restauranteId, [e.sucursalId, norte.id], 'Ana');
       const beto = await empleado(e.restauranteId, [e.sucursalId], 'Beto', 'COCINERO', {
         horas: 20,
@@ -529,14 +542,14 @@ describe('planificación de turnos', () => {
             empleadoId: ana,
             sucursalId: norte.id,
             fecha: new Date('2026-11-09T00:00:00Z'),
-            franja: 'CENA',
+            franjaId: norte.franjasServicio.find((f) => f.nombre === 'Cena')!.id,
           },
           {
             planificacionId: planSig.id,
             empleadoId: ana,
             sucursalId: norte.id,
             fecha: new Date('2026-11-16T00:00:00Z'),
-            franja: 'ALMUERZO',
+            franjaId: norte.franjasServicio.find((f) => f.nombre === 'Almuerzo')!.id,
           },
         ],
       });
@@ -547,7 +560,7 @@ describe('planificación de turnos', () => {
       expect(ctx.empleados.map((x) => x.nombre).sort()).toEqual(['Ana', 'Beto']);
       const a = ctx.empleados.find((x) => x.id === ana)!;
       expect(a).toMatchObject({ arquetipo: 'MOZO', horasSemanalesMax: 40, horasYaAsignadas: 4 });
-      expect([...a.ocupado]).toEqual(['2026-11-09|CENA']);
+      expect([...a.ocupado]).toEqual([`2026-11-09|${e.franjaCenaId}`]);
       const b = ctx.empleados.find((x) => x.id === beto)!;
       expect(b).toMatchObject({
         arquetipo: 'COCINERO',
@@ -648,7 +661,7 @@ describe('planificación de turnos', () => {
       {
         id: 'p1',
         fecha: SEMANA,
-        franja: 'CENA',
+        franja: ref('CENA'),
         cubiertosEstimados: 10,
         demanda: [{ itemMenuId: reventa.id, cantidad: 8 }],
       },
@@ -698,7 +711,6 @@ describe('planificación de turnos', () => {
 
   describe('simulación semanal', () => {
     it('con 12 semanas de historial planifica en 10 segundos o menos', async () => {
-      await horarios(e.sucursalId);
       await prisma.configuracionApertura.create({
         data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },
       });
@@ -722,7 +734,7 @@ describe('planificación de turnos', () => {
       sucursalId: string,
       semana: string,
       estado: 'BORRADOR' | 'CONFIRMADA',
-      turnos: { empleadoId: string; fecha: string; franja: 'ALMUERZO' | 'CENA' }[],
+      turnos: { empleadoId: string; fecha: string; franja: Servicio }[],
     ) {
       await prisma.planificacionTurnos.create({
         data: {
@@ -734,7 +746,7 @@ describe('planificación de turnos', () => {
               empleadoId: t.empleadoId,
               sucursalId,
               fecha: new Date(`${t.fecha}T00:00:00Z`),
-              franja: t.franja,
+              franjaId: ref(t.franja).id,
             })),
           },
         },
@@ -742,7 +754,6 @@ describe('planificación de turnos', () => {
     }
 
     it('devuelve solo turnos confirmados, de hoy en adelante, ordenados por fecha y franja', async () => {
-      await horarios(e.sucursalId);
       const ana = await empleado(e.restauranteId, [e.sucursalId], 'Ana');
       await planificacionCon(e.sucursalId, '2026-11-02', 'CONFIRMADA', [
         { empleadoId: ana, fecha: '2026-11-03', franja: 'CENA' }, // ya pasó
@@ -756,21 +767,21 @@ describe('planificación de turnos', () => {
       expect(await planificacionRepository.turnosDe(e.restauranteId, ana, '2026-11-04')).toEqual([
         {
           fecha: '2026-11-04',
-          franja: 'ALMUERZO',
+          franja: ref('ALMUERZO'),
           sucursal: 'Centro',
           horaInicio: '12:00',
           horaFin: '16:00',
         },
         {
           fecha: '2026-11-04',
-          franja: 'CENA',
+          franja: ref('CENA'),
           sucursal: 'Centro',
           horaInicio: '20:00',
           horaFin: '00:00',
         },
         {
           fecha: '2026-11-05',
-          franja: 'ALMUERZO',
+          franja: ref('ALMUERZO'),
           sucursal: 'Centro',
           horaInicio: '12:00',
           horaFin: '16:00',
@@ -779,7 +790,6 @@ describe('planificación de turnos', () => {
     });
 
     it('no devuelve turnos de otro empleado ni de otro restaurante', async () => {
-      await horarios(e.sucursalId);
       const ana = await empleado(e.restauranteId, [e.sucursalId], 'Ana');
       const beto = await empleado(e.restauranteId, [e.sucursalId], 'Beto');
       await planificacionCon(e.sucursalId, '2026-11-02', 'CONFIRMADA', [
@@ -797,7 +807,6 @@ describe('planificación de turnos', () => {
 
   describe('criterio de control: sin faltantes no hay alertas', () => {
     it('con stock, mesas y plantel suficientes, el asistente planifica sin alertas', async () => {
-      await horarios(e.sucursalId);
       await prisma.configuracionApertura.create({
         data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },
       });

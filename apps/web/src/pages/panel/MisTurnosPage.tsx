@@ -4,7 +4,6 @@ import { EncabezadoPagina, Etiqueta, EstadoCarga, Panel, Vacio } from '../../com
 import { formatoDiaRelativo, sumarDias } from '../../lib/formato';
 import { useEventoSocket } from '../../lib/socket';
 import { useRecurso } from '../../lib/useRecurso';
-import { NOMBRE_FRANJA } from './apertura/semana';
 
 const mesLargo = new Intl.DateTimeFormat('es-AR', { timeZone: 'UTC', month: 'long' });
 
@@ -65,7 +64,7 @@ export function MisTurnosPage() {
             <ul className="divide-y divide-line">
               {lista.map((t) => (
                 <li
-                  key={`${t.fecha}-${t.franja}`}
+                  key={`${t.fecha}-${t.franja.id}`}
                   className="flex min-h-12 flex-col gap-0.5 px-4 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
                 >
                   <div className="min-w-0">
@@ -76,7 +75,7 @@ export function MisTurnosPage() {
                     <p className="hidden text-sm text-meta sm:block">{t.sucursal}</p>
                   </div>
                   <p className="text-sm text-ink">
-                    <span className="font-medium">{NOMBRE_FRANJA[t.franja]}</span>{' '}
+                    <span className="font-medium">{t.franja.nombre}</span>{' '}
                     {t.horaInicio && t.horaFin && (
                       <span className="tabular-nums text-meta">
                         {t.horaInicio} a {t.horaFin} h

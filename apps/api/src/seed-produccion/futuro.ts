@@ -1,6 +1,6 @@
 // Reservas pendientes a futuro de la seed de producción: unas pocas por sucursal, entre mañana y
 // dentro de una semana. Nadie las activa, así que la tarea periódica las vence después.
-import type { Franja } from '@pgim/shared';
+import { abreEl, minutosFin, minutosInicio } from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { uuidDesde, type Azar } from './azar';
 import type { ComensalGenerado } from './personas';
@@ -20,11 +20,13 @@ const PERSONAS: [number, number][] = [
   [6, 10],
 ];
 
+// Horas en punto en que empieza una reserva de 1 h dentro del servicio (como `iniciosDelDia`).
 function horasDe(horario: { horaInicio: string; horaFin: string }): number[] {
-  const ini = Number(horario.horaInicio.split(':')[0]);
-  let fin = Number(horario.horaFin.split(':')[0]);
-  if (fin <= ini) fin = 24;
-  return Array.from({ length: fin - ini }, (_, i) => ini + i);
+  const ini = Math.ceil(minutosInicio(horario.horaInicio) / 60);
+  const fin = minutosFin(horario.horaFin) / 60;
+  const horas: number[] = [];
+  for (let h = ini; h + 1 <= fin; h++) horas.push(h);
+  return horas;
 }
 
 export function claveOcupado(comensalId: string, inicio: Date): string {
@@ -46,9 +48,11 @@ export function generarReservasFuturas(
   const capacidadMaxima = Math.max(...sucursal.mesas.map((m) => m.capacidad));
 
   // Todos los días y franjas posibles; cada reserva toma uno distinto.
-  const huecos: { fecha: string; franja: Franja }[] = [];
+  const huecos: { fecha: string; horario: EstructuraSucursal['horarios'][number] }[] = [];
   for (let d = 1; d <= 7; d++) {
-    for (const h of sucursal.horarios) huecos.push({ fecha: sumarDias(hoy, d), franja: h.franja });
+    // Sin reservas futuras en los días de cierre.
+    if (!abreEl(sucursal.diasCierre ?? [], sumarDias(hoy, d))) continue;
+    for (const h of sucursal.horarios) huecos.push({ fecha: sumarDias(hoy, d), horario: h });
   }
   const cuantas = Math.min(azar.entero(MIN_FUTURAS, MAX_FUTURAS), huecos.length);
   const reservas: Prisma.ReservaCreateManyInput[] = [];
@@ -56,8 +60,7 @@ export function generarReservasFuturas(
 
   for (let k = 0; k < cuantas; k++) {
     const hueco = huecos.splice(azar.entero(0, huecos.length - 1), 1)[0]!;
-    const horario = sucursal.horarios.find((h) => h.franja === hueco.franja)!;
-    const hora = azar.elegir(horasDe(horario));
+    const hora = azar.elegir(horasDe(hueco.horario));
     const inicio = new Date(fechaAMs(hueco.fecha) + (hora + OFFSET_BA_HORAS) * HORA_MS);
     const personas = Math.min(azar.ponderado(PERSONAS), capacidadMaxima);
 

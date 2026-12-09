@@ -145,3 +145,23 @@ export function formatoHace(iso: string, ahora: Date): string {
   if (minutos < 60) return `hace ${minutos} min`;
   return `hace ${Math.floor(minutos / 60)} h`;
 }
+
+const millones = new Intl.NumberFormat('es-AR', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+// Montos grandes en millones, para titulares: 23_000_000 → "$ 23,0 M". Debajo del millón,
+// "$ 1,0 M" no distingue nada: se muestra el importe en pesos enteros.
+export const formatoMillones = (valor: number) =>
+  Math.abs(valor) >= 1_000_000
+    ? `$ ${millones.format(valor / 1_000_000)} M`
+    : formatoPesosEnteros(valor);
+
+// Cifras para espacios angostos (barras de un gráfico), sin "$" ni la letra "k": 594_000 →
+// "594 mil", 1_300_000 → "1,3 M", 850 → "850". El importe exacto va aparte, en texto accesible.
+export function formatoCifraCorta(valor: number): string {
+  if (Math.abs(valor) < 1000) return String(Math.round(valor));
+  const miles = Math.round(valor / 1000);
+  return Math.abs(miles) >= 1000 ? `${millones.format(valor / 1_000_000)} M` : `${miles} mil`;
+}

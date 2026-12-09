@@ -115,24 +115,23 @@ describe('métricas (CU-19)', () => {
         nombre,
         direccion: 'Otra 1',
         barrio: 'SAN_NICOLAS',
-        horarioApertura: hora('12:00'),
-        horarioCierre: hora('00:00'),
         toleranciaNoShowMin: 15,
+        franjasServicio: {
+          create: {
+            nombre: 'Almuerzo',
+            horaInicio: hora('12:00'),
+            horaFin: hora('16:00'),
+            orden: 0,
+          },
+        },
       },
+      include: { franjasServicio: true },
     });
     if (conMesa) {
       await prisma.mesa.create({
         data: { sucursalId: s.id, numero: 1, capacidad: 4, posX: 1, posY: 1 },
       });
     }
-    await prisma.horarioServicio.create({
-      data: {
-        sucursalId: s.id,
-        franja: 'ALMUERZO',
-        horaInicio: hora('12:00'),
-        horaFin: hora('16:00'),
-      },
-    });
     return s;
   }
 
@@ -145,15 +144,40 @@ describe('métricas (CU-19)', () => {
       await pago(4000, '2026-10-20T15:00:00Z');
       // 02:00 UTC del día 8 todavía es el día 7 en Argentina.
       await pago(100, '2026-10-08T02:00:00Z');
+      const { ventas, resumen } = await consultar();
+      expect(resumen.actual.ventas).toBe(1850.5);
+      expect(ventas.porDia).toEqual([
+        { fecha: '2026-10-02', monto: 1500.5 },
+        { fecha: '2026-10-03', monto: 250 },
+        { fecha: '2026-10-07', monto: 100 },
+      ]);
+    });
+  });
+
+  describe('día operativo', () => {
+    it('un pago antes de las 6:00 del día siguiente a hasta entra; antes de las 6:00 de desde no', async () => {
+      // hasta = 7: las 05:30 del 8 (08:30 UTC) todavía es el día 7.
+      await pago(100, '2026-10-08T08:30:00Z');
+      // Las 06:00 del 8 ya es otro día.
+      await pago(7000, '2026-10-08T09:00:00Z');
+      // desde = 1: las 05:30 del 1 es del 30 de septiembre.
+      await pago(9000, '2026-10-01T08:30:00Z');
+      // Las 06:00 del 1 entra.
+      await pago(10, '2026-10-01T09:00:00Z');
       const { ventas } = await consultar();
-      expect(ventas).toEqual({
-        total: 1850.5,
-        porDia: [
-          { fecha: '2026-10-02', monto: 1500.5 },
-          { fecha: '2026-10-03', monto: 250 },
-          { fecha: '2026-10-07', monto: 100 },
-        ],
-      });
+      expect(ventas.porDia).toEqual([
+        { fecha: '2026-10-01', monto: 10 },
+        { fecha: '2026-10-07', monto: 100 },
+      ]);
+    });
+
+    it('las ventas de platos usan el mismo rango', async () => {
+      const lineas = [{ itemMenuId: e.pizzaId, cantidad: 1, precioUnitario: 10 }];
+      await pedido(lineas, 'ENTREGADO', '2026-10-08T08:30:00Z');
+      await pedido(lineas, 'ENTREGADO', '2026-10-08T09:00:00Z');
+      await pedido(lineas, 'ENTREGADO', '2026-10-01T08:30:00Z');
+      const { platos } = await consultar();
+      expect(platos.reduce((n, p) => n + p.unidades, 0)).toBe(1);
     });
   });
 
@@ -215,35 +239,13 @@ describe('métricas (CU-19)', () => {
       );
 
       const m = await consultar();
-      expect(m.platosMasPedidos).toEqual([
-        { itemMenuId: gaseosa.id, nombre: 'Gaseosa', unidades: 5 },
-        { itemMenuId: tarta.id, nombre: 'Tarta', unidades: 4 },
-        { itemMenuId: e.pizzaId, nombre: 'Pizza', unidades: 3 },
-        { itemMenuId: e.aguaId, nombre: 'Agua', unidades: 2 },
-      ]);
       // Pizza: masa a $1 el gramo × 100 g = $100 (el queso no tiene costo cargado).
-      expect(m.margenPorPlato).toEqual([
-        {
-          itemMenuId: e.pizzaId,
-          nombre: 'Pizza',
-          unidades: 3,
-          precioPromedio: 1066.67,
-          costo: 100,
-          margenUnitario: 966.67,
-          margenTotal: 2900,
-        },
-        {
-          itemMenuId: tarta.id,
-          nombre: 'Tarta',
-          unidades: 4,
-          precioPromedio: 500,
-          costo: 200,
-          margenUnitario: 300,
-          margenTotal: 1200,
-        },
+      // Ordenados por unidades; el margen total y el recuento de platos sin costo van al resumen.
+      expect(m.platos).toEqual([
         {
           itemMenuId: gaseosa.id,
           nombre: 'Gaseosa',
+          categoria: { id: categoria.id, nombre: categoria.nombre },
           unidades: 5,
           precioPromedio: 150,
           costo: 80,
@@ -251,8 +253,29 @@ describe('métricas (CU-19)', () => {
           margenTotal: 350,
         },
         {
+          itemMenuId: tarta.id,
+          nombre: 'Tarta',
+          categoria: { id: categoria.id, nombre: categoria.nombre },
+          unidades: 4,
+          precioPromedio: 500,
+          costo: 200,
+          margenUnitario: 300,
+          margenTotal: 1200,
+        },
+        {
+          itemMenuId: e.pizzaId,
+          nombre: 'Pizza',
+          categoria: { id: categoria.id, nombre: categoria.nombre },
+          unidades: 3,
+          precioPromedio: 1066.67,
+          costo: 100,
+          margenUnitario: 966.67,
+          margenTotal: 2900,
+        },
+        {
           itemMenuId: e.aguaId,
           nombre: 'Agua',
+          categoria: { id: categoria.id, nombre: categoria.nombre },
           unidades: 2,
           precioPromedio: 300,
           costo: null,
@@ -260,6 +283,36 @@ describe('métricas (CU-19)', () => {
           margenTotal: null,
         },
       ]);
+      expect(m.resumen.actual.margen).toBe(4450);
+      expect(m.resumen.actual.platosSinCosto).toBe(1);
+    });
+
+    // El `groupBy` ya filtra por `itemMenu.restauranteId`, así que un plato ajeno nunca llega al
+    // `findMany` de categorías: ese filtro es defensa en profundidad y no se puede ejercitar con
+    // datos reales. Acá se prueba lo observable: categoría propia y nada del otro restaurante.
+    it('cada plato trae su categoría y no aparecen las ventas de otro restaurante', async () => {
+      await new Promise((r) => setTimeout(r, 5)); // el CUIT del escenario sale de Date.now()
+      const otro = await crearEscenario();
+      const bebidas = await prisma.categoria.create({
+        data: { restauranteId: e.restauranteId, nombre: 'Bebidas' },
+      });
+      await prisma.itemMenu.update({ where: { id: e.aguaId }, data: { categoriaId: bebidas.id } });
+      await pedido([
+        { itemMenuId: e.pizzaId, cantidad: 2, precioUnitario: 1000 },
+        { itemMenuId: e.aguaId, cantidad: 1, precioUnitario: 300 },
+      ]);
+      await pedido(
+        [{ itemMenuId: otro.pizzaId, cantidad: 9, precioUnitario: 1000 }],
+        'ENTREGADO',
+        undefined,
+        otro,
+      );
+      const { platos } = await consultar();
+      expect(platos.map((p) => [p.nombre, p.categoria?.nombre])).toEqual([
+        ['Pizza', 'Principales'],
+        ['Agua', 'Bebidas'],
+      ]);
+      expect(platos[1]?.categoria?.id).toBe(bebidas.id);
     });
 
     it('un plato de reventa sin costo cargado queda sin dato', async () => {
@@ -284,15 +337,15 @@ describe('métricas (CU-19)', () => {
         },
       });
       await pedido([{ itemMenuId: alfajor.id, cantidad: 3, precioUnitario: 200 }]);
-      const { margenPorPlato } = await consultar();
-      expect(margenPorPlato[0]).toMatchObject({
+      const { platos } = await consultar();
+      expect(platos[0]).toMatchObject({
         costo: null,
         margenUnitario: null,
         margenTotal: null,
       });
     });
 
-    it('los platos más pedidos son 10', async () => {
+    it('devuelve todos los platos vendidos, de más a menos unidades', async () => {
       const categoria = await prisma.categoria.findFirstOrThrow({
         where: { restauranteId: e.restauranteId },
       });
@@ -309,10 +362,10 @@ describe('métricas (CU-19)', () => {
         lineas.push({ itemMenuId: item.id, cantidad: k, precioUnitario: 100 });
       }
       await pedido(lineas);
-      const { platosMasPedidos } = await consultar();
-      expect(platosMasPedidos).toHaveLength(10);
-      expect(platosMasPedidos[0]).toMatchObject({ nombre: 'Plato 12', unidades: 12 });
-      expect(platosMasPedidos[9]).toMatchObject({ nombre: 'Plato 3', unidades: 3 });
+      const { platos } = await consultar();
+      expect(platos).toHaveLength(12);
+      expect(platos[0]).toMatchObject({ nombre: 'Plato 12', unidades: 12 });
+      expect(platos[11]).toMatchObject({ nombre: 'Plato 1', unidades: 1 });
     });
   });
 
@@ -323,9 +376,9 @@ describe('métricas (CU-19)', () => {
       await merma('DETERIORO', 1, 4);
       await merma('DETERIORO', 100, 4, '2026-10-02T15:00:00Z', e, 'INGRESO');
       await merma('DETERIORO', 100, 4, '2026-10-20T15:00:00Z');
-      const { merma: m } = await consultar();
+      const { merma: m, resumen } = await consultar();
+      expect(resumen.actual.merma).toBe(36.5);
       expect(m).toEqual({
-        total: 36.5,
         porMotivo: [
           { motivo: 'VENCIMIENTO', valor: 32.5 },
           { motivo: 'DETERIORO', valor: 4 },
@@ -342,21 +395,10 @@ describe('métricas (CU-19)', () => {
           { sucursalId: e.sucursalId, numero: 6, capacidad: 10, posX: 1, posY: 1, activa: false },
         ],
       });
-      await prisma.horarioServicio.createMany({
-        data: [
-          {
-            sucursalId: e.sucursalId,
-            franja: 'ALMUERZO',
-            horaInicio: hora('12:00'),
-            horaFin: hora('16:00'),
-          },
-          {
-            sucursalId: e.sucursalId,
-            franja: 'CENA',
-            horaInicio: hora('20:00'),
-            horaFin: hora('01:00'),
-          },
-        ],
+      // La cena del escenario cierra a las 00:00; acá termina a la 01:00 (cruza la medianoche).
+      await prisma.franjaServicio.update({
+        where: { id: e.franjaCenaId },
+        data: { horaFin: hora('01:00') },
       });
     });
 
@@ -370,12 +412,12 @@ describe('métricas (CU-19)', () => {
       await reservaFinalizada(s, '2026-10-03T15:00:00Z', 9, 'CANCELADA');
       await reservaFinalizada(s, '2026-10-10T15:00:00Z', 9);
       // Mesas activas 4 + 2: almuerzo de 4 h = 24 por día (168 en 7 días); cena de 5 h = 30 por día (210).
-      const { ocupacion } = await consultar();
-      expect(ocupacion).toEqual({
+      const { resumen } = await consultar();
+      expect(resumen.actual.ocupacion).toEqual({
         porcentaje: 4.8, // 18 / 378
         porFranja: [
-          { franja: 'ALMUERZO', porcentaje: 6 }, // 10 / 168
-          { franja: 'CENA', porcentaje: 3.8 }, // 8 / 210
+          { franja: { id: e.franjaAlmuerzoId, nombre: 'Almuerzo', orden: 0 }, porcentaje: 6 }, // 10 / 168
+          { franja: { id: e.franjaCenaId, nombre: 'Cena', orden: 1 }, porcentaje: 3.8 }, // 8 / 210
         ],
       });
     });
@@ -384,9 +426,14 @@ describe('métricas (CU-19)', () => {
       const sinMesas = await sucursalNueva('Sin mesas', false);
       await reservaFinalizada(e.sucursalId, '2026-10-02T15:00:00Z', 4);
       const m = await consultar({ ...ctx, sucursales: [{ id: sinMesas.id, nombre: 'Sin mesas' }] });
-      expect(m.ocupacion).toEqual({
+      expect(m.resumen.actual.ocupacion).toEqual({
         porcentaje: null,
-        porFranja: [{ franja: 'ALMUERZO', porcentaje: null }],
+        porFranja: [
+          {
+            franja: { id: sinMesas.franjasServicio[0]!.id, nombre: 'Almuerzo', orden: 0 },
+            porcentaje: null,
+          },
+        ],
       });
     });
   });
@@ -405,22 +452,14 @@ describe('métricas (CU-19)', () => {
           },
         });
       }
-      await prisma.horarioServicio.create({
-        data: {
-          sucursalId: e.sucursalId,
-          franja: 'ALMUERZO',
-          horaInicio: hora('12:00'),
-          horaFin: hora('16:00'),
-        },
-      });
       // Centro: 4 semanas de 8 (no llega). Palermo y Belgrano: más de 2.
       await reservaFinalizada(e.sucursalId, '2026-10-02T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
       await reservaFinalizada(palermo.id, '2026-09-01T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
       await reservaFinalizada(belgrano.id, '2026-09-01T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
-      const fila = (sucursalId: string, fecha: string, ingreso: number) => ({
+      const fila = (sucursalId: string, franjaId: string, fecha: string, ingreso: number) => ({
         sucursalId,
         fechaServicio: new Date(`${fecha}T00:00:00Z`),
-        franja: 'ALMUERZO' as const,
+        franjaId,
         cubiertosEstimados: 10,
         limiteInferior: 8,
         limiteSuperior: 12,
@@ -430,11 +469,11 @@ describe('métricas (CU-19)', () => {
       });
       await prisma.pronostico.createMany({
         data: [
-          fila(palermo.id, '2026-11-09', 1000.1),
-          fila(palermo.id, '2026-11-10', 2000.2),
-          fila(e.sucursalId, '2026-11-09', 9999),
+          fila(palermo.id, palermo.franjasServicio[0]!.id, '2026-11-09', 1000.1),
+          fila(palermo.id, palermo.franjasServicio[0]!.id, '2026-11-10', 2000.2),
+          fila(e.sucursalId, e.franjaAlmuerzoId, '2026-11-09', 9999),
           // Fuera de la semana siguiente: no suma.
-          fila(palermo.id, '2026-11-16', 5000),
+          fila(palermo.id, palermo.franjasServicio[0]!.id, '2026-11-16', 5000),
         ],
       });
       const { proyeccion, alcance } = await consultar({
@@ -455,14 +494,39 @@ describe('métricas (CU-19)', () => {
     });
   });
 
+  describe('días de cierre', () => {
+    it('devuelve los de cada sucursal pedida y nada de otro restaurante', async () => {
+      await new Promise((r) => setTimeout(r, 5)); // el CUIT del escenario sale de Date.now()
+      const otro = await crearEscenario();
+      await prisma.sucursal.update({
+        where: { id: e.sucursalId },
+        data: { diasCierre: ['LUNES', 'MARTES'] },
+      });
+      const palermo = await sucursalNueva('Palermo');
+      expect(
+        await metricaRepository.diasCierreDe(e.restauranteId, [e.sucursalId, palermo.id]),
+      ).toEqual(
+        expect.arrayContaining([
+          { sucursalId: e.sucursalId, diasCierre: ['LUNES', 'MARTES'] },
+          { sucursalId: palermo.id, diasCierre: [] },
+        ]),
+      );
+      expect(await metricaRepository.diasCierreDe(e.restauranteId, [otro.sucursalId])).toEqual([]);
+    });
+  });
+
   describe('período sin datos y aislamiento', () => {
     it('una sucursal sin movimientos devuelve ceros y listas vacías', async () => {
+      // Sin servicios activos no hay capacidad contra la cual medir.
+      await prisma.franjaServicio.updateMany({
+        where: { sucursalId: e.sucursalId },
+        data: { activa: false },
+      });
       const m = await consultar();
-      expect(m.ventas).toEqual({ total: 0, porDia: [] });
-      expect(m.platosMasPedidos).toEqual([]);
-      expect(m.margenPorPlato).toEqual([]);
-      expect(m.merma).toEqual({ total: 0, porMotivo: [] });
-      expect(m.ocupacion).toEqual({ porcentaje: null, porFranja: [] });
+      expect(m.ventas).toEqual({ porDia: [], porDiaAnterior: [] });
+      expect(m.platos).toEqual([]);
+      expect(m.merma).toEqual({ porMotivo: [] });
+      expect(m.resumen.actual.ocupacion).toEqual({ porcentaje: null, porFranja: [] });
       expect(m.proyeccion.total).toBe(0);
     });
 
@@ -513,9 +577,9 @@ describe('métricas (CU-19)', () => {
       });
 
       const m = await consultar();
-      expect(m.ventas.total).toBe(0);
-      expect(m.platosMasPedidos).toEqual([]);
-      expect(m.merma.total).toBe(0);
+      expect(m.resumen.actual.ventas).toBe(0);
+      expect(m.platos).toEqual([]);
+      expect(m.resumen.actual.merma).toBe(0);
 
       // Pedir la sucursal ajena o la de otro restaurante responde 403.
       for (const id of [palermo.id, otro.sucursalId]) {

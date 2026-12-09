@@ -1,6 +1,7 @@
 // Stock y producción de la seed de producción, por sucursal: compras, tandas, mermas, ajustes y el
 // consumo de cada línea entregada. Todo sale del azar con semilla; las cantidades se llevan en
 // milésimas enteras (como el Decimal(14,3) de la base), así que el saldo nunca baja de 0.
+import { abreEl, type DiaSemana } from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
 import {
   tieneStock,
@@ -55,6 +56,8 @@ export interface EntradaStock {
   mermas: readonly GrupoMerma[];
   // Nombre de cada plato, para el texto de la alerta.
   nombresPlato: Map<string, string>;
+  // Días de la semana en que la sucursal no abre: no hay mermas ni tandas esos días.
+  diasCierre?: readonly DiaSemana[];
 }
 
 export interface SalidaStock {
@@ -99,6 +102,7 @@ const SEMANA_FINAL = 7;
 
 export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
   const { dias, componentes, escasos } = entrada;
+  const diasCierre = entrada.diasCierre ?? [];
   const n = dias.length;
   const hoy = sumarDias(dias[n - 1]!, 1);
   const inicioVentana = Math.max(0, n - DIAS_VENTANA_FINAL);
@@ -260,6 +264,7 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
     if (pool.length === 0) throw new Error('Un grupo de mermas no tiene componentes candidatos');
     const pesos: [number, number][] = [];
     for (let d = PRIMER_DIA_MERMA; d < n; d++) {
+      if (!abreEl(diasCierre, dias[d]!)) continue;
       pesos.push([d, g.pesoFinal && d >= n - g.pesoFinal.dias ? g.pesoFinal.factor : 1]);
     }
     if (pesos.length === 0) continue;
@@ -366,7 +371,8 @@ export function generarStock(azar: Azar, entrada: EntradaStock): SalidaStock {
 
     // Tandas: primero las de los intermedios que usan a otros.
     const plan: PlanTanda[] = [];
-    for (const id of intermediosDesc) {
+    // Un día cerrado no se cocina: la reposición la hacen los días abiertos.
+    for (const id of abreEl(diasCierre, dia) ? intermediosDesc : []) {
       const m = medio.get(id)!;
       const p = par.get(id)!;
       const rt = R.get(id)!;

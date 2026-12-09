@@ -215,6 +215,11 @@ export function ReservasPage() {
                             Tolerancia hasta {formatoHora(r.limiteLlegada)}
                           </span>
                         )}
+                        {r.motivoCancelacion && (
+                          <span className="text-xs text-meta [overflow-wrap:anywhere]">
+                            Cancelada: {r.motivoCancelacion}
+                          </span>
+                        )}
                         {r.estado === 'ACTIVA' && r.llegadaEn && (
                           <span className="text-xs text-meta">
                             Llegó {formatoHora(r.llegadaEn)}

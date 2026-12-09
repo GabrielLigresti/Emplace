@@ -79,6 +79,7 @@ describe('GeneradorAlertas: inasistencia', () => {
     reserva: {
       id: 'R',
       sucursalId: 'S',
+      sucursalNombre: 'Centro',
       comensalId: 'C',
       mesaId: 'M',
       inicio: new Date('2026-11-04T23:00:00Z'),

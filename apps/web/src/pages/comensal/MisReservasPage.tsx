@@ -53,6 +53,11 @@ export function MisReservasPage() {
           </div>
           <Estado entidad="reserva" valor={r.estado} publico="comensal" />
         </div>
+        {r.motivoCancelacion && (
+          <p className="text-sm text-meta [overflow-wrap:anywhere]">
+            Cancelada: {r.motivoCancelacion}
+          </p>
+        )}
         {r.estado === 'PENDIENTE' && (
           <p className="text-sm text-meta">
             Tolerancia de llegada hasta las {formatoHora(r.limiteLlegada)}.

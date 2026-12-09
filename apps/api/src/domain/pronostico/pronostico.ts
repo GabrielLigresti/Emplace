@@ -1,8 +1,10 @@
 import {
+  abreEl,
   minutosFin,
   minutosInicio,
   type ConfiguracionApertura,
-  type Franja,
+  type DiaSemana,
+  type FranjaRef,
   type MetodoPronostico,
   type ProgresoDatos,
 } from '@pgim/shared';
@@ -18,7 +20,9 @@ const MAPE_MAXIMO = 999.99; // columna numeric(5,2)
 const EPSILON = 1e-9;
 
 export interface HorarioServicioDatos {
-  franja: Franja;
+  id: string;
+  nombre: string;
+  orden: number;
   horaInicio: string;
   horaFin: string;
 }
@@ -38,6 +42,7 @@ export interface ItemPronostico {
 export interface HistorialVentas {
   reservas: ReservaHistorial[];
   horarios: HorarioServicioDatos[];
+  diasCierre: DiaSemana[]; // días de la semana en que la sucursal no abre
   items: ItemPronostico[];
 }
 
@@ -48,7 +53,7 @@ export interface Observacion {
 
 export interface FilaPronostico {
   fecha: string;
-  franja: Franja;
+  franja: FranjaRef;
   cubiertosEstimados: number;
   limiteInferior: number;
   limiteSuperior: number;
@@ -80,6 +85,12 @@ function diaSemana(fecha: string): number {
 
 // --- Fecha de servicio y franja ---------------------------------------
 
+const refDe = (h: HorarioServicioDatos): FranjaRef => ({
+  id: h.id,
+  nombre: h.nombre,
+  orden: h.orden,
+});
+
 // Fecha de servicio y franja de una reserva, o null si cae fuera de todo
 // horario. Con un horario que cruza la medianoche (horaFin <= horaInicio, salvo
 // 00:00, que es 24:00), las horas de después de la medianoche son del servicio
@@ -87,18 +98,18 @@ function diaSemana(fecha: string): number {
 export function servicioDeReserva(
   inicio: Date,
   horarios: HorarioServicioDatos[],
-): { fecha: string; franja: Franja } | null {
+): { fecha: string; franja: FranjaRef } | null {
   const fecha = fechaDe(inicio);
   const minuto = minutosInicio(horaArgentina(inicio));
   for (const h of horarios) {
     const desde = minutosInicio(h.horaInicio);
     const hasta = minutosFin(h.horaFin);
     if (hasta > desde) {
-      if (minuto >= desde && minuto < hasta) return { fecha, franja: h.franja };
+      if (minuto >= desde && minuto < hasta) return { fecha, franja: refDe(h) };
     } else if (minuto >= desde) {
-      return { fecha, franja: h.franja };
+      return { fecha, franja: refDe(h) };
     } else if (minuto < hasta) {
-      return { fecha: sumarDias(fecha, -1), franja: h.franja };
+      return { fecha: sumarDias(fecha, -1), franja: refDe(h) };
     }
   }
   return null;
@@ -115,11 +126,19 @@ export function progresoDatos(inicio: string | null, fin: string, minimo: number
 }
 
 // El lunes posterior a hoy (si hoy es lunes, el de la semana próxima) y los
-// seis días siguientes.
-export function semanaSiguiente(hoy: Date): { desde: string; fechas: string[] } {
+// seis días siguientes, sin los días en que la sucursal no abre.
+export function semanaSiguiente(
+  hoy: Date,
+  diasCierre: readonly DiaSemana[] = [],
+): { desde: string; fechas: string[] } {
   const hoyLocal = fechaDe(hoy);
   const desde = sumarDias(hoyLocal, (8 - diaSemana(hoyLocal)) % 7 || 7);
-  return { desde, fechas: Array.from({ length: 7 }, (_, i) => sumarDias(desde, i)) };
+  return {
+    desde,
+    fechas: Array.from({ length: 7 }, (_, i) => sumarDias(desde, i)).filter((f) =>
+      abreEl(diasCierre, f),
+    ),
+  };
 }
 
 // --- Estrategias (Strategy) -------------------------------------------
@@ -253,7 +272,7 @@ export function rango(
   };
 }
 
-// Participación de cada ítem del menú activo: platos / cubiertos de la franja.
+// Participación de cada ítem del menú activo: platos / cubiertos del servicio.
 // Cantidad estimada = round(cubiertos × participación); se omiten los ceros.
 export function demandaPorItem(
   cubiertosEstimados: number,
@@ -291,36 +310,36 @@ export function pronosticarSemana(
   config: Pick<ConfiguracionApertura, 'semanasHistoricoMinimo'>,
   hoy: Date,
 ): ResultadoPronostico {
-  const { desde: semanaDesde, fechas } = semanaSiguiente(hoy);
+  const { desde: semanaDesde, fechas } = semanaSiguiente(hoy, historial.diasCierre);
   const fin = sumarDias(fechaDe(hoy), -1);
 
   // Agrupa las reservas por franja y fecha de servicio, ignorando las que no
   // caen en ningún horario o son posteriores a ayer.
-  const servicios = new Map<Franja, Map<string, ServicioAgregado>>();
+  const servicios = new Map<string, Map<string, ServicioAgregado>>();
   let inicio: string | null = null;
   for (const r of historial.reservas) {
     const s = servicioDeReserva(r.inicio, historial.horarios);
     if (!s || s.fecha > fin) continue;
     if (inicio === null || s.fecha < inicio) inicio = s.fecha;
-    const porFecha = servicios.get(s.franja) ?? new Map<string, ServicioAgregado>();
+    const porFecha = servicios.get(s.franja.id) ?? new Map<string, ServicioAgregado>();
     const acum = porFecha.get(s.fecha) ?? { cubiertos: 0, platos: new Map<string, number>() };
     acum.cubiertos += r.cantidadPersonas;
     for (const l of r.lineas)
       acum.platos.set(l.itemMenuId, (acum.platos.get(l.itemMenuId) ?? 0) + l.cantidad);
     porFecha.set(s.fecha, acum);
-    servicios.set(s.franja, porFecha);
+    servicios.set(s.franja.id, porFecha);
   }
 
   const progreso = progresoDatos(inicio, fin, config.semanasHistoricoMinimo);
   if (!progreso.suficiente || inicio === null) return { semanaDesde, progreso, filas: [] };
 
-  const franjas = [...new Set(historial.horarios.map((h) => h.franja))];
+  const franjas = [...historial.horarios].sort((a, b) => a.orden - b.orden).map(refDe);
   const filas: FilaPronostico[] = [];
   const dias = diasEntre(inicio, fin) + 1;
   const fechasHistorial = Array.from({ length: dias }, (_, i) => sumarDias(inicio, i));
 
   for (const franja of franjas) {
-    const porFecha = servicios.get(franja);
+    const porFecha = servicios.get(franja.id);
     const serie = fechasHistorial.map((fecha) => ({
       fecha,
       valor: porFecha?.get(fecha)?.cubiertos ?? 0,

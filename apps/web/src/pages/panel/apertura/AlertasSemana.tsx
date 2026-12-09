@@ -16,12 +16,9 @@ const diaDelAviso = new Intl.DateTimeFormat('es-AR', {
   month: 'long',
 });
 
-const ORDEN_FRANJA = { ALMUERZO: 0, CENA: 1 };
-
 function porFecha(a: AlertaSimulador, b: AlertaSimulador) {
   return (
-    (a.fecha ?? '').localeCompare(b.fecha ?? '') ||
-    (a.franja ? ORDEN_FRANJA[a.franja] : 0) - (b.franja ? ORDEN_FRANJA[b.franja] : 0)
+    (a.fecha ?? '').localeCompare(b.fecha ?? '') || (a.franja?.orden ?? 0) - (b.franja?.orden ?? 0)
   );
 }
 

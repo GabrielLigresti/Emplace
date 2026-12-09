@@ -11,10 +11,9 @@ const sucursal = {
   nombre: 'Centro',
   direccion: 'Calle 123',
   barrio: 'SAN_NICOLAS',
-  horarioApertura: '11:00',
-  horarioCierre: '23:30',
   toleranciaNoShowMin: 15,
-  horariosServicio: [{ franja: 'CENA', horaInicio: '20:00', horaFin: '23:00' }],
+  franjas: [{ nombre: 'Cena', horaInicio: '20:00', horaFin: '23:00' }],
+  diasCierre: [],
 };
 const registro = {
   restaurante: { nombre: 'Resto', cuit: '30-12345678-9' },
@@ -77,10 +76,13 @@ describe('esquemas de apertura', () => {
     expect(r.success).toBe(false);
   });
 
-  it('aplica las reglas de horario de la sucursal', () => {
+  it('aplica las reglas de los servicios de la sucursal', () => {
     const r = registroRestauranteSchema.safeParse({
       ...registro,
-      sucursal: { ...sucursal, horarioCierre: '10:00' },
+      sucursal: {
+        ...sucursal,
+        franjas: [{ nombre: 'Cena', horaInicio: '20:00', horaFin: '20:30' }],
+      },
     });
     expect(r.success).toBe(false);
   });

@@ -5,6 +5,8 @@ import { prisma } from '../lib/prisma';
 export interface Escenario {
   restauranteId: string;
   sucursalId: string;
+  franjaAlmuerzoId: string;
+  franjaCenaId: string;
   comensalId: string;
   reservaId: string;
   cuentaMesaId: string;
@@ -41,10 +43,15 @@ export async function crearEscenario(): Promise<Escenario> {
       nombre: 'Centro',
       direccion: 'Calle Falsa 123',
       barrio: 'SAN_NICOLAS',
-      horarioApertura: hora('12:00'),
-      horarioCierre: hora('00:00'),
       toleranciaNoShowMin: 15,
+      franjasServicio: {
+        create: [
+          { nombre: 'Almuerzo', horaInicio: hora('12:00'), horaFin: hora('16:00'), orden: 0 },
+          { nombre: 'Cena', horaInicio: hora('20:00'), horaFin: hora('00:00'), orden: 1 },
+        ],
+      },
     },
+    include: { franjasServicio: true },
   });
   const mesa = await prisma.mesa.create({
     data: { sucursalId: sucursal.id, numero: 4, capacidad: 4, posX: 10, posY: 10 },
@@ -145,6 +152,8 @@ export async function crearEscenario(): Promise<Escenario> {
   return {
     restauranteId,
     sucursalId: sucursal.id,
+    franjaAlmuerzoId: sucursal.franjasServicio.find((f) => f.nombre === 'Almuerzo')!.id,
+    franjaCenaId: sucursal.franjasServicio.find((f) => f.nombre === 'Cena')!.id,
     comensalId: usuario.id,
     reservaId: reserva.id,
     cuentaMesaId: reserva.cuentaMesa!.id,

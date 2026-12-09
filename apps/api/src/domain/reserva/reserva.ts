@@ -23,9 +23,17 @@ export interface EstadoDeReserva {
   vencer(ctx: ContextoReserva): EstadoReserva;
   // El staff la cancela desde el panel (por ejemplo, avisaron que no vienen).
   cancelarPorStaff(ctx: ContextoReserva): EstadoReserva;
+  // El gerente agrega un día de cierre o cambia el horario de un servicio: la
+  // reserva todavía no empezó y se cancela con motivo.
+  cancelarPorCierre(ctx: ContextoReserva): EstadoReserva;
   // CU-18 Cerrar mesa.
   cerrar(): EstadoReserva;
 }
+
+// Motivos que ve el comensal en "Mis reservas" (la cancelación del comensal y
+// la del staff no llevan motivo).
+export const MOTIVO_DIA_DE_CIERRE = 'El local cierra ese día';
+export const MOTIVO_CAMBIO_DE_HORARIO = 'Cambió el horario del servicio';
 
 const MINUTO = 60_000;
 
@@ -89,6 +97,10 @@ abstract class EstadoBase implements EstadoDeReserva {
     return this.invalida();
   }
 
+  cancelarPorCierre(_ctx: ContextoReserva): EstadoReserva {
+    return this.invalida();
+  }
+
   cerrar(): EstadoReserva {
     return this.invalida();
   }
@@ -128,6 +140,13 @@ class ReservaPendiente extends EstadoBase {
   // Hasta el fin de la tolerancia; después la vence la tarea programada.
   override cancelarPorStaff(ctx: ContextoReserva): EstadoReserva {
     if (ctx.ahora > limiteDeLlegada(ctx)) throw new AppError(409, 'La reserva ya venció');
+    return 'CANCELADA';
+  }
+
+  override cancelarPorCierre(ctx: ContextoReserva): EstadoReserva {
+    if (!puedeCancelarse(ctx)) {
+      throw new AppError(409, 'La reserva ya empezó y no se puede cancelar por el cierre');
+    }
     return 'CANCELADA';
   }
 }

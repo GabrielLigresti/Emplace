@@ -77,3 +77,4 @@ Dos diferenciales:
 Fuera del alcance actual; quedan registradas para una versión posterior.
 
 - **Marca propia del restaurante:** que cada restaurante cargue su logo y su color. El logo aparecería en la barra lateral del panel y en las pantallas del comensal dentro de la sucursal; el color reemplazaría al Dorado Hondo como acento en esas mismas superficies. Requiere sumar los campos al modelo de `Restaurante`.
+- **Días de cierre por sucursal:** que cada sucursal indique qué días no abre (por día de la semana o por fecha, como feriados). Métricas distinguiría un día cerrado de un día abierto sin ventas, y el promedio por día de la semana dejaría afuera los cierres. Hoy `HorarioServicio` no tiene día de la semana: cada sucursal abre todos los días y un día sin pagos se muestra como "sin ventas registradas". Requiere cambiar el DER 1 y `HorarioServicio`.

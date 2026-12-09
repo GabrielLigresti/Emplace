@@ -102,8 +102,6 @@ describe('reservaRepository.vigentesDelSalon', () => {
         nombre: 'Otra',
         direccion: 'Calle 2',
         barrio: 'SAN_NICOLAS',
-        horarioApertura: new Date('1970-01-01T12:00:00Z'),
-        horarioCierre: new Date('1970-01-01T23:00:00Z'),
         toleranciaNoShowMin: 15,
       },
     });
@@ -171,8 +169,6 @@ describe('pedidoRepository.delSalon', () => {
         nombre: 'Otra',
         direccion: 'Calle 2',
         barrio: 'SAN_NICOLAS',
-        horarioApertura: new Date('1970-01-01T12:00:00Z'),
-        horarioCierre: new Date('1970-01-01T23:00:00Z'),
         toleranciaNoShowMin: 15,
       },
     });
@@ -194,8 +190,6 @@ describe('mesaRepository.listar', () => {
         nombre: 'Otra',
         direccion: 'Calle 2',
         barrio: 'SAN_NICOLAS',
-        horarioApertura: new Date('1970-01-01T12:00:00Z'),
-        horarioCierre: new Date('1970-01-01T23:00:00Z'),
         toleranciaNoShowMin: 15,
       },
     });

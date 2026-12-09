@@ -1,6 +1,7 @@
 import type { Barrio } from './barrios';
 import type { Referencia } from './comun';
 import type { ModeloRa } from './menu';
+import type { DiaSemana } from './sucursal';
 
 // Lo que ve el comensal: sucursales para elegir y el menú activo de una sucursal.
 
@@ -37,7 +38,7 @@ export interface CategoriaMenu extends Referencia {
 }
 
 export interface MenuSucursal {
-  sucursal: SucursalComensal & { restaurante: Referencia };
+  sucursal: SucursalComensal & { restaurante: Referencia; diasCierre: DiaSemana[] };
   // null si la sucursal no tiene menú activo o está fuera de vigencia.
   menu: { nombre: string; descripcion: string | null; categorias: CategoriaMenu[] } | null;
 }

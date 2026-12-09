@@ -6,6 +6,7 @@ const evento: EventoReserva = {
   reserva: {
     id: 'R',
     sucursalId: 'S',
+    sucursalNombre: 'Centro',
     comensalId: 'C',
     mesaId: 'M',
     inicio: new Date('2026-10-30T23:00:00.000Z'),
@@ -65,7 +66,14 @@ describe('notificadores', () => {
       inicio: '2026-10-30T23:00:00.000Z',
       mesaId: 'M',
     });
-    expect(emit).toHaveBeenCalledWith('reserva:cambio', { id: 'R', estado: 'PENDIENTE' });
+    expect(emit).toHaveBeenCalledWith('reserva:cambio', {
+      id: 'R',
+      estado: 'PENDIENTE',
+      inicio: '2026-10-30T23:00:00.000Z',
+      sucursal: 'Centro',
+      motivoCancelacion: null,
+      porRestaurante: false,
+    });
   });
 
   it('un MAPA_EDITADO avisa solo a la sala de la sucursal', () => {
@@ -314,5 +322,59 @@ describe('notificadores', () => {
     bus.publicar(evento);
 
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  describe('aviso de cambio de reserva al comensal', () => {
+    const cancelada = (extra: Partial<EventoReserva>): EventoReserva => ({
+      ...evento,
+      tipo: 'RESERVA_CANCELADA',
+      reserva: { ...evento.reserva, estado: 'CANCELADA' },
+      ...extra,
+    });
+    const emitidoAlComensal = (e: EventoReserva) => {
+      const { io, emit } = ioFalso();
+      const bus = crearBusEventos();
+      registrarNotificadores(io as never, bus);
+      bus.publicar(e);
+      const i = (io.to.mock.calls as unknown as string[][]).findIndex(
+        ([sala]) => sala === 'comensal:C',
+      );
+      return emit.mock.calls[i]!;
+    };
+
+    it('lleva el inicio, la sucursal y el motivo, con porRestaurante en una baja del restaurante', () => {
+      expect(
+        emitidoAlComensal(
+          cancelada({ motivoCancelacion: 'El local cierra ese día', porRestaurante: true }),
+        ),
+      ).toEqual([
+        'reserva:cambio',
+        {
+          id: 'R',
+          estado: 'CANCELADA',
+          inicio: '2026-10-30T23:00:00.000Z',
+          sucursal: 'Centro',
+          motivoCancelacion: 'El local cierra ese día',
+          porRestaurante: true,
+        },
+      ]);
+    });
+
+    it('la baja del propio comensal va con porRestaurante en false', () => {
+      expect(
+        emitidoAlComensal(cancelada({ motivoCancelacion: null, porRestaurante: false }))[1],
+      ).toMatchObject({
+        motivoCancelacion: null,
+        porRestaurante: false,
+      });
+    });
+
+    it('un cambio de estado que no es una baja del restaurante va con false y sin motivo', () => {
+      expect(emitidoAlComensal(evento)[1]).toMatchObject({
+        estado: 'PENDIENTE',
+        motivoCancelacion: null,
+        porRestaurante: false,
+      });
+    });
   });
 });
