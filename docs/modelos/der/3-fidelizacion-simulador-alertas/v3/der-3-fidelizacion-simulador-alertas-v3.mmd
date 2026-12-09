@@ -82,7 +82,6 @@ erDiagram
     }
     CONFIGURACION_APERTURA {
         uuid sucursal_id PK, FK
-        int semanas_historico_minimo "default 8"
         numeric cubiertos_por_mozo
         numeric platos_por_cocinero_hora
     }
@@ -99,12 +98,15 @@ erDiagram
         uuid sucursal_id FK
         date fecha_servicio
         uuid franja_id FK
+        int cubiertos_reservados
         int cubiertos_estimados
         int limite_inferior
         int limite_superior
+        int cubiertos_personal "percentil 70, para la dotacion"
+        numeric desvio "para el margen de stock"
         numeric ingreso_estimado
-        numeric error_mape
-        MetodoPronostico metodo "PROMEDIO_MOVIL_PONDERADO | NAIVE_ESTACIONAL | REGRESION_ESTACIONAL"
+        numeric error_semanal "null si el historial no alcanza para medirlo"
+        MetodoPronostico metodo "RESERVAS_Y_PATRON; los otros tres, solo en pronosticos anteriores"
         timestamptz generado_en
     }
     DEMANDA_ITEM {
