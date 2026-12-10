@@ -124,6 +124,7 @@ async function guardarPronosticos(
       fechaServicio: aFecha(f.fecha),
       franjaId: f.franja.id,
       cubiertosEstimados: f.cubiertosEstimados,
+      cubiertosPersonal: f.cubiertosEstimados,
       limiteInferior: f.limiteInferior,
       limiteSuperior: f.limiteSuperior,
       ingresoEstimado: f.ingresoEstimado.toFixed(2),
@@ -154,6 +155,8 @@ async function leerPronosticos(
       fechaServicio: true,
       franja: { select: { id: true, nombre: true, orden: true } },
       cubiertosEstimados: true,
+      cubiertosPersonal: true,
+      desvio: true,
       demandasItem: { select: { itemMenuId: true, cantidadEstimada: true } },
     },
   });
@@ -163,6 +166,8 @@ async function leerPronosticos(
       fecha: deFecha(p.fechaServicio),
       franja: p.franja,
       cubiertosEstimados: p.cubiertosEstimados,
+      cubiertosPersonal: p.cubiertosPersonal,
+      desvio: Number(p.desvio),
       demanda: p.demandasItem
         .map((d) => ({ itemMenuId: d.itemMenuId, cantidad: d.cantidadEstimada }))
         .sort((a, b) => (a.itemMenuId < b.itemMenuId ? -1 : 1)),

@@ -663,6 +663,8 @@ describe('planificación de turnos', () => {
         fecha: SEMANA,
         franja: ref('CENA'),
         cubiertosEstimados: 10,
+        cubiertosPersonal: 10,
+        desvio: 0,
         demanda: [{ itemMenuId: reventa.id, cantidad: 8 }],
       },
     ]);

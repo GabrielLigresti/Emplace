@@ -130,8 +130,24 @@ describe('aperturaService', () => {
     });
     const lunes = SEMANA; // 2026-11-09
     const resultado = await fases.planificar({} as never, [
-      { id: 'l', fecha: lunes, franja: ALMUERZO, cubiertosEstimados: 80, demanda: [] },
-      { id: 'm', fecha: '2026-11-10', franja: ALMUERZO, cubiertosEstimados: 80, demanda: [] },
+      {
+        id: 'l',
+        fecha: lunes,
+        franja: ALMUERZO,
+        cubiertosEstimados: 80,
+        cubiertosPersonal: 80,
+        desvio: 0,
+        demanda: [],
+      },
+      {
+        id: 'm',
+        fecha: '2026-11-10',
+        franja: ALMUERZO,
+        cubiertosEstimados: 80,
+        cubiertosPersonal: 80,
+        desvio: 0,
+        demanda: [],
+      },
     ]);
     expect(resultado.alertas.some((a) => a.fecha === lunes)).toBe(false);
     expect(resultado.alertas.some((a) => a.fecha === '2026-11-10')).toBe(true);
@@ -277,6 +293,8 @@ describe('aperturaService', () => {
           fecha: SEMANA,
           franja: ALMUERZO,
           cubiertosEstimados: 40,
+          cubiertosPersonal: 40,
+          desvio: 0,
           demanda: [{ itemMenuId: 'pizza', cantidad: 1 }],
         },
       ]);
@@ -315,8 +333,24 @@ describe('aperturaService', () => {
       empleados: [],
     });
     const resultado = await fases.planificar({} as never, [
-      { id: 'a', fecha: SEMANA, franja: ALMUERZO, cubiertosEstimados: 10, demanda: [] },
-      { id: 'c', fecha: SEMANA, franja: CENA, cubiertosEstimados: 80, demanda: [] },
+      {
+        id: 'a',
+        fecha: SEMANA,
+        franja: ALMUERZO,
+        cubiertosEstimados: 10,
+        cubiertosPersonal: 10,
+        desvio: 0,
+        demanda: [],
+      },
+      {
+        id: 'c',
+        fecha: SEMANA,
+        franja: CENA,
+        cubiertosEstimados: 80,
+        cubiertosPersonal: 80,
+        desvio: 0,
+        demanda: [],
+      },
     ]);
     // La cena (80 cubiertos) ni alerta capacidad ni pide mozos.
     expect(resultado.alertas.filter((a) => a.franja?.id === CENA.id)).toEqual([]);

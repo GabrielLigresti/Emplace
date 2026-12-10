@@ -6,6 +6,7 @@ import {
   type TipoAlertaSimulador,
 } from '@pgim/shared';
 import { capacidadDeFranja } from '../capacidad/capacidad';
+import { DistribucionDemanda } from '../pronostico/distribucion';
 import { insumosNecesarios, type Componente, type Receta } from '../receta/receta';
 
 // Verificadores del simulador de apertura (Strategy): cada uno recibe los
@@ -17,6 +18,8 @@ export interface PronosticoAVerificar {
   fecha: string;
   franja: FranjaRef;
   cubiertosEstimados: number;
+  cubiertosPersonal: number; // dotación: cubiertos al percentil del personal
+  desvio: number;
   demanda: { itemMenuId: string; cantidad: number }[];
 }
 
@@ -109,6 +112,15 @@ function cantidadLegible(cantidad: number, unidad: string): string {
   return `${numeroLegible.format(valor)}${etiqueta ? ` ${etiqueta}` : ''}`;
 }
 
+// Cuánto hay que multiplicar el consumo de la semana para cubrir una demanda
+// alta pero posible: el cuantil 85 del total semanal sobre su media.
+export function margenSemanal(pronosticos: PronosticoAVerificar[]): number {
+  const media = pronosticos.reduce((suma, p) => suma + p.cubiertosEstimados, 0);
+  if (media <= 0) return 1;
+  const varianza = pronosticos.reduce((suma, p) => suma + p.desvio * p.desvio, 0);
+  return Math.max(1, new DistribucionDemanda(media, varianza).cuantil(0.85) / media);
+}
+
 export function crearVerificadorStock(c: ContextoStock): Verificador {
   return {
     verificar(pronosticos) {
@@ -130,12 +142,13 @@ export function crearVerificadorStock(c: ContextoStock): Verificador {
         }
       }
 
+      const margen = margenSemanal(pronosticos);
       const alertas: AlertaNueva[] = [];
       for (const [id, p] of primera) {
         const existencia = c.existencias.get(id);
         const nombre = existencia?.nombre ?? datos.get(id)?.nombre ?? 'un insumo';
         const unidad = existencia?.unidad ?? datos.get(id)?.unidad ?? '';
-        const faltante = Math.ceil(acumulado.get(id)! - disponible(id) - EPSILON);
+        const faltante = Math.ceil(acumulado.get(id)! * margen - disponible(id) - EPSILON);
         alertas.push({
           tipo: 'FALTANTE_STOCK_PREVISTO',
           severidad: diasDesde(c.semanaDesde, p.fecha) < 2 ? 'CRITICA' : 'ADVERTENCIA',
@@ -147,6 +160,28 @@ export function crearVerificadorStock(c: ContextoStock): Verificador {
           arquetipo: null,
           cantidad: faltante,
         });
+      }
+      // Alcanza para lo previsto, pero no para una semana con más comensales.
+      const ultimo = pronosticos[pronosticos.length - 1];
+      if (ultimo && margen > 1) {
+        for (const [id, total] of acumulado) {
+          if (primera.has(id) || total * margen <= disponible(id) + EPSILON) continue;
+          const existencia = c.existencias.get(id);
+          const nombre = existencia?.nombre ?? datos.get(id)?.nombre ?? 'un insumo';
+          const unidad = existencia?.unidad ?? datos.get(id)?.unidad ?? '';
+          const faltante = Math.ceil(total * margen - disponible(id) - EPSILON);
+          alertas.push({
+            tipo: 'FALTANTE_STOCK_PREVISTO',
+            severidad: 'ADVERTENCIA',
+            descripcion: `Con el stock de hoy, ${nombre} alcanza justo para la semana: conviene sumar ${cantidadLegible(faltante, unidad)} por si vienen más comensales de los previstos.`,
+            pronosticoId: ultimo.id,
+            existenciaId: existencia?.existenciaId ?? null,
+            fecha: ultimo.fecha,
+            franja: ultimo.franja,
+            arquetipo: null,
+            cantidad: faltante,
+          });
+        }
       }
       return alertas;
     },

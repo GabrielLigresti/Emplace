@@ -3,6 +3,7 @@ import type { FranjaRef } from '@pgim/shared';
 import {
   crearVerificadorMesas,
   crearVerificadorStock,
+  margenSemanal,
   momentoLegible,
   type PronosticoAVerificar,
 } from './verificadores';
@@ -41,7 +42,15 @@ const pron = (
   franja: FranjaRef,
   demanda: { itemMenuId: string; cantidad: number }[],
   cubiertosEstimados = 10,
-): PronosticoAVerificar => ({ id, fecha, franja, cubiertosEstimados, demanda });
+): PronosticoAVerificar => ({
+  id,
+  fecha,
+  franja,
+  cubiertosEstimados,
+  cubiertosPersonal: cubiertosEstimados,
+  desvio: 0,
+  demanda,
+});
 
 const harina = insumo('h', 'Harina');
 const stock = (cantidad: number) => ({
@@ -255,5 +264,70 @@ describe('momentoLegible', () => {
     });
     const [alerta] = v.verificar([pron('p', '2026-11-10', MERIENDA, [], 20)]);
     expect(alerta!.descripcion).toContain('En la merienda del martes 10 se esperan 20 cubiertos');
+  });
+});
+
+describe('margen semanal y stock', () => {
+  const semanaDesde = '2026-11-09';
+  const dias = ['09', '10', '11', '12', '13', '14', '15'];
+  // 14 servicios de media 11 y varianza 33.
+  const semana = (demanda: { itemMenuId: string; cantidad: number }[]) =>
+    dias.flatMap((d) =>
+      [ALMUERZO, CENA].map((f) => ({
+        ...pron(`p-${d}-${f.id}`, `2026-11-${d}`, f, demanda, 11),
+        desvio: Math.sqrt(33),
+      })),
+    );
+  const recetas = new Map([['pizza', receta([[harina, 100]])]]);
+  const demanda = [{ itemMenuId: 'pizza', cantidad: 1 }]; // 1400 g la semana
+
+  it('el margen de 14 servicios de media 11 y varianza 33 es 176/154', () => {
+    expect(margenSemanal(semana(demanda))).toBeCloseTo(176 / 154, 10);
+  });
+
+  it('el margen es 1 con media 0 o con desvío 0', () => {
+    expect(margenSemanal([pron('p', '2026-11-09', CENA, [], 0)])).toBe(1);
+    expect(margenSemanal([pron('p', '2026-11-09', CENA, [], 10)])).toBe(1);
+  });
+
+  it('si no alcanza ni sin margen, avisa desde ese servicio y el faltante incluye el margen', () => {
+    const v = crearVerificadorStock({
+      semanaDesde,
+      recetas,
+      existencias: new Map([['h', stock(100)]]),
+    });
+    const alertas = v.verificar(semana(demanda));
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]).toMatchObject({
+      pronosticoId: 'p-09-f-cena',
+      severidad: 'CRITICA',
+      cantidad: Math.ceil((1400 * 176) / 154 - 100 - 1e-9),
+    });
+  });
+
+  it('si solo falta por el margen, ADVERTENCIA en el último servicio', () => {
+    const v = crearVerificadorStock({
+      semanaDesde,
+      recetas,
+      existencias: new Map([['h', stock(1500)]]),
+    });
+    const alertas = v.verificar(semana(demanda));
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]).toMatchObject({
+      severidad: 'ADVERTENCIA',
+      pronosticoId: 'p-15-f-cena',
+      fecha: '2026-11-15',
+      cantidad: Math.ceil((1400 * 176) / 154 - 1500 - 1e-9),
+    });
+    expect(alertas[0]!.descripcion).toContain('alcanza justo para la semana');
+  });
+
+  it('con desvío 0 todo da igual que antes', () => {
+    const v = crearVerificadorStock({
+      semanaDesde,
+      recetas,
+      existencias: new Map([['h', stock(1400)]]),
+    });
+    expect(v.verificar(semana(demanda).map((p) => ({ ...p, desvio: 0 })))).toEqual([]);
   });
 });
