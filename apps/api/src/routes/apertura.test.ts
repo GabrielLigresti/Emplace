@@ -27,6 +27,7 @@ jest.mock('../repositories/planificacion.repository', () => ({
     confirmar: jest.fn(),
     confirmarSemana: jest.fn(),
     deSemana: jest.fn(),
+    turnosPropios: jest.fn(),
     contexto: jest.fn(),
     asignarTurno: jest.fn(),
   },
@@ -242,6 +243,7 @@ describe('GET /api/apertura/turnos/libres', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     planRepo.deSemana.mockResolvedValue(null);
+    planRepo.turnosPropios.mockResolvedValue([]);
     planRepo.contexto.mockResolvedValue({
       horarios: [{ id: FRANJA, nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' }],
       diasCierre: [],
