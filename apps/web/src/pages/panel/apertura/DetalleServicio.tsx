@@ -87,7 +87,11 @@ function Personal({
         {s.estado === 'TERMINADO' ? 'Quiénes trabajaron' : 'Quiénes trabajan'}
       </h3>
       {s.personal.length === 0 ? (
-        <Linea>Sin turnos confirmados.</Linea>
+        <Linea>
+          {s.estado === 'POR_VENIR' && s.personalConocido
+            ? 'No hace falta personal.'
+            : 'Sin turnos confirmados.'}
+        </Linea>
       ) : (
         s.personal.map((p) => {
           const rol = ROL[p.arquetipo];

@@ -50,7 +50,7 @@ export function SemanaEnCurso({
   return (
     <div className="grid gap-4">
       {hayPorVenir && !confirmada && (
-        <Aviso tono="info">
+        <Aviso tono="warn">
           {estadoPlan === null
             ? 'Esta semana no tiene turnos planificados.'
             : 'Los turnos de esta semana no se confirmaron, así que el personal no los ve.'}

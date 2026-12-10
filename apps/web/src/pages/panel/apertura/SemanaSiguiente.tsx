@@ -77,7 +77,7 @@ export function SemanaSiguiente({
 
       {reservasNuevas > 0 && (
         <Aviso
-          tono="ok"
+          tono="info"
           accion={
             puedeRegenerar ? (
               <Boton variante="secundario" onClick={onRegenerar}>

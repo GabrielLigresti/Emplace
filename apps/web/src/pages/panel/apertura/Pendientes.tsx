@@ -16,9 +16,9 @@ const diaDelAviso = new Intl.DateTimeFormat('es-AR', {
 export function StockVerificado({ generadaEn }: { generadaEn: string }) {
   const dia = diaDelAviso.format(new Date(generadaEn)).replace(',', '');
   return (
-    <p className="text-xs text-meta">
+    <span className="block text-xs text-meta">
       Stock verificado el {dia} a las {formatoHora(generadaEn)}
-    </p>
+    </span>
   );
 }
 
@@ -80,36 +80,39 @@ export function Pendientes({
   pie?: ReactNode;
 }) {
   if (pendientes.length === 0) {
-    if (!linea && !pie) return null;
+    if (!linea) return pie ? <>{pie}</> : null;
+    // Sin pendientes, el pie queda dentro del mismo aviso que la línea.
     return (
-      <div className="grid gap-1.5">
-        {linea && <Aviso tono="ok">{linea}</Aviso>}
-        {pie}
-      </div>
+      <Aviso tono="ok">
+        {linea}
+        {pie && <span className="mt-0.5 block text-meta">{pie}</span>}
+      </Aviso>
     );
   }
   return (
-    <div className="grid gap-1.5">
-      <Panel titulo={titulo}>
-        <ul className="divide-y divide-line">
-          {pendientes.map((p, i) => (
-            <Fila
-              key={`${p.titulo}-${i}`}
-              pendiente={p}
-              puedeAsignar={puedeAsignar}
-              puedeVerStock={puedeVerStock}
-              onAsignar={onAsignar}
-            />
-          ))}
-        </ul>
-        {linea && (
-          <p className="mt-3 flex items-start gap-2 border-t border-line pt-3 text-sm text-ok">
-            <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
-            {linea}
-          </p>
-        )}
-      </Panel>
-      {pie}
-    </div>
+    <Panel titulo={titulo}>
+      <ul className="divide-y divide-line">
+        {pendientes.map((p, i) => (
+          <Fila
+            key={`${p.titulo}-${i}`}
+            pendiente={p}
+            puedeAsignar={puedeAsignar}
+            puedeVerStock={puedeVerStock}
+            onAsignar={onAsignar}
+          />
+        ))}
+      </ul>
+      {(linea || pie) && (
+        <div className="mt-3 grid gap-2 border-t border-line pt-3">
+          {linea && (
+            <p className="flex items-start gap-2 text-sm text-ok">
+              <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
+              {linea}
+            </p>
+          )}
+          {pie}
+        </div>
+      )}
+    </Panel>
   );
 }

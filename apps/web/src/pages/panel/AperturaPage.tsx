@@ -137,32 +137,30 @@ export function AperturaPage() {
             : 'Servicios y personal de la semana'
         }
         accion={
-          // En el celular, el estado va en su línea y Configuración y Regenerar se reparten la
-          // siguiente en partes iguales; sin Regenerar, Configuración ocupa toda la fila.
-          <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:flex-wrap md:items-center">
-            {plan && (
-              <span className="col-span-2 justify-self-start md:col-span-1">
-                <Estado entidad="planificacion" valor={plan.estado} />
-              </span>
-            )}
-            <Boton
-              variante="secundario"
-              className={`w-full md:w-auto ${editable && plan && !nuevas ? '' : 'max-md:col-span-2'}`}
-              onClick={() => setConfigurando(true)}
-            >
-              <Settings2 aria-hidden className="size-4" />
-              Configuración
-            </Boton>
-            {editable && plan && !nuevas && (
+          // En el celular, el estado y Configuración comparten fila si entran; con Regenerar,
+          // los dos botones van juntos y se reparten el ancho.
+          <div className="flex flex-wrap items-center gap-2 max-md:w-full">
+            {plan && <Estado entidad="planificacion" valor={plan.estado} />}
+            <div className={`flex gap-2 md:contents ${plan ? 'max-md:flex-auto' : ''}`}>
               <Boton
                 variante="secundario"
-                className="w-full md:w-auto"
-                onClick={() => setRegenerando(true)}
+                className="max-md:flex-1"
+                onClick={() => setConfigurando(true)}
               >
-                <RefreshCw aria-hidden className="size-4" />
-                Regenerar
+                <Settings2 aria-hidden className="size-4" />
+                Configuración
               </Boton>
-            )}
+              {editable && plan && !nuevas && (
+                <Boton
+                  variante="secundario"
+                  className="max-md:flex-1"
+                  onClick={() => setRegenerando(true)}
+                >
+                  <RefreshCw aria-hidden className="size-4" />
+                  Regenerar
+                </Boton>
+              )}
+            </div>
             {editable && plan && (
               <Boton className="max-md:hidden" onClick={() => setConfirmando(true)}>
                 <Check aria-hidden className="size-4" />

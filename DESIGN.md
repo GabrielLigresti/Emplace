@@ -426,7 +426,7 @@ La pantalla se lee como un parte de cierre: primero la frase del período, despu
 ### Grilla de servicios
 La semana del asistente de apertura: 7 días por servicio, con la misma grilla para «Esta semana» y «Semana que viene». Primero van los faltantes (con su acción al lado) y después la grilla, sin tarjetas de cifras.
 - **Celda:** botón de 10 px de radio con borde Línea, cifra de 22/28 px en 600 y dos líneas de 12 px en `meta`; los faltantes van abajo, con ícono y texto (personal en `bad`; stock y mesas en `warn`). La elegida lleva borde y anillo interior de 1 px en `accent` sobre `accent-soft`; la de un servicio terminado, fondo `bg` y cifra en `meta`, sin opacidad.
-- **Barra:** 6 px, decorativa (`aria-hidden`), sobre una pista `panel`: lo reservado o atendido en `ink` (en `meta` si ya pasó) sobre el total estimado o previsto en `line-strong`, con una sola escala para toda la semana y la leyenda al pie. Es neutra: un servicio pasado no se juzga con color.
+- **Barra:** 6 px, decorativa (`aria-hidden`), sobre una pista `panel` (`surface` en la celda elegida, para que se distinga del fondo `accent-soft`): lo reservado o atendido en `ink` (en `meta` si ya pasó) sobre el total estimado o previsto en `line-strong`, con una sola escala para toda la semana y la leyenda al pie. Es neutra: un servicio pasado no se juzga con color.
 - **Foco:** una sola celda en el orden de tabulación; las flechas mueven el foco y la elección, y saltan los días cerrados.
 - **Detalle:** a la derecha desde 1280 px (280 px de ancho) y debajo si es menos, en un `Panel` con bloques separados por líneas.
 - **Celular:** una lista por día con filas de 56 px o más que despliegan el detalle debajo; los días pasados quedan en «Días anteriores (N)».

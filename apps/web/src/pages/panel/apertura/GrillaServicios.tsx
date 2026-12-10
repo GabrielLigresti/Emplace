@@ -4,7 +4,7 @@ import { abreEl, type DiaSemana, type FranjaRef } from '@pgim/shared';
 import { Panel } from '../../../components/ui';
 import { CeldaCerrada } from './CeldaCerrada';
 import { diaCorto, diaLargo, diaMes, nombreDia } from './semana';
-import { servicioInicial, type ServicioVista } from './servicios';
+import { servicioInicial, textoFaltante, textoReservados, type ServicioVista } from './servicios';
 
 const plural = (n: number, singular: string, varios: string) => (n === 1 ? singular : varios);
 
@@ -67,11 +67,7 @@ export interface Faltante {
 export function faltantesDe(s: ServicioVista): Faltante[] {
   const filas: Faltante[] = [];
   for (const p of s.personal.filter((x) => x.falta > 0)) {
-    const que = p.arquetipo === 'MOZO' ? ['mozo', 'mozos'] : ['cocinero', 'cocineros'];
-    filas.push({
-      tono: 'bad',
-      texto: p.falta === 1 ? `Falta 1 ${que[0]}` : `Faltan ${p.falta} ${que[1]}`,
-    });
+    filas.push({ tono: 'bad', texto: textoFaltante(p.arquetipo, p.falta) });
   }
   if (s.faltaStock) filas.push({ tono: 'warn', texto: 'Falta stock' });
   if (s.faltanMesas) filas.push({ tono: 'warn', texto: 'Faltan mesas' });
@@ -109,10 +105,7 @@ function lineasDe(s: ServicioVista): {
         s.limiteInferior !== null && s.limiteSuperior !== null
           ? `entre ${s.limiteInferior} y ${s.limiteSuperior}`
           : null,
-      segunda:
-        s.reservados === 0
-          ? 'sin reservas aún'
-          : `${s.reservados} ${plural(s.reservados, 'reservado', 'reservados')}`,
+      segunda: textoReservados(s.reservados),
     };
   }
   return {
@@ -127,10 +120,12 @@ function Barra({
   servicio,
   maximo,
   pasado,
+  elegida,
 }: {
   servicio: ServicioVista;
   maximo: number;
   pasado: boolean;
+  elegida: boolean;
 }) {
   const porVenir = servicio.estado === 'POR_VENIR';
   const total = porVenir ? servicio.cubiertos : (servicio.previsto ?? 0);
@@ -139,7 +134,9 @@ function Barra({
   return (
     <span
       aria-hidden
-      className="relative mt-2 mb-0.5 block h-1.5 shrink-0 overflow-hidden rounded-full bg-panel"
+      className={`relative mt-2 mb-0.5 block h-1.5 shrink-0 overflow-hidden rounded-full ${
+        elegida ? 'bg-surface' : 'bg-panel'
+      }`}
     >
       <span
         className="absolute inset-y-0 left-0 rounded-full bg-line-strong"
@@ -202,7 +199,7 @@ function Celda({
       {enCurso && <span className="text-xs leading-4 font-semibold text-ink">En curso</span>}
       {primera && <span className={texto}>{primera}</span>}
       {segunda && <span className={texto}>{segunda}</span>}
-      <Barra servicio={servicio} maximo={maximo} pasado={pasado} />
+      <Barra servicio={servicio} maximo={maximo} pasado={pasado} elegida={elegida} />
       <Faltantes servicio={servicio} abajo />
     </button>
   );
@@ -451,9 +448,13 @@ export function GrillaServicios({
       <div className="md:hidden">
         <ul className="grid gap-3.5">{siguientes.map(dia)}</ul>
         {anteriores.length > 0 && (
-          <details className="mt-3.5 border-t border-line pt-1">
-            <summary className="flex min-h-11 cursor-pointer items-center text-[13px] font-semibold text-accent-ink">
+          <details className="group mt-3.5 border-t border-line pt-1">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2.5 text-[13px] font-semibold text-accent-ink">
               Días anteriores ({anteriores.length})
+              <ChevronDown
+                aria-hidden
+                className="size-4 text-meta transition-transform duration-[180ms] group-open:rotate-180 motion-reduce:transition-none"
+              />
             </summary>
             <ul className="mt-1 grid gap-3.5">{anteriores.map(dia)}</ul>
           </details>
