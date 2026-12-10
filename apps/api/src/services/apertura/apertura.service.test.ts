@@ -1,4 +1,9 @@
-import type { ConfiguracionApertura, PlanificacionSemana, SemanaEnCurso } from '@pgim/shared';
+import type {
+  AsistenteApertura,
+  ConfiguracionApertura,
+  PlanificacionSemana,
+  SemanaEnCurso,
+} from '@pgim/shared';
 import type { ContextoPronostico } from '../../domain/pronostico/por-reservas';
 import type { BusEventos } from '../../domain/eventos/eventos';
 import type { AperturaRepository } from '../../repositories/apertura.repository';
@@ -189,17 +194,31 @@ describe('aperturaService', () => {
     repo.pronosticosDeSemana.mockResolvedValue([{ fecha: SEMANA }, { fecha: martes }]);
     const { servicio, plan } = armar(repo);
     const alerta = (fecha: string | null) => ({ id: `a-${fecha}`, fecha });
+    const turno = (fecha: string) => ({
+      fecha,
+      franja: ALMUERZO,
+      empleadoId: 'e1',
+      nombre: 'Ana',
+      arquetipo: 'MOZO' as const,
+    });
+    const dotacion = (fecha: string) => ({
+      fecha,
+      franja: ALMUERZO,
+      arquetipo: 'MOZO' as const,
+      cantidad: 1,
+    });
     plan.deSemana.mockResolvedValue({
       ...PLAN,
       alertas: [alerta(SEMANA), alerta(martes), alerta(null)],
-      turnos: [{ fecha: SEMANA }, { fecha: martes }],
-      dotacion: [{ fecha: SEMANA }, { fecha: martes }],
+      turnos: [turno(SEMANA), turno(martes)],
+      dotacion: [dotacion(SEMANA), dotacion(martes)],
     });
     const res = await servicio.obtenerAsistente(T, AHORA);
     expect(res.pronosticos).toEqual([{ fecha: SEMANA }]);
     expect(res.planificacion.alertas).toEqual([alerta(SEMANA), alerta(null)]);
-    expect(res.planificacion.turnos).toEqual([{ fecha: SEMANA }]);
-    expect(res.planificacion.dotacion).toEqual([{ fecha: SEMANA }]);
+    expect(res.planificacion.turnos).toEqual([turno(SEMANA)]);
+    expect(res.planificacion.dotacion).toEqual([dotacion(SEMANA)]);
+    expect(res.personal.map((p) => p.fecha)).toEqual([SEMANA]);
   });
 
   it('con una planificación existente la devuelve sin recalcular', async () => {
@@ -267,7 +286,7 @@ describe('aperturaService', () => {
     ] as [string, Partial<ContextoPronostico>][])(
       'pronosticar una sucursal %s da números finitos',
       async (_nombre, extra) => {
-        const items = [{ id: 'pizza', nombre: 'Pizza', precio: 1000 }];
+        const items = [{ id: 'pizza', nombre: 'Pizza', precio: 1000, deCocina: true }];
         const repo = repoFalso(contextoCon({ items, ...extra }));
         const plan = planFalso();
         const fases = await fasesDe(repo, plan);
@@ -612,7 +631,7 @@ describe('aperturaService.semanaEnCurso', () => {
     ]);
     const { servicio } = armarCurso(
       ctxCurso({
-        items: [{ id: 'pizza', nombre: 'Pizza', precio: 10 }],
+        items: [{ id: 'pizza', nombre: 'Pizza', precio: 10, deCocina: true }],
         reservas: [vigente('2026-11-04T23:30:00Z', 4, 'ACTIVA'), vigente('2026-11-05T23:30:00Z')],
       }),
       { recetas: recetas as never, existencias, conReceta: new Set(['pizza']) },
@@ -691,5 +710,144 @@ describe('aperturaService.semanaEnCurso', () => {
   it('sin configuración responde 404', async () => {
     const { servicio } = armar(repoFalso(ctxCurso(), null));
     await expect(servicio.semanaEnCurso(T, MIERCOLES)).rejects.toMatchObject({ status: 404 });
+  });
+
+  describe('platos, ingreso y turnos', () => {
+    const pizza = { id: 'pizza', nombre: 'Pizza', precio: 10, deCocina: true };
+    const turno = (fecha: string, franja: typeof CENA, empleadoId: string) => ({
+      fecha,
+      franja,
+      empleadoId,
+      nombre: `Nombre ${empleadoId}`,
+      arquetipo: 'MOZO' as const,
+    });
+
+    it('un servicio por venir trae ingreso estimado y los platos que se van a pedir', async () => {
+      const { servicio } = armarCurso(ctxCurso({ items: [pizza], reservas: cenaLlenaJueves }));
+      const r = await servicio.semanaEnCurso(T, MIERCOLES);
+      const jueves = de(r, '2026-11-05', CENA.id);
+      expect(jueves.ingresoEstimado).toBeGreaterThan(0);
+      expect(jueves.demanda[0]).toEqual({
+        itemMenuId: 'pizza',
+        nombre: 'Pizza',
+        cantidad: expect.any(Number),
+        deCocina: true,
+      });
+    });
+
+    it('un servicio terminado no trae ingreso ni platos, pero sí sus turnos confirmados', async () => {
+      const { servicio, plan } = armarCurso(ctxCurso({ items: [pizza] }));
+      plan.deSemana.mockResolvedValue({
+        ...PLAN,
+        estado: 'CONFIRMADA',
+        turnos: [turno('2026-11-04', ALMUERZO, 'e1'), turno('2026-11-04', CENA, 'e2')],
+      });
+      const r = await servicio.semanaEnCurso(T, MIERCOLES);
+      const almuerzo = de(r, '2026-11-04', ALMUERZO.id);
+      expect(almuerzo.estado).toBe('TERMINADO');
+      expect(almuerzo.ingresoEstimado).toBeNull();
+      expect(almuerzo.demanda).toEqual([]);
+      expect(almuerzo.turnos).toEqual([
+        { empleadoId: 'e1', nombre: 'Nombre e1', arquetipo: 'MOZO' },
+      ]);
+    });
+
+    it('con la planificación en borrador no hay turnos, y sin planificación no hay planificación', async () => {
+      const { servicio, plan } = armarCurso(ctxCurso());
+      plan.deSemana.mockResolvedValue({
+        ...PLAN,
+        estado: 'BORRADOR',
+        turnos: [turno('2026-11-04', ALMUERZO, 'e1')],
+      });
+      const borrador = await servicio.semanaEnCurso(T, MIERCOLES);
+      expect(borrador.planificacion).toEqual({ id: 'pl1', estado: 'BORRADOR' });
+      expect(borrador.servicios.every((s) => s.turnos.length === 0)).toBe(true);
+
+      plan.deSemana.mockResolvedValue(null);
+      expect((await servicio.semanaEnCurso(T, MIERCOLES)).planificacion).toBeNull();
+    });
+  });
+});
+
+describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana siguiente', () => {
+  const horariosDos = [
+    { ...ALMUERZO, horaInicio: '12:00', horaFin: '16:00' },
+    { ...CENA, horaInicio: '20:00', horaFin: '00:00' },
+  ];
+  const pizza = { id: 'pizza', nombre: 'Pizza', precio: 10, deCocina: true };
+  // Lunes 9/11, cena (20:30 en Argentina).
+  const reservaLunes = () => ({
+    ...finalizada('2026-11-09T23:30:00Z'),
+    estado: 'PENDIENTE' as const,
+  });
+  const diezReservas = Array.from({ length: 10 }, reservaLunes);
+  const turnoMozo = (empleadoId: string) => ({
+    fecha: SEMANA,
+    franja: CENA,
+    empleadoId,
+    nombre: empleadoId,
+    arquetipo: 'MOZO' as const,
+  });
+  const puesto = (r: AsistenteApertura) =>
+    r.personal.find((p) => p.fecha === SEMANA && p.franja.id === CENA.id && p.arquetipo === 'MOZO');
+
+  function armarSemana(reservas: ReturnType<typeof reservaLunes>[], plan: PlanificacionSemana) {
+    const repo = repoFalso(contextoCon({ horarios: horariosDos, items: [pizza], reservas }));
+    const planes = planFalso();
+    planes.deSemana.mockResolvedValue(plan);
+    planes.contexto.mockResolvedValue({
+      horarios: horariosDos,
+      diasCierre: [],
+      recetas: new Map(),
+      existencias: new Map(),
+      conReceta: new Set<string>(['pizza']),
+      capacidadMesas: [4],
+      reservas: [],
+      empleados: [],
+    });
+    return { repo, plan: planes, servicio: armar(repo, planes).servicio };
+  }
+
+  it('confirmada: recalcula el personal y los cubiertos con las reservas de hoy, sin planificar', async () => {
+    const { servicio, plan, repo } = armarSemana(diezReservas, {
+      ...PLAN,
+      estado: 'CONFIRMADA',
+      turnos: [turnoMozo('e1')],
+    });
+    repo.pronosticosDeSemana.mockResolvedValue([{ fecha: SEMANA, cubiertosEstimados: 1 }]);
+    const r = await servicio.obtenerAsistente(T, AHORA);
+    expect(puesto(r)!.asignados).toBe(1);
+    expect(puesto(r)!.necesarios).toBeGreaterThanOrEqual(2);
+    const cena = r.pronosticos.find((p) => p.fecha === SEMANA && p.franja.id === CENA.id)!;
+    expect(cena.cubiertosReservados).toBe(40);
+    expect(cena.demanda[0]).toMatchObject({ itemMenuId: 'pizza', nombre: 'Pizza', deCocina: true });
+    expect(plan.planificar).not.toHaveBeenCalled();
+    expect(plan.reemplazarYPlanificar).not.toHaveBeenCalled();
+  });
+
+  it('confirmada con menos reservas que antes: los necesarios pueden quedar bajo los asignados', async () => {
+    const { servicio } = armarSemana([], {
+      ...PLAN,
+      estado: 'CONFIRMADA',
+      turnos: [turnoMozo('e1'), turnoMozo('e2'), turnoMozo('e3')],
+    });
+    const r = await servicio.obtenerAsistente(T, AHORA);
+    expect(puesto(r)!.asignados).toBe(3);
+    expect(puesto(r)!.necesarios).toBeLessThan(3);
+  });
+
+  it('borrador: el personal sale de la dotación guardada y de los turnos', async () => {
+    const { servicio } = armarSemana([], {
+      ...PLAN,
+      dotacion: [
+        { fecha: SEMANA, franja: CENA, arquetipo: 'MOZO', cantidad: 3 },
+        { fecha: SEMANA, franja: CENA, arquetipo: 'COCINERO', cantidad: 0 },
+      ],
+      turnos: [turnoMozo('e1')],
+    });
+    const r = await servicio.obtenerAsistente(T, AHORA);
+    expect(r.personal).toEqual([
+      { fecha: SEMANA, franja: CENA, arquetipo: 'MOZO', necesarios: 3, asignados: 1 },
+    ]);
   });
 });

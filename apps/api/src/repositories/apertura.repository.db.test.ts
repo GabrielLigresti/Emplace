@@ -149,6 +149,10 @@ describe('apertura: contexto del pronóstico', () => {
       data: { activa: false },
     });
     await prisma.itemMenu.update({ where: { id: e.aguaId }, data: { activo: false } });
+    await prisma.categoria.updateMany({
+      where: { restauranteId: e.restauranteId },
+      data: { requiereReceta: true },
+    });
 
     const c = await aperturaRepository.contextoPronostico(e.restauranteId, e.sucursalId, AHORA);
 
@@ -157,7 +161,7 @@ describe('apertura: contexto del pronóstico', () => {
     expect(c.horarios).toEqual([
       { id: e.franjaCenaId, nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
     ]);
-    expect(c.items).toEqual([{ id: e.pizzaId, nombre: 'Pizza', precio: 1000 }]);
+    expect(c.items).toEqual([{ id: e.pizzaId, nombre: 'Pizza', precio: 1000, deCocina: true }]);
   });
 
   describe('hermana', () => {

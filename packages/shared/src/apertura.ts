@@ -54,6 +54,14 @@ export const registroRestauranteSchema = z.object({
 
 export type RegistroRestaurante = z.infer<typeof registroRestauranteSchema>;
 
+export interface DemandaPlato {
+  itemMenuId: string;
+  nombre: string;
+  cantidad: number;
+  // Categoría con receta: lo prepara la cocina.
+  deCocina: boolean;
+}
+
 export interface PronosticoFranja {
   fecha: string; // AAAA-MM-DD
   franja: FranjaRef;
@@ -65,7 +73,7 @@ export interface PronosticoFranja {
   metodo: MetodoPronostico;
   // Error del total semanal en %; null si todavía no hay historial para medirlo.
   errorSemanal: number | null;
-  demanda: { itemMenuId: string; nombre: string; cantidad: number }[];
+  demanda: DemandaPlato[];
 }
 
 // Tipos de alerta que genera el simulador de apertura; coinciden con los
@@ -113,6 +121,15 @@ export interface PlanificacionSemana {
   dotacion: DotacionFranja[];
 }
 
+// Personal de un puesto en un servicio: los que hacen falta y los ya asignados.
+export interface PersonalServicio {
+  fecha: string; // AAAA-MM-DD
+  franja: FranjaRef;
+  arquetipo: 'MOZO' | 'COCINERO';
+  necesarios: number;
+  asignados: number;
+}
+
 export interface AsistenteApertura {
   semanaDesde: string; // AAAA-MM-DD
   // Semanas completas de historial propio de la sucursal.
@@ -124,6 +141,9 @@ export interface AsistenteApertura {
   franjas: FranjaRef[];
   diasCierre: DiaSemana[];
   planificacion: PlanificacionSemana;
+  // Un puesto por servicio con necesarios o asignados mayores que 0. Con la
+  // semana confirmada, los necesarios se recalculan con las reservas de hoy.
+  personal: PersonalServicio[];
 }
 
 // Estado de un servicio de la semana en curso respecto de la hora de la consulta.
@@ -142,6 +162,12 @@ export interface ServicioEnCurso {
   limiteSuperior: number | null;
   // Lo que se guardó al planificar la semana; null si no hay.
   previsto: number | null;
+  // Solo por venir.
+  ingresoEstimado: number | null;
+  // Solo por venir; [] en los demás.
+  demanda: DemandaPlato[];
+  // Turnos de la planificación confirmada, en cualquier estado del servicio.
+  turnos: { empleadoId: string; nombre: string; arquetipo: 'MOZO' | 'COCINERO' }[];
   // Solo por venir: personal necesario y turnos asignados de la planificación confirmada.
   personal: { arquetipo: 'MOZO' | 'COCINERO'; necesarios: number; asignados: number }[];
 }
@@ -151,6 +177,8 @@ export interface SemanaEnCurso {
   franjas: FranjaRef[];
   diasCierre: DiaSemana[];
   servicios: ServicioEnCurso[];
+  // La planificación guardada de la semana; null si todavía no hay.
+  planificacion: { id: string; estado: EstadoPlanificacion } | null;
   // Avisos de la consulta para los servicios por venir: no se guardan como alertas.
   faltantesStock: { descripcion: string; severidad: Severidad; fecha: string; franja: FranjaRef }[];
 }

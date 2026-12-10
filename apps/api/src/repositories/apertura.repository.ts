@@ -186,7 +186,12 @@ export const aperturaRepository: AperturaRepository = {
           some: { menu: { sucursalesActivas: { some: { id: sucursalId, restauranteId } } } },
         },
       },
-      select: { id: true, nombre: true, precio: true },
+      select: {
+        id: true,
+        nombre: true,
+        precio: true,
+        categoria: { select: { requiereReceta: true } },
+      },
       orderBy: { id: 'asc' },
     });
     const mesas = await db.mesa.findMany({
@@ -203,6 +208,7 @@ export const aperturaRepository: AperturaRepository = {
         id: i.id,
         nombre: i.nombre,
         precio: Number(i.precio),
+        deCocina: i.categoria.requiereReceta,
       })),
       capacidadMesas: mesas.map((m) => m.capacidad),
       hermana,
@@ -233,7 +239,11 @@ export const aperturaRepository: AperturaRepository = {
       },
       include: {
         franja: { select: { id: true, nombre: true, orden: true } },
-        demandasItem: { include: { itemMenu: { select: { nombre: true } } } },
+        demandasItem: {
+          include: {
+            itemMenu: { select: { nombre: true, categoria: { select: { requiereReceta: true } } } },
+          },
+        },
       },
       orderBy: [{ fechaServicio: 'asc' }, { franja: { orden: 'asc' } }],
     });
@@ -252,6 +262,7 @@ export const aperturaRepository: AperturaRepository = {
           itemMenuId: d.itemMenuId,
           nombre: d.itemMenu.nombre,
           cantidad: d.cantidadEstimada,
+          deCocina: d.itemMenu.categoria.requiereReceta,
         }))
         .sort((a, b) => a.nombre.localeCompare(b.nombre) || (a.itemMenuId < b.itemMenuId ? -1 : 1)),
     }));

@@ -195,7 +195,9 @@ describe('planificación de turnos', () => {
       cubiertosReservados: 3,
       errorSemanal: 12.34,
     });
-    expect(r[0]!.demanda).toEqual([{ itemMenuId: e.pizzaId, nombre: 'Pizza', cantidad: 3 }]);
+    expect(r[0]!.demanda).toEqual([
+      { itemMenuId: e.pizzaId, nombre: 'Pizza', cantidad: 3, deCocina: false },
+    ]);
   });
 
   it('no lee pronósticos fuera de los 7 días de la semana', async () => {

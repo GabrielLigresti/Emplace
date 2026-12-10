@@ -2,7 +2,11 @@ import {
   abreEl,
   type AsistenteApertura,
   type ConfiguracionApertura,
+  type DemandaPlato,
+  type FranjaRef,
+  type PersonalServicio,
   type PlanificacionSemana,
+  type PronosticoFranja,
   type SemanaEnCurso,
   type ServicioEnCurso,
 } from '@pgim/shared';
@@ -13,10 +17,12 @@ import {
   pronosticarPorReservas,
   semanasHistorial,
   type ContextoPronostico,
+  type FilaPronosticada,
 } from '../../domain/pronostico/por-reservas';
 import {
   lunesDeSemana,
   semanaSiguiente,
+  type ItemPronostico,
   servicioDeReserva,
 } from '../../domain/pronostico/pronostico';
 import { fechaDe, sumarDias } from '../../domain/franjas/franjas';
@@ -26,6 +32,7 @@ import {
   asignacionGolosaBalanceada,
   calcularDotacion,
   faltantes,
+  type DotacionRequerida,
 } from '../../domain/turnos/turnos';
 import {
   crearVerificadorMesas,
@@ -41,9 +48,42 @@ import {
 } from '../../repositories/apertura.repository';
 import {
   planificacionRepository,
+  type ContextoPlanificacion,
   type FasesPlanificacion,
   type PlanificacionRepository,
 } from '../../repositories/planificacion.repository';
+
+// Dotación de las filas pronosticadas, con las horas de cada servicio y los
+// platos de cocina de la planificación.
+function dotacionDe(
+  filas: FilaPronosticada[],
+  config: ConfiguracionApertura,
+  ctx: ContextoPlanificacion,
+): DotacionRequerida[] {
+  const horasPorFranja = new Map<string, number>(ctx.horarios.map((h) => [h.id, horasDeFranja(h)]));
+  const aVerificar = filas.map((f) => ({ ...f, id: `${f.fecha}|${f.franja.id}` }));
+  return calcularDotacion(aVerificar, config, horasPorFranja, ctx.conReceta);
+}
+
+// Los platos de una fila pronosticada, con nombre y si los hace la cocina.
+function platosDe(demanda: FilaPronosticada['demanda'], items: ItemPronostico[]): DemandaPlato[] {
+  const porId = new Map(items.map((i) => [i.id, i]));
+  return demanda
+    .flatMap((d) => {
+      const item = porId.get(d.itemMenuId);
+      return item
+        ? [
+            {
+              itemMenuId: d.itemMenuId,
+              nombre: item.nombre,
+              cantidad: d.cantidad,
+              deCocina: item.deCocina,
+            },
+          ]
+        : [];
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre) || (a.itemMenuId < b.itemMenuId ? -1 : 1));
+}
 
 // Asistente de apertura (CU-09), fachada AsistenteApertura: pronostica la semana
 // siguiente de la sucursal de trabajo, corre los verificadores, calcula la
@@ -142,9 +182,6 @@ export function createAperturaService(
     // Si se cerró un día después de generar la semana, lo guardado de ese día no cuenta.
     const abre = <X extends { fecha: string | null }>(x: X) =>
       !x.fecha || abreEl(diasCierre, x.fecha);
-    const pronosticos = (
-      await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde)
-    ).filter(abre);
     const guardada = existente ?? (await plan.deSemana(t, semanaDesde));
     if (!guardada) throw new AppError(500, 'No se pudo generar la planificación de la semana');
     const planificacion = {
@@ -153,6 +190,70 @@ export function createAperturaService(
       turnos: guardada.turnos.filter(abre),
       dotacion: guardada.dotacion.filter(abre),
     };
+    const asignadosDe = (fecha: string, franjaId: string, arquetipo: string) =>
+      planificacion.turnos.filter(
+        (x) => x.fecha === fecha && x.franja.id === franjaId && x.arquetipo === arquetipo,
+      ).length;
+
+    let pronosticos: PronosticoFranja[];
+    let dotacion: DotacionRequerida[];
+    if (guardada.estado === 'CONFIRMADA') {
+      // La semana ya está confirmada: nada se guarda, pero el personal y los
+      // cubiertos se recalculan con las reservas de hoy.
+      const config = await configuracionDe(t);
+      const ctx = await plan.contexto(t, semanaDesde);
+      const { fechas } = semanaSiguiente(ahora, diasCierre);
+      const filas = pronosticarPorReservas(contexto, fechas, ahora);
+      dotacion = dotacionDe(filas, config, ctx);
+      const error = errorSemanal(contexto, ahora);
+      pronosticos = filas.map((f) => ({
+        fecha: f.fecha,
+        franja: f.franja,
+        cubiertosReservados: f.cubiertosReservados,
+        cubiertosEstimados: f.cubiertosEstimados,
+        limiteInferior: f.limiteInferior,
+        limiteSuperior: f.limiteSuperior,
+        ingresoEstimado: f.ingresoEstimado,
+        metodo: f.metodo,
+        errorSemanal: error,
+        demanda: platosDe(f.demanda, contexto.items),
+      }));
+    } else {
+      dotacion = planificacion.dotacion;
+      pronosticos = (
+        await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde)
+      ).filter(abre);
+    }
+
+    // Un puesto por servicio, con lo que hace falta o lo ya asignado.
+    const puestos = new Map<string, PersonalServicio>();
+    const puesto = (fecha: string, franja: FranjaRef, arquetipo: 'MOZO' | 'COCINERO') => {
+      const k = `${fecha}|${franja.id}|${arquetipo}`;
+      let p = puestos.get(k);
+      if (!p) {
+        p = {
+          fecha,
+          franja,
+          arquetipo,
+          necesarios: 0,
+          asignados: asignadosDe(fecha, franja.id, arquetipo),
+        };
+        puestos.set(k, p);
+      }
+      return p;
+    };
+    for (const d of dotacion) puesto(d.fecha, d.franja, d.arquetipo).necesarios = d.cantidad;
+    for (const x of planificacion.turnos)
+      if (x.arquetipo === 'MOZO' || x.arquetipo === 'COCINERO')
+        puesto(x.fecha, x.franja, x.arquetipo);
+    const personal = [...puestos.values()]
+      .filter((p) => p.necesarios > 0 || p.asignados > 0)
+      .sort(
+        (a, b) =>
+          a.fecha.localeCompare(b.fecha) ||
+          a.franja.orden - b.franja.orden ||
+          a.arquetipo.localeCompare(b.arquetipo),
+      );
     const reservasNuevas = await repo.contarReservasNuevas(
       t,
       semanaDesde,
@@ -164,6 +265,7 @@ export function createAperturaService(
       reservasNuevas,
       pronosticos,
       planificacion,
+      personal,
       franjas,
       diasCierre,
     };
@@ -217,9 +319,6 @@ export function createAperturaService(
       (f) => estados.get(clave(f.fecha, f.franja.id)) === 'POR_VENIR',
     );
     const aVerificar = filas.map((f) => ({ ...f, id: clave(f.fecha, f.franja.id) }));
-    const horasPorFranja = new Map<string, number>(
-      ctx.horarios.map((h) => [h.id, horasDeFranja(h)]),
-    );
     // `semanaDesde` es hoy: con eso el verificador decide la severidad.
     const faltantesStock = crearVerificadorStock({
       semanaDesde: fechaDe(ahora),
@@ -233,7 +332,7 @@ export function createAperturaService(
         fecha,
         franja,
       }));
-    const dotacion = calcularDotacion(aVerificar, config, horasPorFranja, ctx.conReceta);
+    const dotacion = dotacionDe(filas, config, ctx);
 
     // Los turnos en borrador no le llegan al personal: solo cuenta lo confirmado.
     const turnos = guardada?.estado === 'CONFIRMADA' ? guardada.turnos : [];
@@ -259,6 +358,15 @@ export function createAperturaService(
           limiteInferior: fila?.limiteInferior ?? null,
           limiteSuperior: fila?.limiteSuperior ?? null,
           previsto: previstoDe.get(k)?.cubiertosEstimados ?? null,
+          ingresoEstimado: fila?.ingresoEstimado ?? null,
+          demanda: fila ? platosDe(fila.demanda, contexto.items) : [],
+          turnos: turnos
+            .filter((x) => x.fecha === fecha && x.franja.id === h.id)
+            .flatMap((x) =>
+              x.arquetipo === 'MOZO' || x.arquetipo === 'COCINERO'
+                ? [{ empleadoId: x.empleadoId, nombre: x.nombre, arquetipo: x.arquetipo }]
+                : [],
+            ),
           personal:
             estado === 'POR_VENIR'
               ? (['MOZO', 'COCINERO'] as const).map((arquetipo) => ({
@@ -273,7 +381,14 @@ export function createAperturaService(
         };
       }),
     );
-    return { semanaDesde, franjas, diasCierre: contexto.diasCierre, servicios, faltantesStock };
+    return {
+      semanaDesde,
+      franjas,
+      diasCierre: contexto.diasCierre,
+      servicios,
+      planificacion: guardada ? { id: guardada.id, estado: guardada.estado } : null,
+      faltantesStock,
+    };
   }
 
   return {

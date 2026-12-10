@@ -17,6 +17,8 @@ export interface ItemPronostico {
   id: string;
   nombre: string;
   precio: number;
+  // Categoría con receta (`requiereReceta`): lo prepara la cocina.
+  deCocina: boolean;
 }
 
 export interface Observacion {

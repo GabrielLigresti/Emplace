@@ -119,8 +119,8 @@ describe('semanaSiguiente', () => {
 
 describe('ingresoEstimado', () => {
   const items = [
-    { id: 'a', nombre: 'Milanesa', precio: 100 },
-    { id: 'b', nombre: 'Ensalada', precio: 50.5 },
+    { id: 'a', nombre: 'Milanesa', precio: 100, deCocina: true },
+    { id: 'b', nombre: 'Ensalada', precio: 50.5, deCocina: true },
   ];
 
   it('es la suma de cantidad por precio vigente, a 2 decimales', () => {

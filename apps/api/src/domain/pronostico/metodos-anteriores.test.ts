@@ -146,10 +146,10 @@ describe('rango', () => {
 });
 describe('demanda e ingreso', () => {
   const items = [
-    { id: 'a', nombre: 'Milanesa', precio: 100 },
-    { id: 'b', nombre: 'Ensalada', precio: 50.5 },
-    { id: 'c', nombre: 'Flan', precio: 30 },
-    { id: 'd', nombre: 'Café', precio: 10 },
+    { id: 'a', nombre: 'Milanesa', precio: 100, deCocina: true },
+    { id: 'b', nombre: 'Ensalada', precio: 50.5, deCocina: true },
+    { id: 'c', nombre: 'Flan', precio: 30, deCocina: true },
+    { id: 'd', nombre: 'Café', precio: 10, deCocina: true },
   ];
   // 40 cubiertos históricos; 'x' ya no está en el menú activo; 'c' participa muy poco.
   const platos = new Map([
@@ -210,8 +210,8 @@ function historialSintetico(semanas: number, hoyLocal: string): HistorialVentas 
     horarios: HORARIOS,
     diasCierre: [],
     items: [
-      { id: 'a', nombre: 'Milanesa', precio: 100 },
-      { id: 'b', nombre: 'Postre', precio: 40 },
+      { id: 'a', nombre: 'Milanesa', precio: 100, deCocina: true },
+      { id: 'b', nombre: 'Postre', precio: 40, deCocina: true },
     ],
   };
 }
@@ -314,7 +314,7 @@ describe('pronosticarSemana con el historial del seed', () => {
     horarios: [...HORARIOS],
     platos: PLATOS,
   };
-  const items = PLATOS.map((p) => ({ ...p, nombre: p.id }));
+  const items = PLATOS.map((p) => ({ ...p, nombre: p.id, deCocina: true }));
   const reservas = generarReservasHistorial(centro);
 
   it('el método elegido de cada franja tiene MAPE <= 25 % (criterio 1.11)', () => {
