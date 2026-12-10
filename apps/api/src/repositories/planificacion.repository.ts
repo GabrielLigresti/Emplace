@@ -137,7 +137,7 @@ async function asegurarSucursal(tx: Prisma.TransactionClient, t: TenantSucursal)
   if (!sucursal) throw new Error('Sucursal fuera del restaurante');
 }
 
-async function guardarPronosticos(
+export async function guardarPronosticos(
   tx: Prisma.TransactionClient,
   sucursalId: string,
   filas: FilaPronosticada[],

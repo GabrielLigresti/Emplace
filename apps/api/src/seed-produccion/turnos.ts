@@ -2,7 +2,7 @@
 // producción. Reutiliza la asignación y el texto de los faltantes del dominio, así que el
 // resultado es el que armaría la app.
 import type { FranjaRef } from '@pgim/shared';
-import { CONFIGURACION_APERTURA_POR_DEFECTO } from '@pgim/shared';
+import { CONFIGURACION_APERTURA_POR_DEFECTO, minutosInicio } from '@pgim/shared';
 import { horasDeFranja } from '../domain/capacidad/capacidad';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
 import { servicioDeReserva } from '../domain/pronostico/pronostico';
@@ -17,7 +17,7 @@ import { momentoLegible } from '../domain/verificadores/verificadores';
 import type { Prisma } from '../generated/prisma/client';
 import { uuidDesde, type Azar } from './azar';
 import type { EmpleadoGenerado } from './personas';
-import { instanteBA, sumarDias } from './reloj';
+import { fechaAMs, instanteBA, sumarDias } from './reloj';
 
 export const HORAS_SEMANALES_MAX = 48;
 // Platos que pide en promedio cada cubierto, para dimensionar la cocina.
@@ -28,10 +28,26 @@ const FRACCION_RESUELTA = 0.9;
 // Estado compartido entre las sucursales de un mismo restaurante: un empleado en dos sucursales
 // no puede estar en dos turnos a la vez ni pasarse de sus horas de la semana.
 export interface UsoEmpleados {
-  // empleadoId → `${fecha}|${franja}` ya tomados.
-  ocupado: Map<string, Set<string>>;
+  // empleadoId → intervalos ya tomados, en minutos absolutos. Las franjas son de cada sucursal,
+  // así que se compara por horario y no por id de franja.
+  ocupado: Map<string, IntervaloOcupado[]>;
   // `${empleadoId}|${lunes}` → horas asignadas esa semana.
   horas: Map<string, number>;
+}
+
+export interface IntervaloOcupado {
+  inicio: number;
+  fin: number;
+}
+
+// Minutos absolutos de un servicio; si termina a la medianoche o después, pasa al día siguiente.
+function intervaloDe(
+  fecha: string,
+  h: { horaInicio: string; horaFin: string },
+): IntervaloOcupado {
+  const inicio = fechaAMs(fecha) / 60_000 + minutosInicio(h.horaInicio);
+  const duracion = horasDeFranja(h) * 60;
+  return { inicio, fin: inicio + duracion };
 }
 
 export function crearUsoEmpleados(): UsoEmpleados {
@@ -177,13 +193,29 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
         });
     }
 
+    // Franjas propias que se superponen con un turno que el empleado ya tiene en otra sucursal.
+    const ocupadasDe = (empleadoId: string): Set<string> => {
+      const ocupado = new Set<string>();
+      const tomados = uso.ocupado.get(empleadoId) ?? [];
+      if (tomados.length === 0) return ocupado;
+      for (let d = 0; d < 7; d++) {
+        const fecha = sumarDias(lunes, d);
+        for (const h of horarios) {
+          const propio = intervaloDe(fecha, h);
+          if (tomados.some((t) => t.inicio < propio.fin && propio.inicio < t.fin)) {
+            ocupado.add(claveDiaFranja(fecha, h.id));
+          }
+        }
+      }
+      return ocupado;
+    };
     const empleados = asignables.map<EmpleadoAsignable>((e) => ({
       id: e.id,
       nombre: e.nombreCompleto,
       arquetipo: e.arquetipo as 'MOZO' | 'COCINERO',
       horasSemanalesMax: HORAS_SEMANALES_MAX,
       horasYaAsignadas: uso.horas.get(`${e.id}|${lunes}`) ?? 0,
-      ocupado: uso.ocupado.get(e.id) ?? new Set(),
+      ocupado: ocupadasDe(e.id),
     }));
     let turnos: TurnoAsignado[] = asignacionGolosaBalanceada.asignar(dotacion, empleados, horas);
 
@@ -242,8 +274,9 @@ export function generarTurnos(azar: Azar, entrada: EntradaTurnos): SalidaTurnos 
         fecha: new Date(`${t.fecha}T00:00:00Z`),
         franjaId: t.franja.id,
       });
-      const ocupado = uso.ocupado.get(t.empleadoId) ?? new Set<string>();
-      ocupado.add(claveDiaFranja(t.fecha, t.franja.id));
+      const franja = horarios.find((h) => h.id === t.franja.id)!;
+      const ocupado = uso.ocupado.get(t.empleadoId) ?? [];
+      ocupado.push(intervaloDe(t.fecha, franja));
       uso.ocupado.set(t.empleadoId, ocupado);
       const clave = `${t.empleadoId}|${lunes}`;
       uso.horas.set(clave, (uso.horas.get(clave) ?? 0) + (horas.get(t.franja.id) ?? 0));
