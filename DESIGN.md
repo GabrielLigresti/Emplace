@@ -423,6 +423,14 @@ La pantalla se lee como un parte de cierre: primero la frase del período, despu
 - **Primera fila:** con una sucursal, parte y gráfico van lado a lado desde 1200 px (1fr / 1,2fr), así el parte se lee como tabla en escritorio; con el desglose por sucursal, el parte ocupa la fila entera y el gráfico va debajo, a todo el ancho.
 - **Alturas:** las tarjetas de la primera fila terminan a la misma altura; en la segunda, desde 1200 px, la columna derecha llega al alto de Platos: "Cuándo se vende" crece y sus barras toman el alto libre (son un porcentaje del área), de modo que no se abre un hueco entre el texto y el botón de "La semana que viene". Bajo 1200 px la fila se apila (de a dos entre 768 y 1199 px, las dos tarjetas a la misma altura; el botón queda pegado al texto y el sobrante, bajo él). El gráfico llena el alto de su tarjeta, con un mínimo de 280 px (240 en celular), y los controles de la pantalla, 44 px en celular.
 
+### Grilla de servicios
+La semana del asistente de apertura: 7 días por servicio, con la misma grilla para «Esta semana» y «Semana que viene». Primero van los faltantes (con su acción al lado) y después la grilla, sin tarjetas de cifras.
+- **Celda:** botón de 10 px de radio con borde Línea, cifra de 22/28 px en 600 y dos líneas de 12 px en `meta`; los faltantes van abajo, con ícono y texto (personal en `bad`; stock y mesas en `warn`). La elegida lleva borde y anillo interior de 1 px en `accent` sobre `accent-soft`; la de un servicio terminado, fondo `bg` y cifra en `meta`, sin opacidad.
+- **Barra:** 6 px, decorativa (`aria-hidden`), sobre una pista `panel`: lo reservado o atendido en `ink` (en `meta` si ya pasó) sobre el total estimado o previsto en `line-strong`, con una sola escala para toda la semana y la leyenda al pie. Es neutra: un servicio pasado no se juzga con color.
+- **Foco:** una sola celda en el orden de tabulación; las flechas mueven el foco y la elección, y saltan los días cerrados.
+- **Detalle:** a la derecha desde 1280 px (280 px de ancho) y debajo si es menos, en un `Panel` con bloques separados por líneas.
+- **Celular:** una lista por día con filas de 56 px o más que despliegan el detalle debajo; los días pasados quedan en «Días anteriores (N)».
+
 ### Estado
 Etiqueta en píldora con ícono, texto y tono; la única fuente es `lib/estados.ts` y ninguna pantalla elige el color a mano.
 
