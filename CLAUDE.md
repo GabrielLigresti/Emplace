@@ -37,7 +37,7 @@ docs/modelos/     ← modelos UML y DER versionados (fuente de verdad del diseñ
 
 | Modelo | Versión vigente |
 |---|---|
-| Clases unificado | `clases/0-unificado/v6` |
+| Clases unificado | `clases/0-unificado/v7` |
 | DER 1 — Organización, salón y consumo | `der/1-organizacion-salon-consumo/v4` |
 | DER 2 — Menú, recetas e inventario | `der/2-menu-recetas-inventario/v3` |
 | DER 3 — Fidelización, simulador y alertas | `der/3-fidelizacion-simulador-alertas/v3` |

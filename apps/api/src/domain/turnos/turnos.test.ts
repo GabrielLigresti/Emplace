@@ -7,7 +7,7 @@ import {
   type EmpleadoAsignable,
 } from './turnos';
 
-const config = { semanasHistoricoMinimo: 8, cubiertosPorMozo: 20, platosPorCocineroHora: 12 };
+const config = { cubiertosPorMozo: 20, platosPorCocineroHora: 12 };
 const ALMUERZO: FranjaRef = { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0 };
 const CENA: FranjaRef = { id: 'f-cena', nombre: 'Cena', orden: 1 };
 const MERIENDA: FranjaRef = { id: 'f-merienda', nombre: 'Merienda', orden: 2 };
@@ -44,6 +44,8 @@ describe('calcularDotacion', () => {
           fecha: '2026-11-06',
           franja: CENA,
           cubiertosEstimados: 45,
+          cubiertosPersonal: 45,
+          desvio: 0,
           demanda: [{ itemMenuId: 'plato', cantidad: 50 }],
         },
       ],
@@ -63,6 +65,8 @@ describe('calcularDotacion', () => {
           fecha: '2026-11-06',
           franja: CENA,
           cubiertosEstimados: 10,
+          cubiertosPersonal: 10,
+          desvio: 0,
           demanda: [{ itemMenuId: 'bebida', cantidad: 500 }],
         },
         {
@@ -70,6 +74,8 @@ describe('calcularDotacion', () => {
           fecha: '2026-11-07',
           franja: CENA,
           cubiertosEstimados: 0,
+          cubiertosPersonal: 0,
+          desvio: 0,
           demanda: [{ itemMenuId: 'plato', cantidad: 30 }],
         },
       ],
@@ -78,6 +84,41 @@ describe('calcularDotacion', () => {
       new Set(['plato']),
     );
     expect(d).toEqual([pide('2026-11-06', CENA, 1, 'MOZO')]);
+  });
+});
+
+describe('calcularDotacion con margen de personal', () => {
+  it('pide mozos por cubiertosPersonal y escala los platos de cocina', () => {
+    const d = calcularDotacion(
+      [
+        {
+          id: 'p1',
+          fecha: '2026-11-06',
+          franja: CENA,
+          cubiertosEstimados: 25,
+          cubiertosPersonal: 41,
+          desvio: 5,
+          demanda: [{ itemMenuId: 'plato', cantidad: 25 }],
+        },
+        {
+          id: 'p2',
+          fecha: '2026-11-07',
+          franja: CENA,
+          cubiertosEstimados: 0,
+          cubiertosPersonal: 12,
+          desvio: 5,
+          demanda: [{ itemMenuId: 'plato', cantidad: 30 }],
+        },
+      ],
+      config,
+      horas,
+      new Set(['plato']),
+    );
+    // 41 / 20 = 3 mozos; 25 * 41/25 = 41 platos sobre 48 por cocinero: 1.
+    expect(d).toEqual([
+      pide('2026-11-06', CENA, 3, 'MOZO'),
+      pide('2026-11-06', CENA, 1, 'COCINERO'),
+    ]);
   });
 });
 

@@ -76,9 +76,7 @@ describe('restauranteRepository.registrar', () => {
       ['Almuerzo', 0, true],
       ['Cena', 1, true],
     ]);
-    expect(fila.configuracionApertura).toMatchObject({
-      semanasHistoricoMinimo: CONFIGURACION_APERTURA_POR_DEFECTO.semanasHistoricoMinimo,
-    });
+    expect(fila.configuracionApertura).not.toBeNull();
     expect(Number(fila.configuracionApertura!.cubiertosPorMozo)).toBe(
       CONFIGURACION_APERTURA_POR_DEFECTO.cubiertosPorMozo,
     );

@@ -6,13 +6,19 @@ import { formatearComprobante } from '../domain/pago/pago';
 import { DURACION_FRANJA_MIN } from '../domain/reserva/reserva';
 import type { Prisma } from '../generated/prisma/client';
 import { horaArgentina } from '../lib/hora';
-import { uuidDesde, type Azar } from './azar';
+import { ANTICIPACION_MINIMA_MS, sortearAnticipacion, type CurvaTabulada } from './anticipacion';
+import { crearAzar, uuidDesde, type Azar } from './azar';
 import type { ComensalGenerado } from './personas';
 import { precioEnFecha } from './precios';
 import { FERIADOS_2026, fechaAMs } from './reloj';
 import type { CuentaCerrada, EstructuraSucursal, Filas } from './tipos';
 
 const MIN = 60_000;
+const DIA_MS = 86_400_000;
+// Tendencia de la demanda al final del historial (la del último día de `armarTurnos`).
+export const TENDENCIA_FINAL = 1.07;
+// Semilla del azar de anticipación cuando quien llama no pasa uno.
+const SEMILLA_ANTICIPACION = 0x41c10a5e;
 const DIAS_SEMESTRE = 182;
 const TOLERANCIA_NO_SHOW_MIN = 15;
 
@@ -147,7 +153,12 @@ function armarPools(platos: Plato[]): Pools {
 
 // --- Etapa 1: turnos de mesa -----------------------------------------------------------------
 
-function armarTurnos(azar: Azar, sucursales: EstructuraSucursal[], dias: string[]): Turno[] {
+function armarTurnos(
+  azar: Azar,
+  sucursales: EstructuraSucursal[],
+  dias: string[],
+  tendenciaFija?: number,
+): Turno[] {
   const turnos: Turno[] = [];
   sucursales.forEach((s, suc) => {
     const horasPorFranja = new Map<string, number[]>(s.horarios.map((h) => [h.id, horasDe(h)]));
@@ -164,7 +175,8 @@ function armarTurnos(azar: Azar, sucursales: EstructuraSucursal[], dias: string[
       if (!abreEl(s.diasCierre ?? [], fecha)) return;
       const dia = new Date(fechaAMs(fecha)).getUTCDay();
       // Los últimos meses un poco más altos que los primeros (media 1).
-      const tendencia = 0.93 + 0.14 * (dias.length > 1 ? i / (dias.length - 1) : 0.5);
+      const tendencia =
+        tendenciaFija ?? 0.93 + 0.14 * (dias.length > 1 ? i / (dias.length - 1) : 0.5);
       const feriado = FERIADOS_2026.has(fecha) ? 1.25 : 1;
       const lluvia = azar() < 0.05 ? 0.75 : 1;
       const esperado = base * FACTOR_DIA[dia]! * tendencia * feriado * lluvia;
@@ -289,13 +301,29 @@ interface LineaArmada {
   observaciones: string | null;
 }
 
+export interface OpcionesOperativa {
+  // Curva de anticipación de las reservas (por defecto, la genérica).
+  curva?: CurvaTabulada;
+  // Azar propio de `creadaEn` y `canceladaEn`: no corre el del resto de los datos.
+  azarAnticipacion?: Azar;
+  // Demanda fija en el nivel del final del historial, en vez de la tendencia de 0,93 a 1,07.
+  tendenciaFinal?: boolean;
+}
+
 export function generarOperativa(
   azar: Azar,
   sucursales: EstructuraSucursal[],
   comensales: ComensalGenerado[],
   dias: string[],
+  opciones: OpcionesOperativa = {},
 ): { filas: Filas; cuentasCerradas: CuentaCerrada[] } {
-  const turnos = armarTurnos(azar, sucursales, dias);
+  const azarAnticipacion = opciones.azarAnticipacion ?? crearAzar(SEMILLA_ANTICIPACION);
+  const turnos = armarTurnos(
+    azar,
+    sucursales,
+    dias,
+    opciones.tendenciaFinal ? TENDENCIA_FINAL : undefined,
+  );
   const comensalDe = asignarComensales(azar, turnos, sucursales, comensales, dias);
   const pools = sucursales.map((s) => armarPools(s.platos));
 
@@ -414,6 +442,13 @@ export function generarOperativa(
     const estado = estados[idx]!;
     const reservaId = uuidDesde(azar);
     const inicioMs = t.inicioMs;
+    // Se toma antes del turno; una cancelada se cancela entre que se tomó y el turno. Siempre
+    // se sortean los dos números, así que el azar no depende del estado.
+    const creadaMs =
+      inicioMs - Math.round(sortearAnticipacion(azarAnticipacion, opciones.curva) * DIA_MS);
+    const creadaEnMs = Math.min(creadaMs, inicioMs - ANTICIPACION_MINIMA_MS);
+    const canceladaMs =
+      creadaEnMs + Math.round((inicioMs - creadaEnMs) * (0.1 + 0.8 * azarAnticipacion()));
     filas.reserva.push({
       id: reservaId,
       sucursalId: sucursal.id,
@@ -423,6 +458,8 @@ export function generarOperativa(
       cantidadPersonas: t.personas,
       modoAsignacion: manual[idx] ? 'MANUAL' : 'AUTOMATICA',
       estado,
+      creadaEn: new Date(creadaEnMs),
+      canceladaEn: estado === 'CANCELADA' ? new Date(canceladaMs) : null,
     });
 
     if (estado === 'VENCIDA') {

@@ -124,6 +124,8 @@ erDiagram
         ModoAsignacion modo_asignacion "MANUAL | AUTOMATICA"
         EstadoReserva estado "PENDIENTE | ACTIVA | FINALIZADA | CANCELADA | VENCIDA (State)"
         varchar motivo_cancelacion "null si no es CANCELADA o no tiene motivo"
+        timestamptz creada_en "null si es anterior al 09/12"
+        timestamptz cancelada_en "null si no es CANCELADA o es anterior al 09/12"
     }
     CUENTA_MESA {
         uuid id PK

@@ -1,6 +1,6 @@
 import type { FranjaRef } from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
-import type { FilaPronostico } from '../domain/pronostico/pronostico';
+import type { FilaPronosticada } from '../domain/pronostico/por-reservas';
 import { crearVerificadorStock, type AlertaNueva } from '../domain/verificadores/verificadores';
 import { prisma } from '../lib/prisma';
 import { crearEscenario, limpiarBase, type Escenario } from '../test/db-setup';
@@ -26,17 +26,19 @@ const ref = (servicio: Servicio) => franjas[servicio];
 const fila = (
   fecha: string,
   franja: Servicio,
-  demanda: FilaPronostico['demanda'] = [],
+  demanda: FilaPronosticada['demanda'] = [],
   cubiertos = 10,
-): FilaPronostico => ({
+): FilaPronosticada => ({
   fecha,
   franja: ref(franja),
+  cubiertosReservados: 3,
   cubiertosEstimados: cubiertos,
   limiteInferior: 8,
   limiteSuperior: 12,
+  cubiertosPersonal: cubiertos + 4,
+  desvio: 2.5,
   ingresoEstimado: 1234.5,
-  metodo: 'NAIVE_ESTACIONAL',
-  errorMape: 12.34,
+  metodo: 'RESERVAS_Y_PATRON',
   demanda,
 });
 
@@ -44,12 +46,12 @@ const vacio: ResultadoPlanificacion = { alertas: [], turnos: [] };
 
 // Fases que guardan las filas y planifican con lo que devuelve `resultado`.
 const fases = (
-  filas: FilaPronostico[],
+  filas: FilaPronosticada[],
   resultado: (
     pronosticos: { id: string; fecha: string; franja: FranjaRef }[],
   ) => ResultadoPlanificacion = () => vacio,
 ): jest.Mocked<FasesPlanificacion> => ({
-  pronosticar: jest.fn(async (_tx: Prisma.TransactionClient) => ({ suficiente: true, filas })),
+  pronosticar: jest.fn(async (_tx: Prisma.TransactionClient) => ({ filas, errorSemanal: 12.34 })),
   planificar: jest.fn(async (_tx, pronosticos) => resultado(pronosticos)),
 });
 
@@ -188,7 +190,11 @@ describe('planificación de turnos', () => {
       '2026-11-09 Cena',
       '2026-11-10 Cena',
     ]);
-    expect(r[0]).toMatchObject({ ingresoEstimado: 1234.5, errorMape: 12.34 });
+    expect(r[0]).toMatchObject({
+      ingresoEstimado: 1234.5,
+      cubiertosReservados: 3,
+      errorSemanal: 12.34,
+    });
     expect(r[0]!.demanda).toEqual([{ itemMenuId: e.pizzaId, nombre: 'Pizza', cantidad: 3 }]);
   });
 
@@ -230,7 +236,7 @@ describe('planificación de turnos', () => {
   it('si una fase lanza un error, no queda nada', async () => {
     const mozo = await empleado(e.restauranteId, [e.sucursalId], 'Ana');
     const rota: FasesPlanificacion = {
-      pronosticar: async () => ({ suficiente: true, filas: [fila('2026-11-09', 'CENA')] }),
+      pronosticar: async () => ({ filas: [fila('2026-11-09', 'CENA')], errorSemanal: null }),
       planificar: async () => {
         throw new Error('falla');
       },
@@ -254,15 +260,29 @@ describe('planificación de turnos', () => {
     expect(await contar.alertas()).toBe(0);
   });
 
-  it('con historial insuficiente dentro del lock no escribe', async () => {
-    const f: FasesPlanificacion = {
-      pronosticar: async () => ({ suficiente: false, filas: [] }),
-      planificar: jest.fn(),
+  it('guarda cubiertos reservados, de personal, desvío y el error semanal en todas las filas', async () => {
+    await planificacionRepository.planificar(
+      tenant,
+      SEMANA,
+      fases([fila('2026-11-09', 'CENA'), fila('2026-11-10', 'CENA')]),
+    );
+    const guardadas = await prisma.pronostico.findMany({ where: { sucursalId: e.sucursalId } });
+    expect(guardadas).toHaveLength(2);
+    for (const g of guardadas) {
+      expect(g).toMatchObject({ cubiertosReservados: 3, cubiertosPersonal: 14 });
+      expect(Number(g.desvio)).toBe(2.5);
+      expect(Number(g.errorSemanal)).toBe(12.34);
+    }
+  });
+
+  it('sin filas (sucursal sin servicios) igual crea la planificación', async () => {
+    const vacias: FasesPlanificacion = {
+      pronosticar: async () => ({ filas: [], errorSemanal: null }),
+      planificar: jest.fn(async () => vacio),
     };
-    expect(await planificacionRepository.planificar(tenant, SEMANA, f)).toBe(false);
-    expect(await planificacionRepository.reemplazarYPlanificar(tenant, SEMANA, f)).toBe(false);
-    expect(f.planificar).not.toHaveBeenCalled();
-    expect(await contar.planificaciones()).toBe(0);
+    expect(await planificacionRepository.planificar(tenant, SEMANA, vacias)).toBe(true);
+    expect(await contar.pronosticos()).toBe(0);
+    expect(await contar.planificaciones()).toBe(1);
   });
 
   it('pronósticos del 6B sin planificación: los conserva y agrega la planificación', async () => {
@@ -275,7 +295,6 @@ describe('planificación de turnos', () => {
         limiteInferior: 5,
         limiteSuperior: 9,
         ingresoEstimado: 100,
-        errorMape: 10,
         metodo: 'NAIVE_ESTACIONAL',
         demandasItem: { create: [{ itemMenuId: e.pizzaId, cantidadEstimada: 4 }] },
       },
@@ -362,7 +381,7 @@ describe('planificación de turnos', () => {
     const f = () => ({
       pronosticar: jest.fn(async () => {
         await new Promise((r) => setTimeout(r, 200));
-        return { suficiente: true, filas: [fila('2026-11-09', 'CENA')] };
+        return { filas: [fila('2026-11-09', 'CENA')], errorSemanal: null };
       }),
       planificar: jest.fn(async () => vacio),
     });
@@ -383,9 +402,9 @@ describe('planificación de turnos', () => {
       Array.from({ length: 12 }, () =>
         planificacionRepository.planificar(tenant, SEMANA, {
           pronosticar: async (tx) => {
-            await aperturaRepository.historial(e.restauranteId, e.sucursalId, tx);
+            await aperturaRepository.contextoPronostico(e.restauranteId, e.sucursalId, AHORA, tx);
             await planificacionRepository.contexto(tenant, SEMANA, tx);
-            return { suficiente: true, filas: [fila('2026-11-09', 'CENA')] };
+            return { filas: [fila('2026-11-09', 'CENA')], errorSemanal: null };
           },
           planificar: async () => vacio,
         }),
@@ -425,7 +444,7 @@ describe('planificación de turnos', () => {
     const lento: FasesPlanificacion = {
       pronosticar: async () => {
         await new Promise((r) => setTimeout(r, 100));
-        return { suficiente: true, filas: [fila('2026-11-09', 'CENA', [], 99)] };
+        return { filas: [fila('2026-11-09', 'CENA', [], 99)], errorSemanal: null };
       },
       planificar: async () => vacio,
     };
@@ -663,6 +682,8 @@ describe('planificación de turnos', () => {
         fecha: SEMANA,
         franja: ref('CENA'),
         cubiertosEstimados: 10,
+        cubiertosPersonal: 10,
+        desvio: 0,
         demanda: [{ itemMenuId: reventa.id, cantidad: 8 }],
       },
     ]);
@@ -710,6 +731,34 @@ describe('planificación de turnos', () => {
   }
 
   describe('simulación semanal', () => {
+    it('una sucursal sin historial obtiene pronósticos, alertas y planificación', async () => {
+      await prisma.configuracionApertura.create({
+        data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },
+      });
+      // La reserva del escenario es de hoy: queda fuera de la ventana del pronóstico.
+      const servicio = createAperturaService(aperturaRepository, planificacionRepository);
+
+      const res = await servicio.obtenerAsistente(tenant, AHORA);
+
+      expect(res.semanasHistorial).toBe(0);
+      expect(res.planificacion.estado).toBe('BORRADOR');
+      expect(res.pronosticos).toHaveLength(14); // 7 días × 2 servicios
+      for (const p of res.pronosticos) {
+        expect(p.metodo).toBe('RESERVAS_Y_PATRON');
+        expect(p.errorSemanal).toBeNull();
+        expect(p.cubiertosEstimados).toBeGreaterThan(0);
+        expect(p.limiteInferior).toBeLessThanOrEqual(p.cubiertosEstimados);
+        expect(p.limiteSuperior).toBeGreaterThanOrEqual(p.cubiertosEstimados);
+      }
+      // Sin empleados, la dotación que pide el pronóstico queda como faltante.
+      expect(res.planificacion.alertas.some((a) => a.tipo === 'FALTANTE_PERSONAL')).toBe(true);
+      const guardado = await prisma.pronostico.findFirstOrThrow({
+        where: { sucursalId: e.sucursalId },
+      });
+      expect(guardado.cubiertosPersonal).toBeGreaterThanOrEqual(guardado.cubiertosEstimados);
+      expect(Number(guardado.desvio)).toBeGreaterThan(0);
+    });
+
     it('con 12 semanas de historial planifica en 10 segundos o menos', async () => {
       await prisma.configuracionApertura.create({
         data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },
@@ -722,11 +771,38 @@ describe('planificación de turnos', () => {
       const t0 = Date.now();
       const res = await servicio.obtenerAsistente(tenant, new Date('2026-11-04T15:00:00Z'));
       expect(Date.now() - t0).toBeLessThanOrEqual(10_000);
-      expect(res.progreso.suficiente).toBe(true);
+      expect(res.semanasHistorial).toBeGreaterThanOrEqual(12);
       expect(res.planificacion).not.toBeNull();
       expect(res.planificacion!.turnos.length).toBeGreaterThan(0);
       expect(res.pronosticos.length).toBeGreaterThan(0);
     }, 120_000);
+  });
+
+  describe('semana en curso', () => {
+    it('consultarla no crea pronósticos, planificaciones, turnos ni alertas', async () => {
+      await prisma.configuracionApertura.create({
+        data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },
+      });
+      const antes = [
+        await contar.pronosticos(),
+        await contar.planificaciones(),
+        await contar.turnos(),
+        await contar.alertas(),
+      ];
+      const servicio = createAperturaService(aperturaRepository, planificacionRepository);
+
+      const res = await servicio.semanaEnCurso(tenant, AHORA);
+
+      expect(res.semanaDesde).toBe('2026-11-02');
+      expect(res.servicios).toHaveLength(14);
+      expect(res.servicios.filter((s) => s.estado === 'POR_VENIR').length).toBeGreaterThan(0);
+      expect([
+        await contar.pronosticos(),
+        await contar.planificaciones(),
+        await contar.turnos(),
+        await contar.alertas(),
+      ]).toEqual(antes);
+    });
   });
 
   describe('turnos propios', () => {

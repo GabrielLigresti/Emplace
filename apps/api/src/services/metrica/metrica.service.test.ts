@@ -21,7 +21,8 @@ const repo = (): jest.Mocked<MetricaRepository> => ({
 const apertura = (): jest.Mocked<AperturaRepository> => ({
   obtenerConfiguracion: jest.fn().mockResolvedValue(null),
   actualizarConfiguracion: jest.fn(),
-  historial: jest.fn(),
+  contextoPronostico: jest.fn(),
+  contarReservasNuevas: jest.fn(),
   pronosticosDeSemana: jest.fn().mockResolvedValue([]),
 });
 
@@ -486,5 +487,33 @@ describe('día operativo', () => {
     );
     expect(m.ventas.porDia).toEqual([{ fecha: '2026-10-11', monto: 15 }]);
     expect(m.diasCierre).toEqual(['LUNES']);
+  });
+});
+
+describe('proyección de ingresos', () => {
+  const fila = (fecha: string, ingresoEstimado: number) =>
+    ({ fecha, ingresoEstimado }) as Awaited<
+      ReturnType<AperturaRepository['pronosticosDeSemana']>
+    >[number];
+
+  it('suma lo guardado de la semana siguiente, sin los días cerrados, y avisa de las que no tienen pronóstico', async () => {
+    const r = repo();
+    r.diasCierreDe.mockResolvedValue([{ sucursalId: 's1', diasCierre: ['MARTES'] }]);
+    const a = apertura();
+    a.pronosticosDeSemana.mockImplementation(async (_r, id) =>
+      id === 's1' ? [fila('2026-11-09', 100.1), fila('2026-11-10', 999)] : [],
+    );
+    const m = await createMetricaService(r, a).consultar(
+      ctx(['metrica.ver'], [CENTRO, PALERMO]),
+      {},
+      AHORA,
+    );
+    expect(m.proyeccion).toEqual({
+      total: 100.1,
+      semanaDesde: '2026-11-09',
+      sinPronostico: ['Palermo'],
+    });
+    expect(a.obtenerConfiguracion).not.toHaveBeenCalled();
+    expect(a.contextoPronostico).not.toHaveBeenCalled();
   });
 });

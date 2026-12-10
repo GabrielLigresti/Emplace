@@ -528,3 +528,68 @@ describe('generarOperativa con días de cierre y tres servicios', () => {
     expect(horas.has(19)).toBe(false);
   });
 });
+
+describe('generarOperativa: anticipación de las reservas', () => {
+  const sinAnticipacion = (reservas: typeof F.reserva) =>
+    reservas.map(({ creadaEn: _c, canceladaEn: _x, ...resto }) => resto);
+
+  it('toda reserva tiene creadaEn anterior a su inicio', () => {
+    for (const r of F.reserva) expect(ms(r.creadaEn)).toBeLessThan(ms(r.inicio));
+  });
+
+  it('toda CANCELADA tiene creadaEn < canceladaEn < inicio, y las demás no tienen canceladaEn', () => {
+    const canceladas = F.reserva.filter((r) => r.estado === 'CANCELADA');
+    expect(canceladas.length).toBeGreaterThan(0);
+    for (const r of F.reserva) {
+      if (r.estado === 'CANCELADA') {
+        expect(ms(r.canceladaEn)).toBeGreaterThan(ms(r.creadaEn));
+        expect(ms(r.canceladaEn)).toBeLessThan(ms(r.inicio));
+        expect(ms(r.canceladaEn)).toBeLessThan(INICIO_HOY);
+      } else {
+        expect(r.canceladaEn).toBeNull();
+      }
+    }
+  });
+
+  it('con otra curva cambian solo creadaEn y canceladaEn: el resto del historial sale igual', () => {
+    const generar = (curva?: [number, number][]) => {
+      const azar = crearAzar(SEMILLA);
+      const sucursales = E.sucursales;
+      return generarOperativa(azar, sucursales, E.comensales, DIAS, { curva });
+    };
+    // Los ids de la reserva salen del azar principal, así que se regenera con la misma semilla.
+    const base = generar();
+    const corta = generar([
+      [0, 1],
+      [0.5, 0.5],
+      [3, 0],
+    ]);
+    expect(base.filas.reserva.map((r) => r.creadaEn)).not.toEqual(
+      corta.filas.reserva.map((r) => r.creadaEn),
+    );
+    expect(sinAnticipacion(corta.filas.reserva)).toEqual(sinAnticipacion(base.filas.reserva));
+    expect({ ...corta.filas, reserva: [] }).toEqual({ ...base.filas, reserva: [] });
+    expect(corta.cuentasCerradas).toEqual(base.cuentasCerradas);
+  });
+
+  it('la misma semilla da la misma anticipación', () => {
+    const otra = escenario(SEMILLA);
+    expect(otra.filas.reserva.map((r) => r.creadaEn)).toEqual(F.reserva.map((r) => r.creadaEn));
+  });
+
+  it('tendenciaFinal mantiene la demanda en el nivel del final del historial', () => {
+    const futuros = Array.from({ length: 30 }, (_, i) => sumarDias(HOY, i + 1));
+    let con = 0;
+    let sin = 0;
+    for (let semilla = 1; semilla <= 8; semilla++) {
+      const generar = (tendenciaFinal: boolean) =>
+        generarOperativa(crearAzar(semilla), E.sucursales, E.comensales, futuros, {
+          tendenciaFinal,
+        }).filas.reserva.length;
+      con += generar(true);
+      sin += generar(false);
+    }
+    expect(con / sin).toBeGreaterThan(1.03);
+    expect(con / sin).toBeLessThan(1.12);
+  });
+});

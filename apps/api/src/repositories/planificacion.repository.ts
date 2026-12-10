@@ -17,7 +17,8 @@ import {
 import { horasDeFranja } from '../domain/capacidad/capacidad';
 import { sumarDias } from '../domain/franjas/franjas';
 import { estadoDePlanificacion } from '../domain/planificacion/planificacion';
-import type { FilaPronostico, HorarioServicioDatos } from '../domain/pronostico/pronostico';
+import type { FilaPronosticada } from '../domain/pronostico/por-reservas';
+import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
 import type { Receta } from '../domain/receta/receta';
 import type { ArquetipoTurno, EmpleadoAsignable, TurnoAsignado } from '../domain/turnos/turnos';
 import type {
@@ -41,13 +42,12 @@ export interface ResultadoPlanificacion {
 // La planificación corre en dos fases, las dos con la transacción del lock
 // (una sola conexión del pool): `pronosticar` genera las filas nuevas y
 // `planificar` verifica y asigna sobre los pronósticos ya guardados, que son los
-// que referencian las alertas. Si el historial ya no alcanza (pudo cambiar
-// mientras se esperaba el lock), `pronosticar` devuelve `suficiente: false` y
-// el repositorio no escribe nada.
+// que referencian las alertas. El error semanal se calcula una vez y se guarda
+// igual en todas las filas.
 export interface FasesPlanificacion {
   pronosticar(
     tx: Prisma.TransactionClient,
-  ): Promise<{ suficiente: boolean; filas: FilaPronostico[] }>;
+  ): Promise<{ filas: FilaPronosticada[]; errorSemanal: number | null }>;
   planificar(
     tx: Prisma.TransactionClient,
     pronosticos: PronosticoAVerificar[],
@@ -69,15 +69,14 @@ export interface ContextoPlanificacion {
 export interface PlanificacionRepository {
   // Si la semana no tiene planificación (comprobado dentro del lock) guarda los
   // pronósticos que falten, verifica, asigna y crea la planificación en
-  // BORRADOR. Devuelve false si ya había planificación o el historial no alcanzaba.
+  // BORRADOR. Devuelve false si ya había planificación.
   planificar(
     tenant: TenantSucursal,
     semanaDesde: string,
     fases: FasesPlanificacion,
   ): Promise<boolean>;
   // Rechaza con 409 si está confirmada. Si no, borra alertas con pronóstico,
-  // planificación y pronósticos de la semana, y vuelve a planificar. Devuelve
-  // false, sin tocar nada, si el historial no alcanzaba.
+  // planificación y pronósticos de la semana, y vuelve a planificar.
   reemplazarYPlanificar(
     tenant: TenantSucursal,
     semanaDesde: string,
@@ -92,7 +91,7 @@ export interface PlanificacionRepository {
   contexto(
     tenant: TenantSucursal,
     semanaDesde: string,
-    db: Prisma.TransactionClient,
+    db?: Prisma.TransactionClient,
   ): Promise<ContextoPlanificacion>;
   // Turnos del empleado de hoy en adelante (`desde`, AAAA-MM-DD), solo de
   // planificaciones confirmadas, con el horario de su franja.
@@ -114,7 +113,8 @@ async function asegurarSucursal(tx: Prisma.TransactionClient, t: TenantSucursal)
 async function guardarPronosticos(
   tx: Prisma.TransactionClient,
   sucursalId: string,
-  filas: FilaPronostico[],
+  filas: FilaPronosticada[],
+  errorSemanal: number | null,
 ) {
   const ids = filas.map(() => randomUUID());
   await tx.pronostico.createMany({
@@ -123,11 +123,14 @@ async function guardarPronosticos(
       sucursalId,
       fechaServicio: aFecha(f.fecha),
       franjaId: f.franja.id,
+      cubiertosReservados: f.cubiertosReservados,
       cubiertosEstimados: f.cubiertosEstimados,
+      cubiertosPersonal: f.cubiertosPersonal,
+      desvio: f.desvio.toFixed(4),
       limiteInferior: f.limiteInferior,
       limiteSuperior: f.limiteSuperior,
       ingresoEstimado: f.ingresoEstimado.toFixed(2),
-      errorMape: f.errorMape.toFixed(2),
+      errorSemanal: errorSemanal === null ? null : errorSemanal.toFixed(2),
       metodo: f.metodo,
     })),
   });
@@ -154,6 +157,8 @@ async function leerPronosticos(
       fechaServicio: true,
       franja: { select: { id: true, nombre: true, orden: true } },
       cubiertosEstimados: true,
+      cubiertosPersonal: true,
+      desvio: true,
       demandasItem: { select: { itemMenuId: true, cantidadEstimada: true } },
     },
   });
@@ -163,6 +168,8 @@ async function leerPronosticos(
       fecha: deFecha(p.fechaServicio),
       franja: p.franja,
       cubiertosEstimados: p.cubiertosEstimados,
+      cubiertosPersonal: p.cubiertosPersonal,
+      desvio: Number(p.desvio),
       demanda: p.demandasItem
         .map((d) => ({ itemMenuId: d.itemMenuId, cantidad: d.cantidadEstimada }))
         .sort((a, b) => (a.itemMenuId < b.itemMenuId ? -1 : 1)),
@@ -205,8 +212,7 @@ function ejecutar(
       ) {
         // Pronósticos del 6B sin planificación: se conservan.
       } else {
-        const { suficiente, filas } = await fases.pronosticar(tx);
-        if (!suficiente) return false;
+        const { filas, errorSemanal } = await fases.pronosticar(tx);
         if (modo === 'reemplazar') {
           // alerta.pronostico_id no tiene cascada: primero las alertas, después la
           // planificación (cascada de turnos y alertas) y al final los pronósticos.
@@ -223,7 +229,7 @@ function ejecutar(
             where: { sucursalId, fechaServicio: rangoSemana(semanaDesde) },
           });
         }
-        await guardarPronosticos(tx, sucursalId, filas);
+        await guardarPronosticos(tx, sucursalId, filas, errorSemanal);
       }
 
       const pronosticos = await leerPronosticos(tx, tenant, semanaDesde);
@@ -403,7 +409,7 @@ export const planificacionRepository: PlanificacionRepository = {
     }));
   },
 
-  async contexto({ restauranteId, sucursalId }, semanaDesde, db) {
+  async contexto({ restauranteId, sucursalId }, semanaDesde, db = prisma) {
     // En serie y con la transacción del llamador: una sola conexión.
     const horariosFilas = await db.franjaServicio.findMany({
       where: { sucursalId, activa: true, sucursal: { restauranteId } },

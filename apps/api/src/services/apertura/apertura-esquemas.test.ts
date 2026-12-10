@@ -28,17 +28,8 @@ describe('esquemas de apertura', () => {
     );
   });
 
-  it('rechaza semanas fuera de 5-52 y coeficientes no positivos o enormes', () => {
+  it('rechaza coeficientes no positivos o enormes', () => {
     const base = { ...CONFIGURACION_APERTURA_POR_DEFECTO };
-    expect(
-      configuracionAperturaSchema.safeParse({ ...base, semanasHistoricoMinimo: 4 }).success,
-    ).toBe(false);
-    expect(
-      configuracionAperturaSchema.safeParse({ ...base, semanasHistoricoMinimo: 53 }).success,
-    ).toBe(false);
-    expect(
-      configuracionAperturaSchema.safeParse({ ...base, semanasHistoricoMinimo: 6.5 }).success,
-    ).toBe(false);
     expect(configuracionAperturaSchema.safeParse({ ...base, cubiertosPorMozo: 0 }).success).toBe(
       false,
     );

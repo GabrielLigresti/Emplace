@@ -17,13 +17,8 @@ skinparam activity {
 
 start
 :Gerente: abre el asistente de apertura;
-if (¿Hay al menos 8 semanas de historial?) then (No)
-  :Sistema: muestra el progreso de datos;
-  stop
-else (Sí)
-endif
 :Sistema: pronostica cubiertos y platos por franja
-con 3 métodos y elige el de menor error;
+con las reservas tomadas y el historial;
 :Sistema: verifica stock y capacidad de mesas;
 if (¿Hay faltantes previstos?) then (Sí)
   :Sistema: genera alertas;

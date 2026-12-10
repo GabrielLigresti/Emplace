@@ -53,10 +53,12 @@ export function calcularDotacion(
   const filas: DotacionRequerida[] = [];
   for (const p of pronosticos) {
     if (p.cubiertosEstimados <= 0) continue;
-    const mozos = Math.ceil(p.cubiertosEstimados / config.cubiertosPorMozo - EPSILON);
-    const platos = p.demanda
-      .filter((d) => conReceta.has(d.itemMenuId))
-      .reduce((suma, d) => suma + d.cantidad, 0);
+    const mozos = Math.ceil(p.cubiertosPersonal / config.cubiertosPorMozo - EPSILON);
+    const escala = p.cubiertosPersonal / p.cubiertosEstimados;
+    const platos =
+      p.demanda
+        .filter((d) => conReceta.has(d.itemMenuId))
+        .reduce((suma, d) => suma + d.cantidad, 0) * escala;
     const capacidadCocinero = config.platosPorCocineroHora * (horas.get(p.franja.id) ?? 0);
     const cocineros = capacidadCocinero > 0 ? Math.ceil(platos / capacidadCocinero - EPSILON) : 0;
     if (mozos > 0)

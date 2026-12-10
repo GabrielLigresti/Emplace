@@ -7,6 +7,7 @@ import {
   type MesaCandidata,
 } from '../domain/franjas/franjas';
 import { crearPrng } from './prng';
+import { semillasDeAnticipacion, sortearAnticipacion } from '../seed-produccion/anticipacion';
 
 // Generador puro del historial de ventas del seed: mismas reservas para la misma
 // semilla y el mismo `hoy`. No toca la base; el seed le pone ids, comensales,
@@ -26,6 +27,7 @@ export interface EntradaHistorial {
 
 export interface ReservaGenerada {
   inicio: Date;
+  creadaEn: Date; // anterior a `inicio`: cuándo se tomó la reserva
   cantidadPersonas: number;
   mesaId: string;
   lineas: { itemMenuId: string; cantidad: number; precioUnitario: number }[];
@@ -48,6 +50,8 @@ const diaSemana = (fecha: string) => new Date(`${fecha}T00:00:00Z`).getUTCDay();
 export function generarReservasHistorial(entrada: EntradaHistorial): ReservaGenerada[] {
   const { hoy, semanas, mesas, horarios, platos } = entrada;
   const azar = crearPrng(entrada.semilla);
+  // Azar propio para la anticipación: no corre el resto de los datos.
+  const azarAnticipacion = crearPrng(semillasDeAnticipacion(entrada.semilla).historial);
   const entre = (n: number) => Math.floor(azar() * n);
   const dias = semanas * 7;
   const ultimo = sumarDias(fechaDe(hoy), -1);
@@ -108,6 +112,9 @@ export function generarReservasHistorial(entrada: EntradaHistorial): ReservaGene
         }
         reservas.push({
           inicio: inicios[asignada.hora]!,
+          creadaEn: new Date(
+            inicios[asignada.hora]!.getTime() - sortearAnticipacion(azarAnticipacion) * 86_400_000,
+          ),
           cantidadPersonas: personas,
           mesaId: asignada.mesaId,
           lineas: [...porPlato].map(([itemMenuId, v]) => ({

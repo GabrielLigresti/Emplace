@@ -1,15 +1,20 @@
+import { CURVA_GENERICA } from '../domain/pronostico/parametros';
+import { escalarCurva } from './anticipacion';
 import { crearAzar, uuidDesde } from './azar';
-import { claveOcupado, generarReservasFuturas } from './futuro';
+import { generarReservasFuturas } from './futuro';
 import type { ComensalGenerado } from './personas';
-import { fechaAMs, sumarDias } from './reloj';
+import { instanteBA, sumarDias } from './reloj';
 import type { EstructuraSucursal } from './tipos';
+import { sinReservasSuperpuestas } from './verificacion';
 
 const HOY = '2026-11-27';
+const HORA_MS = 3_600_000;
+const DIA_MS = 86_400_000;
 
-function sucursal(azar: ReturnType<typeof crearAzar>): EstructuraSucursal {
+function sucursal(azar: ReturnType<typeof crearAzar>, restaurante: string): EstructuraSucursal {
   return {
     id: uuidDesde(azar),
-    restaurante: 'Restaurante Ficticio',
+    restaurante,
     grande: true,
     mesas: [2, 2, 4, 4, 6, 8].map((capacidad, i) => ({
       id: uuidDesde(azar),
@@ -33,79 +38,100 @@ function comensales(azar: ReturnType<typeof crearAzar>, n: number): ComensalGene
     nombre: `Comensal ${i}`,
     telefono: null,
     perfil: (['HABITUAL', 'OCASIONAL', 'ESPORADICO'] as const)[i % 3]!,
-    preferidos: ['Restaurante Ficticio'],
+    preferidos: ['Restaurante A', 'Restaurante B'],
     objetivoReservas: 10,
   }));
 }
 
+function escenario(semilla: number, diasCierre: EstructuraSucursal['diasCierre'] = []) {
+  const azar = crearAzar(semilla);
+  const sucursales = [sucursal(azar, 'Restaurante A'), sucursal(azar, 'Restaurante B')].map(
+    (s) => ({ ...s, diasCierre }),
+  );
+  return { sucursales, gente: comensales(azar, 150) };
+}
+
+const ms = (d: unknown): number => (d as Date).getTime();
+const diaBA = (d: unknown): string => new Date(ms(d) - 3 * HORA_MS).toISOString().slice(0, 10);
+
 describe('generarReservasFuturas', () => {
-  it('arma de 2 a 6 PENDIENTES entre hoy+1 y hoy+7, en franjas distintas y sin superponerse', () => {
-    for (let semilla = 1; semilla <= 30; semilla++) {
-      const azar = crearAzar(semilla);
-      const s = sucursal(azar);
-      const gente = comensales(azar, 30);
-      const filas = generarReservasFuturas(azar, s, gente, HOY);
-      expect(filas.length).toBeGreaterThanOrEqual(2);
-      expect(filas.length).toBeLessThanOrEqual(6);
-      const minimo = fechaAMs(sumarDias(HOY, 1)) + 3 * 3_600_000;
-      const maximo = fechaAMs(sumarDias(HOY, 8));
-      const slots = new Set<string>();
-      const mesas = new Set<string>();
-      for (const f of filas) {
-        const inicio = (f.inicio as Date).getTime();
-        expect(f.estado).toBe('PENDIENTE');
-        expect(inicio).toBeGreaterThanOrEqual(minimo);
-        expect(inicio).toBeLessThan(maximo + 3 * 3_600_000);
-        const hora = ((f.inicio as Date).getUTCHours() + 21) % 24;
-        const franja = hora < 18 ? 'ALMUERZO' : 'CENA';
-        const dia = new Date(inicio - 3 * 3_600_000).toISOString().slice(0, 10);
-        slots.add(`${dia}|${franja}`);
-        mesas.add(`${f.mesaId}|${inicio}`);
-        const comensal = gente.find((c) => c.id === f.comensalId)!;
-        expect(['HABITUAL', 'OCASIONAL']).toContain(comensal.perfil);
-        const mesa = s.mesas.find((m) => m.id === f.mesaId)!;
-        expect(mesa.capacidad).toBeGreaterThanOrEqual(f.cantidadPersonas);
-      }
-      expect(slots.size).toBe(filas.length);
-      expect(mesas.size).toBe(filas.length);
+  const { sucursales, gente } = escenario(1);
+  const filas = generarReservasFuturas(77, sucursales, gente, HOY);
+
+  it('van de hoy + 1 a hoy + 30, todas PENDIENTES y sin canceladaEn', () => {
+    expect(filas.length).toBeGreaterThan(40);
+    const desde = instanteBA(sumarDias(HOY, 1), '00:00').getTime();
+    const hasta = instanteBA(sumarDias(HOY, 31), '00:00').getTime();
+    for (const f of filas) {
+      expect(f.estado).toBe('PENDIENTE');
+      expect(f.canceladaEn).toBeNull();
+      expect(ms(f.inicio)).toBeGreaterThanOrEqual(desde);
+      expect(ms(f.inicio)).toBeLessThan(hasta);
     }
   });
 
-  it('con comensales compartidos, nadie queda con dos reservas al mismo inicio', () => {
-    for (let semilla = 1; semilla <= 30; semilla++) {
-      const azar = crearAzar(semilla);
-      // Pocos comensales para forzar la coincidencia entre sucursales.
-      const gente = comensales(azar, 6);
-      const ocupados = new Set<string>();
-      const todas = Array.from({ length: 12 }, () =>
-        generarReservasFuturas(azar, sucursal(azar), gente, HOY, ocupados),
-      ).flat();
-      const claves = todas.map((f) => claveOcupado(f.comensalId, f.inicio as Date));
-      expect(new Set(claves).size).toBe(claves.length);
+  it('se tomaron antes de hoy y antes de su inicio', () => {
+    const hoy = instanteBA(HOY, '00:00').getTime();
+    for (const f of filas) {
+      expect(ms(f.creadaEn)).toBeLessThan(hoy);
+      expect(ms(f.creadaEn)).toBeLessThan(ms(f.inicio));
     }
+  });
+
+  it('no se superponen por mesa ni por comensal, tampoco entre sucursales', () => {
+    const verificables = filas.map((f) => ({
+      id: f.id!,
+      mesaId: f.mesaId,
+      comensalId: f.comensalId,
+      inicio: f.inicio as Date,
+      estado: f.estado as string,
+    }));
+    expect(sinReservasSuperpuestas(verificables)).toEqual([]);
+  });
+
+  it('hay más reservas en los días cercanos que en los lejanos', () => {
+    const cuenta = (desde: number, hasta: number) =>
+      filas.filter((f) => {
+        const d = Math.round((ms(f.inicio) - instanteBA(HOY, '00:00').getTime()) / DIA_MS);
+        return d >= desde && d <= hasta;
+      }).length;
+    expect(cuenta(1, 7)).toBeGreaterThan(cuenta(8, 14));
+    expect(cuenta(8, 14)).toBeGreaterThan(cuenta(24, 30));
+  });
+
+  it('con la anticipación al doble hay más reservas lejanas que con la mitad', () => {
+    const lejanas = (curva: typeof CURVA_GENERICA) =>
+      generarReservasFuturas(77, sucursales, gente, HOY, curva).filter(
+        (f) => ms(f.inicio) - instanteBA(HOY, '00:00').getTime() > 14 * DIA_MS,
+      ).length;
+    expect(lejanas(escalarCurva(CURVA_GENERICA, 2))).toBeGreaterThan(
+      lejanas(escalarCurva(CURVA_GENERICA, 0.5)),
+    );
   });
 
   it('no arma reservas en los días de cierre', () => {
-    for (let semilla = 1; semilla <= 30; semilla++) {
-      const azar = crearAzar(semilla);
-      const s = { ...sucursal(azar), diasCierre: ['LUNES', 'MARTES', 'MIERCOLES'] as const };
-      const filas = generarReservasFuturas(
-        azar,
-        { ...s, diasCierre: [...s.diasCierre] },
-        comensales(azar, 30),
-        HOY,
-      );
-      for (const f of filas) {
-        const dia = new Date((f.inicio as Date).getTime() - 3 * 3_600_000).getUTCDay();
-        expect([1, 2, 3]).not.toContain(dia);
-      }
+    const e = escenario(2, ['LUNES', 'MARTES']);
+    const cerrados = generarReservasFuturas(5, e.sucursales, e.gente, HOY);
+    expect(cerrados.length).toBeGreaterThan(0);
+    for (const f of cerrados) {
+      const dia = new Date(ms(f.inicio) - 3 * HORA_MS).getUTCDay();
+      expect([1, 2]).not.toContain(dia);
+    }
+  });
+
+  it('el comensal es de la gente dada y la mesa tiene lugar', () => {
+    for (const f of filas) {
+      expect(gente.some((c) => c.id === f.comensalId)).toBe(true);
+      const mesa = sucursales.flatMap((s) => s.mesas).find((m) => m.id === f.mesaId)!;
+      expect(mesa.capacidad).toBeGreaterThanOrEqual(f.cantidadPersonas);
+      expect(diaBA(f.inicio) > HOY).toBe(true);
     }
   });
 
   it('es determinista', () => {
     const una = () => {
-      const azar = crearAzar(7);
-      return generarReservasFuturas(azar, sucursal(azar), comensales(azar, 20), HOY);
+      const e = escenario(1);
+      return generarReservasFuturas(77, e.sucursales, e.gente, HOY);
     };
     expect(una()).toEqual(una());
   });

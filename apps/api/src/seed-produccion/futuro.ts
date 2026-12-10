@@ -1,89 +1,69 @@
-// Reservas pendientes a futuro de la seed de producción: unas pocas por sucursal, entre mañana y
-// dentro de una semana. Nadie las activa, así que la tarea periódica las vence después.
-import { abreEl, minutosFin, minutosInicio } from '@pgim/shared';
+// Reservas pendientes a futuro de la seed de producción: salen del mismo generador que el
+// historial, entre mañana y dentro de 30 días, y quedan las que ya estarían tomadas y vigentes
+// hoy. Nadie las activa, así que la tarea periódica las vence después.
+import { DURACION_FRANJA_MIN } from '../domain/reserva/reserva';
 import type { Prisma } from '../generated/prisma/client';
-import { uuidDesde, type Azar } from './azar';
+import { semillasDeAnticipacion, type CurvaTabulada } from './anticipacion';
+import { crearAzar } from './azar';
 import type { ComensalGenerado } from './personas';
-import { fechaAMs, sumarDias } from './reloj';
+import { generarOperativa } from './operativa';
+import { instanteBA, sumarDias } from './reloj';
 import type { EstructuraSucursal } from './tipos';
 
-const MIN_FUTURAS = 2;
-const MAX_FUTURAS = 6;
-const HORA_MS = 3_600_000;
-const OFFSET_BA_HORAS = 3;
+export const DIAS_FUTUROS = 30;
+const DURACION_MS = DURACION_FRANJA_MIN * 60_000;
 
-const PERSONAS: [number, number][] = [
-  [2, 40],
-  [3, 20],
-  [4, 25],
-  [5, 5],
-  [6, 10],
-];
-
-// Horas en punto en que empieza una reserva de 1 h dentro del servicio (como `iniciosDelDia`).
-function horasDe(horario: { horaInicio: string; horaFin: string }): number[] {
-  const ini = Math.ceil(minutosInicio(horario.horaInicio) / 60);
-  const fin = minutosFin(horario.horaFin) / 60;
-  const horas: number[] = [];
-  for (let h = ini; h + 1 <= fin; h++) horas.push(h);
-  return horas;
+// Descarta, en orden de `creadaEn`, la reserva que choca por mesa o por comensal con una ya
+// aceptada (la más nueva pierde). Se mira en todas las sucursales a la vez.
+function sinChoques(reservas: Prisma.ReservaCreateManyInput[]): Prisma.ReservaCreateManyInput[] {
+  const ms = (r: Prisma.ReservaCreateManyInput): number => (r.inicio as Date).getTime();
+  const ordenadas = [...reservas].sort(
+    (a, b) => (a.creadaEn as Date).getTime() - (b.creadaEn as Date).getTime() || ms(a) - ms(b),
+  );
+  const tomados = new Map<string, number[]>();
+  const choca = (clave: string, inicio: number): boolean =>
+    (tomados.get(clave) ?? []).some((otro) => Math.abs(otro - inicio) < DURACION_MS);
+  const anotar = (clave: string, inicio: number): void => {
+    const lista = tomados.get(clave);
+    if (lista) lista.push(inicio);
+    else tomados.set(clave, [inicio]);
+  };
+  const aceptadas = new Set<Prisma.ReservaCreateManyInput>();
+  for (const r of ordenadas) {
+    const mesa = `m|${r.mesaId}`;
+    const comensal = `c|${r.comensalId}`;
+    if (choca(mesa, ms(r)) || choca(comensal, ms(r))) continue;
+    anotar(mesa, ms(r));
+    anotar(comensal, ms(r));
+    aceptadas.add(r);
+  }
+  // Se devuelven en el orden original del generador.
+  return reservas.filter((r) => aceptadas.has(r));
 }
 
-export function claveOcupado(comensalId: string, inicio: Date): string {
-  return `${comensalId}|${inicio.toISOString()}`;
-}
-
-// `ocupados` se comparte entre las llamadas (una por sucursal): un comensal no queda con dos
-// reservas al mismo `inicio` aunque sea en sucursales distintas. La función lo actualiza.
 export function generarReservasFuturas(
-  azar: Azar,
-  sucursal: EstructuraSucursal,
+  semilla: number,
+  sucursales: EstructuraSucursal[],
   comensales: ComensalGenerado[],
   hoy: string,
-  ocupados: Set<string> = new Set(),
+  curva?: CurvaTabulada,
 ): Prisma.ReservaCreateManyInput[] {
-  const candidatos = comensales.filter((c) => c.perfil === 'HABITUAL' || c.perfil === 'OCASIONAL');
-  const preferidos = candidatos.filter((c) => c.preferidos.includes(sucursal.restaurante));
-  const pool = preferidos.length > 0 ? preferidos : candidatos;
-  const capacidadMaxima = Math.max(...sucursal.mesas.map((m) => m.capacidad));
-
-  // Todos los días y franjas posibles; cada reserva toma uno distinto.
-  const huecos: { fecha: string; horario: EstructuraSucursal['horarios'][number] }[] = [];
-  for (let d = 1; d <= 7; d++) {
-    // Sin reservas futuras en los días de cierre.
-    if (!abreEl(sucursal.diasCierre ?? [], sumarDias(hoy, d))) continue;
-    for (const h of sucursal.horarios) huecos.push({ fecha: sumarDias(hoy, d), horario: h });
-  }
-  const cuantas = Math.min(azar.entero(MIN_FUTURAS, MAX_FUTURAS), huecos.length);
-  const reservas: Prisma.ReservaCreateManyInput[] = [];
-  const mesasUsadas = new Set<string>();
-
-  for (let k = 0; k < cuantas; k++) {
-    const hueco = huecos.splice(azar.entero(0, huecos.length - 1), 1)[0]!;
-    const hora = azar.elegir(horasDe(hueco.horario));
-    const inicio = new Date(fechaAMs(hueco.fecha) + (hora + OFFSET_BA_HORAS) * HORA_MS);
-    const personas = Math.min(azar.ponderado(PERSONAS), capacidadMaxima);
-
-    const libres = sucursal.mesas.filter(
-      (m) => m.capacidad >= personas && !mesasUsadas.has(`${m.id}|${inicio.toISOString()}`),
-    );
-    const comensal = pool.filter((c) => !ocupados.has(claveOcupado(c.id, inicio)));
-    if (libres.length === 0 || comensal.length === 0) continue;
-    // La mesa más justa para el grupo.
-    const mesa = [...libres].sort((a, b) => a.capacidad - b.capacidad || a.numero - b.numero)[0]!;
-    const elegido = azar.elegir(comensal);
-    mesasUsadas.add(`${mesa.id}|${inicio.toISOString()}`);
-    ocupados.add(claveOcupado(elegido.id, inicio));
-    reservas.push({
-      id: uuidDesde(azar),
-      sucursalId: sucursal.id,
-      mesaId: mesa.id,
-      comensalId: elegido.id,
-      inicio,
-      cantidadPersonas: personas,
-      modoAsignacion: azar() < 0.1 ? 'MANUAL' : 'AUTOMATICA',
-      estado: 'PENDIENTE',
-    });
-  }
-  return reservas;
+  const semillas = semillasDeAnticipacion(semilla);
+  const dias = Array.from({ length: DIAS_FUTUROS }, (_, i) => sumarDias(hoy, i + 1));
+  // De la salida solo se usan las reservas: ni cuentas, ni pedidos, ni pagos, ni alertas.
+  const { filas } = generarOperativa(crearAzar(semillas.futuras), sucursales, comensales, dias, {
+    curva,
+    azarAnticipacion: crearAzar((semillas.futuras ^ 0x9e3779b9) >>> 0),
+    tendenciaFinal: true,
+  });
+  const hoyMs = instanteBA(hoy, '00:00').getTime();
+  const vigentes = filas.reserva
+    // Ya estarían tomadas hoy, y las canceladas, no antes de hoy.
+    .filter(
+      (r) =>
+        (r.creadaEn as Date).getTime() < hoyMs &&
+        (r.canceladaEn == null || (r.canceladaEn as Date).getTime() >= hoyMs),
+    )
+    .map((r) => ({ ...r, estado: 'PENDIENTE' as const, canceladaEn: null }));
+  return sinChoques(vigentes);
 }

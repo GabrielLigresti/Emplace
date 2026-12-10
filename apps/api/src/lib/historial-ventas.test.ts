@@ -1,4 +1,3 @@
-import { pronosticarSemana } from '../domain/pronostico/pronostico';
 import {
   generarReservasHistorial,
   SEMILLA_HISTORIAL,
@@ -43,6 +42,10 @@ describe('generarReservasHistorial', () => {
     expect(generarReservasHistorial(centro)).toEqual(reservas);
   });
 
+  it('toma cada reserva antes de su turno', () => {
+    for (const r of reservas) expect(r.creadaEn.getTime()).toBeLessThan(r.inicio.getTime());
+  });
+
   it('respeta la capacidad y no repite mesa en la misma hora', () => {
     const capacidad = new Map(centro.mesas.map((m) => [m.id, m.capacidad]));
     const usadas = new Set<string>();
@@ -53,51 +56,6 @@ describe('generarReservasHistorial', () => {
       usadas.add(clave);
       expect(r.lineas.reduce((s, l) => s + l.cantidad, 0)).toBe(r.cantidadPersonas);
     }
-  });
-
-  it('Centro: el método elegido de cada franja tiene MAPE <= 25 % (criterio 1.11)', () => {
-    const r = pronosticarSemana(
-      { reservas, horarios: [...HORARIOS], diasCierre: [], items },
-      { semanasHistoricoMinimo: 8 },
-      HOY,
-    );
-    expect(r.progreso.suficiente).toBe(true);
-    expect(r.filas).toHaveLength(14);
-    for (const fila of r.filas) {
-      expect(fila.errorMape).toBeLessThanOrEqual(25);
-      expect(fila.cubiertosEstimados).toBeGreaterThan(0);
-    }
-  });
-
-  it('Palermo con 5 semanas no alcanza el mínimo', () => {
-    const palermo = generarReservasHistorial({
-      ...centro,
-      semanas: 5,
-      mesas: mesasDe([2, 4, 4, 6, 2, 8]),
-    });
-    const r = pronosticarSemana(
-      { reservas: palermo, horarios: [...HORARIOS], diasCierre: [], items },
-      { semanasHistoricoMinimo: 8 },
-      HOY,
-    );
-    expect(r.progreso).toEqual({ semanas: 5, minimo: 8, suficiente: false });
-    expect(r.filas).toEqual([]);
-  });
-
-  it('Palermo con 8 semanas y cierre de lunes alcanza el mínimo y marca el lunes como cerrado', () => {
-    const palermo = generarReservasHistorial({
-      ...centro,
-      semanas: 8,
-      mesas: mesasDe([2, 4, 4, 6, 2, 8]),
-      diasCierre: ['LUNES'],
-    });
-    const r = pronosticarSemana(
-      { reservas: palermo, horarios: [...HORARIOS], diasCierre: ['LUNES'], items },
-      { semanasHistoricoMinimo: 8 },
-      HOY,
-    );
-    expect(r.progreso).toEqual({ semanas: 8, minimo: 8, suficiente: true });
-    expect(r.filas.length).toBeGreaterThan(0);
   });
 
   it('no genera reservas los días de cierre', () => {

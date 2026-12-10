@@ -1,0 +1,1075 @@
+@startuml clases-0-unificado-v7
+' Diagrama de clases unificado — PGIM
+' v7 (09/12): pronóstico por reservas: PronosticoPorReservas reemplaza a los tres métodos anteriores y DistribucionDemanda
+' calcula rango y márgenes; sale ProgresoDatos (ya no hay mínimo de historial); Reserva.creadaEn y canceladaEn;
+' Pronostico con cubiertosReservados, cubiertosPersonal, desvio y errorSemanal; consulta de la semana en curso.
+' v6 (02/12): servicios configurables y días de cierre: FranjaServicio pasa de enum a clase por sucursal (nombre, horario,
+' orden, activa) y reemplaza a HorarioServicio; Turno se asocia a la franja; en Pronostico, DotacionRequerida y Alerta la
+' franja queda como atributo tipado con la clase (sin línea, para no reordenar el diagrama);
+' Sucursal.diasCierre con el enum DiaSemana y horario de apertura y cierre derivado de las franjas; Reserva.motivoCancelacion.
+' v5 (12/11): se quita CredencialBiometrica y el comensal puede entrar con Google:
+' Usuario.passwordHash opcional, Usuario.googleId y vincularGoogle().
+' Menor (20/11): escaneo en RA con fotos: ItemMenu.diametroCm, EscaneoPlato.rutaFotos, Proveedor3D.iniciar(FotosEscaneo),
+' InformeCalidad con FotoInforme por vista y criterios RESOLUCION, NITIDEZ, EXPOSICION, BRILLOS y ANGULO.
+' v4 (05/11): escaneo de platos para el modelo RA: EscaneoPlato con patrón State (6 estados), Proveedor3D (Adapter) con
+' ProveedorSimulado, ResultadoEscaneo, verificación de calidad del video (CriterioCalidad, Strategy, con 5 criterios),
+' InformeCalidad, ResultadoCriterio, NivelCalidad y TareaProcesarEscaneos.
+' v3 (29/10): intermedios con stock opcional y producción por tandas (CU-22): TandaProduccion, DesvioTanda,
+' ProductoIntermedio.llevaStock, Existencia de cualquier componente con stock, MotivoMerma, PRODUCCION y CONSUMO_PRODUCCION.
+' v2 (30/09): gaps GU-01 a GU-07 y patrón State en Reserva, Pedido y Pago (decisión D4). Formato de referencia: Vialia.
+' Menor (05/10): alineación con el DER (informe GD-01 a GD-13): Reserva/Pedido -> Sucursal, Empleado.fotoUrl, EventoDominio no persistido, nota de criterio, sin asociación duplicada Empleado-Turno.
+' Menor (05/10, b): operaciones que piden las especificaciones CU-01 a CU-10 para las secuencias (verificarFirma, buscarMesaDisponible, ingresar/ajustar, calcularDescuento/consumirStock, esElegible con desde, pronóstico por franja, faltantes de personal, PLANIFICACION_CONFIRMADA).
+' Menor (05/10, c): consultas por asociación usadas en las secuencias (obtenerRol, obtenerSucursales, obtenerPermisos, obtenerRoles, obtenerReceta, obtenerModeloRA) y Permiso.listarPorModulo() (static, CU-02).
+' Menor (20/10): validación del DER antes de la primera migración (Sucursal.activa, columna estado enumerada).
+' Menor (26/10): beneficios con duración y relanzamiento (stockInicial, relanzar, devolverStock, stock reservado con el pago PENDIENTE); programa de puntos permanente, 0..1 y sin activo; sin GrupoBeneficios.habilitado.
+' Menor (28/10): Categoria.admiteObservaciones (aclaraciones solo en las categorías que las admiten).
+' Menor (28/10): Pago.metodo opcional; lo informa Mercado Pago al aprobarse (el comensal elige el medio en Mercado Pago).
+' Menor (04/11): Verificador.verificar recibe los pronósticos de la semana; TipoAlerta suma INASISTENCIA (CU-21).
+' Menor (04/11, Hito 8): Sucursal.barrio con el enum Barrio (48 barrios de CABA) para el filtro del buscador.
+' Menor (24/11): Sucursal.fotoUrl opcional, para la foto de los resultados del buscador.
+' Menor (30/11): TareaProcesarEscaneos publica ESCANEO_EN_REVISION (TipoEvento) al dejar un escaneo listo para revisar; NotificadorStaff avisa solo al empleado que escaneó.
+' PNG a 88 dpi (antes 96, 103, 104, 105, 110 y 125) para no superar 25 MP (límite de imágenes de Google Docs). Para imprimir o hacer zoom, usar el PDF/SVG vectorial.
+top to bottom direction
+skinparam dpi 88
+skinparam defaultFontName Calibri
+skinparam defaultFontSize 11
+skinparam shadowing false
+skinparam linetype polyline
+skinparam nodesep 22
+skinparam ranksep 38
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+hide circle
+hide empty members
+
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #3A3A3A
+  ArrowColor #3A3A3A
+  FontStyle bold
+  HeaderBackgroundColor #B4B7F0
+  HeaderBackgroundColor<<abstract>> #B4B7F0
+  HeaderBackgroundColor<<interface>> #F6E3A6
+  HeaderBackgroundColor<<service>> #EBA3A3
+  HeaderBackgroundColor<<scheduled>> #EBA3A3
+  HeaderBackgroundColor<<builder>> #EBA3A3
+  HeaderBackgroundColor<<value object>> #D9D9D9
+  HeaderBackgroundColor<<enum>> #FFFFFF
+  StereotypeFontSize 9
+}
+skinparam package {
+  BorderColor #8C8C8C
+  FontColor #2E5E8C
+  FontSize 13
+  BackgroundColor #FFFFFF
+}
+skinparam note {
+  BackgroundColor #FFF8DC
+  BorderColor #999999
+  FontSize 9
+}
+skinparam legend {
+  BackgroundColor #FFFFFF
+  BorderColor #8C8C8C
+  FontSize 10
+}
+
+' =====================================================================
+package "1. Organización, acceso y personal" as P1 {
+  class Restaurante {
+    -nombre : String
+    -cuit : String
+    +obtenerRoles() : List<Rol>
+  }
+  class Sucursal {
+    -nombre : String
+    -direccion : String
+    -barrio : Barrio
+    -fotoUrl : String [0..1]
+    -diasCierre : List<DiaSemana>
+    -toleranciaNoShowMin : Integer
+    -activa : Boolean
+    +buscarMesaDisponible(inicio : DateTime, personas : Integer) : Mesa
+    +horarioApertura() : Time
+    +horarioCierre() : Time
+    +abreEl(fecha : Date) : Boolean
+  }
+  class FranjaServicio {
+    -nombre : String
+    -horaInicio : Time
+    -horaFin : Time
+    -orden : Integer
+    -activa : Boolean
+    +duracionHoras() : Decimal
+  }
+  abstract class Usuario <<abstract>> {
+    -email : String
+    -passwordHash : String [0..1]
+    -googleId : String [0..1]
+    -activo : Boolean
+    +autenticar(credencial) : Boolean
+    +vincularGoogle(googleId : String) : void
+  }
+  class Empleado {
+    -nombreCompleto : String
+    -fotoUrl : String
+    -horasSemanalesMax : Integer
+    +puedeAcceder(permiso) : Boolean
+    +arquetipo() : Arquetipo
+    +obtenerRol() : Rol
+    +obtenerSucursales() : List<Sucursal>
+  }
+  class Comensal {
+    -nombre : String
+    -telefono : String
+  }
+  class Rol {
+    -nombre : String
+    -predeterminado : Boolean
+    -arquetipo : Arquetipo
+    -activo : Boolean
+    +tienePermiso(permiso) : Boolean
+    +obtenerPermisos() : List<Permiso>
+  }
+  class Permiso {
+    -codigo : String
+    -modulo : String
+    -accion : String
+    {static} +listarPorModulo() : Map<String, List<Permiso>>
+  }
+  class Turno {
+    -fecha : Date
+    +horas() : Decimal
+  }
+}
+
+' =====================================================================
+package "2. Salón, reservas, consumo y pago" as P2 {
+  class Mesa {
+    -numero : Integer
+    -capacidad : Integer
+    -posicionX : Decimal
+    -posicionY : Decimal
+    -vertical : Boolean
+    -activa : Boolean
+    +estaDisponible(inicio : DateTime) : Boolean
+  }
+  class Reserva {
+    -inicio : DateTime
+    -cantidadPersonas : Integer
+    -modoAsignacion : ModoAsignacion
+    -estado : EstadoReserva
+    -motivoCancelacion : String [0..1]
+    -creadaEn : DateTime [0..1]
+    -canceladaEn : DateTime [0..1]
+    +fin() : DateTime
+    +activar() : void
+    +cancelar(motivo : String [0..1]) : void
+    +vencer() : void
+    +finalizar() : void
+    ~cambiarEstado(nuevo : EstadoReserva) : void
+  }
+  class CuentaMesa {
+    -abiertaEn : DateTime
+    -cerradaEn : DateTime
+    -estado : EstadoCuenta
+    +total() : Decimal
+    +saldoPendiente() : Decimal
+    +estaAbierta() : Boolean
+    +cerrar() : void
+  }
+  class Pedido {
+    -numero : Integer
+    -creadoEn : DateTime
+    -listoEn : DateTime
+    -estado : EstadoPedido
+    -motivoCancelacion : String
+    +avanzarEstado() : void
+    +cancelar(motivo : String) : void
+    ~cambiarEstado(nuevo : EstadoPedido) : void
+  }
+  class LineaPedido {
+    -cantidad : Integer
+    -precioUnitario : Decimal
+    -observaciones : String
+    +subtotal() : Decimal
+  }
+  class Pago {
+    -monto : Decimal
+    -metodo : MetodoPago [0..1]
+    -estado : EstadoPago
+    -fecha : DateTime
+    -referenciaExterna : String
+    +aprobar() : void
+    +rechazar() : void
+    ~cambiarEstado(nuevo : EstadoPago) : void
+  }
+  class BeneficioAplicado {
+    -montoDescontado : Decimal
+  }
+  class Comprobante {
+    -numero : String
+    -fechaEmision : DateTime
+    -total : Decimal
+  }
+  class MedioPagoGuardado {
+    -tokenPasarela : String
+    -marca : String
+    -ultimos4 : String
+  }
+}
+
+' =====================================================================
+package "Estados (patrón State)" as PS {
+  abstract class EstadoReserva <<abstract>> {
+    {abstract} +nombre() : String
+    +activar(r : Reserva) : void
+    +cancelar(r : Reserva) : void
+    +vencer(r : Reserva) : void
+    +finalizar(r : Reserva) : void
+  }
+  class ReservaPendiente {
+    +activar(r : Reserva) : void
+    +cancelar(r : Reserva) : void
+    +vencer(r : Reserva) : void
+  }
+  class ReservaActiva {
+    +finalizar(r : Reserva) : void
+  }
+  class ReservaFinalizada
+  class ReservaCancelada
+  class ReservaVencida
+
+  abstract class EstadoPedido <<abstract>> {
+    {abstract} +nombre() : String
+    +avanzar(p : Pedido) : void
+    +cancelar(p : Pedido, motivo : String) : void
+  }
+  class PedidoConfirmado {
+    +avanzar(p : Pedido) : void
+    +cancelar(p : Pedido, motivo : String) : void
+  }
+  class PedidoEnPreparacion {
+    +avanzar(p : Pedido) : void
+  }
+  class PedidoListo {
+    +avanzar(p : Pedido) : void
+  }
+  class PedidoEntregado
+  class PedidoCancelado
+
+  abstract class EstadoPago <<abstract>> {
+    {abstract} +nombre() : String
+    +aprobar(p : Pago) : void
+    +rechazar(p : Pago) : void
+  }
+  class PagoPendiente {
+    +aprobar(p : Pago) : void
+    +rechazar(p : Pago) : void
+  }
+  class PagoAprobado
+  class PagoRechazado
+}
+
+' =====================================================================
+package "Eventos de dominio y tiempo real (Observer)" as PE {
+  class BusEventos <<service>> {
+    +suscribir(tipoEvento, suscriptor) : void
+    +publicar(evento) : void
+  }
+  class EventoDominio <<value object>> {
+    -tipo : TipoEvento
+    -sucursalId : UUID
+    -comensalId : UUID
+    -ocurridoEn : DateTime
+    -datos : JSON
+  }
+  interface Suscriptor <<interface>> {
+    +manejar(evento) : void
+  }
+  class NotificadorSalon
+  class NotificadorStaff
+  class NotificadorComensal
+  class GeneradorAlertas
+  class RegistroVisitas
+  class CanalTiempoReal <<service>> {
+    +emitir(canal, mensaje) : void
+  }
+  class TareaVencimientoReservas <<scheduled>> {
+    +ejecutar() : void
+  }
+}
+
+' =====================================================================
+package "3. Menú, recetas e inventario" as P3 {
+  class Menu {
+    -nombre : String
+    -descripcion : String
+    -vigenciaDesde : Date
+    -vigenciaHasta : Date
+    +estaVigente(fecha : Date) : Boolean
+  }
+  class ItemMenu {
+    -nombre : String
+    -descripcion : String
+    -precio : Decimal
+    -fotoUrl : String
+    -diametroCm : Decimal [0..1]
+    -disponible : Boolean
+    -activo : Boolean
+    +estaHuerfano() : Boolean
+    +hayStockEn(sucursal, cantidad) : Boolean
+    +obtenerReceta() : Receta
+    +obtenerModeloRA() : ModeloRA
+  }
+  class Categoria {
+    -nombre : String
+    -requiereReceta : Boolean
+    -admiteObservaciones : Boolean
+  }
+  class ModeloRA {
+    -urlModelo : String
+    -urlModeloIOS : String
+    -escalaReal : Decimal
+    -porcionGramos : Integer
+  }
+  class Receta {
+    -rendimiento : Decimal
+    -instrucciones : String
+    +costoTotal() : Decimal
+    +insumosNecesarios(cantidad : Decimal) : Map<ComponenteInventario, Decimal>
+  }
+  class LineaReceta {
+    -cantidad : Decimal
+    -unidad : UnidadMedida
+    -porcentajeMermaEsperada : Decimal
+    +cantidadNetaEnBase() : Decimal
+    +cantidadBrutaEnBase() : Decimal
+  }
+  abstract class ComponenteInventario <<abstract>> {
+    -nombre : String
+    -unidadBase : UnidadMedida
+    -activo : Boolean
+    {abstract} +costoUnitario() : Decimal
+    +contiene(c : ComponenteInventario) : Boolean
+  }
+  class Insumo {
+    -costoCompraVigente : Decimal
+    +costoUnitario() : Decimal
+    +actualizarCosto(costoCompra : Decimal) : void
+  }
+  class ProductoIntermedio {
+    -llevaStock : Boolean
+    -costoCompraVigente : Decimal [0..1]
+    +costoUnitario() : Decimal
+    +obtenerReceta() : Receta
+    +contiene(c : ComponenteInventario) : Boolean
+  }
+  class TandaProduccion {
+    -cantidadEsperadaEnBase : Decimal
+    -cantidadObtenidaEnBase : Decimal
+    -fecha : DateTime
+    -observacion : String
+    +rendimientoReal() : Decimal
+    +desvio() : DesvioTanda
+  }
+  class DesvioTanda <<value object>> {
+    -rendimientoReal : Decimal
+    -faltanteRendimiento : Decimal
+    -usoDeMas : Decimal
+    +total() : Decimal
+  }
+  class RecetaBuilder <<builder>> {
+    +desde(receta : Receta) : RecetaBuilder
+    +paraItem(item : ItemMenu) : RecetaBuilder
+    +paraIntermedio(intermedio : ProductoIntermedio) : RecetaBuilder
+    +agregarLinea(ComponenteInventario, Decimal, UnidadMedida, Decimal) : RecetaBuilder
+    +conRendimiento(valor : Decimal) : RecetaBuilder
+    +conInstrucciones(texto : String) : RecetaBuilder
+    +build() : Receta
+  }
+  class Existencia {
+    -cantidadActualEnBase : Decimal
+    +alcanza(cantidad : Decimal) : Boolean
+    +descontar(cantidad : Decimal) : void
+    +ingresar(cantidad : Decimal) : void
+    +ajustar(cantidadContada : Decimal) : Decimal
+    +producir(cantidad : Decimal, tanda : TandaProduccion) : void
+  }
+  class MovimientoStock {
+    -tipo : TipoMovimiento
+    -cantidadEnBase : Decimal
+    -cantidadTeoricaEnBase : Decimal [0..1]
+    -costoUnitario : Decimal
+    -fecha : DateTime
+    -motivoMerma : MotivoMerma [0..1]
+    -motivo : String
+  }
+}
+
+' =====================================================================
+package "3b. Escaneo de platos (State, Adapter y Strategy)" as P3B {
+  class EscaneoPlato {
+    -estado : EstadoEscaneo
+    -proveedor : String
+    -tareaProveedorId : String [0..1]
+    -rutaFotos : String [0..1]
+    -urlModelo : String [0..1]
+    -urlModeloIOS : String [0..1]
+    -error : String [0..1]
+    -creadoEn : DateTime
+    -actualizadoEn : DateTime
+    +enviar(tareaId : String) : void
+    +completar(urlModelo : String, urlModeloIOS : String) : void
+    +fallar(motivo : String) : void
+    +publicar(escalaReal : Decimal, porcionGramos : Integer) : ModeloRA
+    +descartar() : void
+    ~cambiarEstado(nuevo : EstadoEscaneo) : void
+  }
+  abstract class EstadoEscaneo <<abstract>> {
+    {abstract} +nombre() : String
+    +enviar(e : EscaneoPlato) : void
+    +completar(e : EscaneoPlato) : void
+    +fallar(e : EscaneoPlato) : void
+    +publicar(e : EscaneoPlato) : void
+    +descartar(e : EscaneoPlato) : void
+  }
+  class EscaneoPendiente {
+    +enviar(e : EscaneoPlato) : void
+    +fallar(e : EscaneoPlato) : void
+  }
+  class EscaneoProcesando {
+    +completar(e : EscaneoPlato) : void
+    +fallar(e : EscaneoPlato) : void
+  }
+  class EscaneoEnRevision {
+    +publicar(e : EscaneoPlato) : void
+    +descartar(e : EscaneoPlato) : void
+  }
+  class EscaneoPublicado
+  class EscaneoDescartado
+  class EscaneoFallido
+  interface Proveedor3D <<interface>> {
+    +nombre() : String
+    +requisitos() : UmbralesCalidad
+    +iniciar(fotos : FotosEscaneo) : String
+    +consultar(tareaId : String) : ResultadoEscaneo
+  }
+  class ProveedorSimulado {
+    -demoraMs : Integer
+    -fallar : Boolean
+  }
+  class ResultadoEscaneo <<value object>> {
+    -enProceso : Boolean
+    -glb : Binary [0..1]
+    -usdz : Binary [0..1]
+    -motivoFalla : String [0..1]
+  }
+  class TareaProcesarEscaneos <<scheduled>> {
+    -intervaloMs : Integer
+    -timeoutMin : Integer
+    +procesarEnCurso() : void
+  }
+  class FotosEscaneo <<value object>> {
+    -front : Binary
+    -left : Binary
+    -back : Binary
+    -right : Binary
+  }
+  class InformeCalidad <<value object>> {
+    -version : Integer
+    -nivelGlobal : NivelCalidad
+  }
+  class FotoInforme <<value object>> {
+    -vista : String
+    -ancho : Integer
+    -alto : Integer
+    -anguloGrados : Decimal
+  }
+  class ResultadoCriterio <<value object>> {
+    -criterio : String
+    -nivel : NivelCalidad
+    -valor : Decimal
+    -mensaje : String [0..1]
+  }
+  class UmbralesCalidad <<value object>> {
+    -ladoMenorMinPx : Integer
+    -nitidezMin : Decimal
+    -luminanciaMin : Integer
+    -luminanciaMax : Integer
+    -recortadosAdvertenciaPct : Decimal
+    -recortadosRechazoPct : Decimal
+    -brillosAdvertenciaPct : Decimal
+    -toleranciaAnguloGrados : Integer
+  }
+  interface CriterioCalidad <<interface>> {
+    +evaluar(foto, umbrales : UmbralesCalidad) : ResultadoCriterio
+  }
+  class CriterioResolucion
+  class CriterioNitidez
+  class CriterioExposicion
+  class CriterioBrillos
+  class CriterioAngulo
+}
+
+' =====================================================================
+package "4. Fidelización y promociones" as P4 {
+  class ProgramaFidelidad {
+    -puntosPorUnidadMonetaria : Decimal
+    +calcularPuntos(monto : Decimal) : Integer
+  }
+  class CuentaFidelidad {
+    -puntos : Integer
+    -cantidadVisitas : Integer
+    -montoAcumulado : Decimal
+    +acreditar(pago : Pago) : void
+    +registrarVisita(cuentaMesa : CuentaMesa) : void
+    +canjear(recompensa : Recompensa, pago : Pago) : void
+    +beneficiosDisponibles() : List<Beneficio>
+    +progresoHacia(recompensa : Recompensa) : Decimal
+  }
+  class Visita {
+    -fecha : DateTime
+  }
+  class MovimientoPuntos {
+    -tipo : TipoMovimientoPuntos
+    -puntos : Integer
+    -fecha : DateTime
+  }
+  class GrupoBeneficios {
+    -nombre : String
+  }
+  abstract class Beneficio <<abstract>> {
+    -nombre : String
+    -tipoDescuento : TipoDescuento
+    -valor : Decimal
+    -vigenciaDesde : DateTime
+    -vigenciaHasta : DateTime
+    -stockInicial : Integer
+    -stockDisponible : Integer
+    -activo : Boolean
+    +estaVigente() : Boolean
+    +calcularDescuento(monto : Decimal) : Decimal
+    +consumirStock() : void
+    +devolverStock() : void
+    +relanzar() : void
+    {abstract} +aplicaA(cuenta, pago) : Boolean
+  }
+  class Recompensa
+  class Promocion
+  interface CriterioElegibilidad <<interface>> {
+    +esElegible(cuenta : CuentaFidelidad, desde : DateTime) : Boolean
+  }
+  class CriterioPorVisitas {
+    -visitasRequeridas : Integer
+  }
+  class CriterioPorMonto {
+    -montoRequerido : Decimal
+  }
+  class CriterioPorPuntos {
+    -puntosRequeridos : Integer
+  }
+  class CriterioNuevoCliente {
+    -numeroVisita : Integer
+  }
+}
+
+' =====================================================================
+package "5. Simulador de apertura y planificación de turnos" as P5 {
+  class AsistenteApertura <<service>> {
+    +generarPronostico(sucursal, semanaDesde) : List<Pronostico>
+    +consultarSemanaEnCurso(sucursal) : List<Pronostico>
+    +planificarSemana(sucursal, semanaDesde) : PlanificacionTurnos
+  }
+  class ConfiguracionApertura {
+    -cubiertosPorMozo : Decimal
+    -platosPorCocineroHora : Decimal
+  }
+  interface EstrategiaPronostico <<interface>> {
+    +pronosticar(reservas, historial, fecha, franja) : Pronostico
+  }
+  class PronosticoPorReservas
+  interface Verificador <<interface>> {
+    +verificar(pronosticos : List<Pronostico>) : List<Alerta>
+  }
+  class VerificadorStock
+  class VerificadorMesas
+  interface EstrategiaAsignacionTurnos <<interface>> {
+    +asignar(dotacion, empleados) : List<Turno>
+  }
+  class AsignacionGolosaBalanceada
+  class DistribucionDemanda <<value object>> {
+    -media : Decimal
+    -varianza : Decimal
+    +cuantil(p : Decimal) : Integer
+    +sumar(otra : DistribucionDemanda) : DistribucionDemanda
+  }
+  class DotacionRequerida <<value object>> {
+    -fecha : Date
+    -franja : FranjaServicio
+    -arquetipo : Arquetipo
+    -cantidad : Integer
+  }
+  class PlanificacionTurnos {
+    -semanaDesde : Date
+    -estado : EstadoPlanificacion
+    -generadaEn : DateTime
+    -confirmadaEn : DateTime
+    +confirmar() : void
+    +regenerar() : void
+  }
+  class Pronostico {
+    -fechaServicio : Date
+    -franja : FranjaServicio
+    -cubiertosReservados : Integer
+    -cubiertosEstimados : Integer
+    -limiteInferior : Integer
+    -limiteSuperior : Integer
+    -cubiertosPersonal : Integer
+    -desvio : Decimal
+    -ingresoEstimado : Decimal
+    -errorSemanal : Decimal [0..1]
+    -metodo : MetodoPronostico
+    -generadoEn : DateTime
+  }
+  class DemandaItem {
+    -cantidadEstimada : Integer
+  }
+  class Alerta {
+    -tipo : TipoAlerta
+    -severidad : Severidad
+    -descripcion : String
+    -fechaServicio : Date
+    -franja : FranjaServicio [0..1]
+    -arquetipo : Arquetipo
+    -cantidad : Integer
+    -creadaEn : DateTime
+    -resuelta : Boolean
+  }
+}
+
+' =====================================================================
+package "Enumeraciones" as PEN {
+  enum EstadoCuenta <<enum>> {
+    ABIERTA
+    CERRADA
+  }
+  enum ModoAsignacion <<enum>> {
+    MANUAL
+    AUTOMATICA
+  }
+  enum MetodoPago <<enum>> {
+    TARJETA
+    BILLETERA_VIRTUAL
+  }
+  enum UnidadMedida <<enum>> {
+    GRAMO
+    KILOGRAMO
+    MILILITRO
+    LITRO
+    UNIDAD
+    --
+    +dimension() : Dimension
+    +factorABase() : Decimal
+  }
+  enum Dimension <<enum>> {
+    MASA
+    VOLUMEN
+    CONTEO
+  }
+  enum TipoMovimiento <<enum>> {
+    INGRESO
+    CONSUMO_PEDIDO
+    DEVOLUCION_PEDIDO
+    MERMA
+    AJUSTE
+    PRODUCCION
+    CONSUMO_PRODUCCION
+  }
+  enum MotivoMerma <<enum>> {
+    VENCIMIENTO
+    DETERIORO
+    PREPARACION
+    SOBREPRODUCCION
+    ERROR
+    DEVUELTO_POR_CLIENTE
+    RECEPCION
+    OTRO
+  }
+  enum TipoMovimientoPuntos <<enum>> {
+    ACREDITACION
+    CANJE
+    AJUSTE
+  }
+  enum TipoDescuento <<enum>> {
+    PORCENTAJE
+    MONTO_FIJO
+  }
+  enum Arquetipo <<enum>> {
+    MOZO
+    COCINERO
+    OTRO
+  }
+  enum Barrio <<enum>> {
+    AGRONOMIA
+    BELGRANO
+    PALERMO
+    RECOLETA
+    …
+  }
+  enum DiaSemana <<enum>> {
+    LUNES
+    MARTES
+    MIERCOLES
+    JUEVES
+    VIERNES
+    SABADO
+    DOMINGO
+  }
+  enum EstadoPlanificacion <<enum>> {
+    BORRADOR
+    CONFIRMADA
+  }
+  enum MetodoPronostico <<enum>> {
+    PROMEDIO_MOVIL_PONDERADO
+    NAIVE_ESTACIONAL
+    REGRESION_ESTACIONAL
+    RESERVAS_Y_PATRON
+  }
+  enum TipoAlerta <<enum>> {
+    PLATO_SIN_RECETA
+    STOCK_INSUFICIENTE
+    FALTANTE_STOCK_PREVISTO
+    FALTANTE_PERSONAL
+    CAPACIDAD_MESAS
+    INASISTENCIA
+  }
+  enum Severidad <<enum>> {
+    INFO
+    ADVERTENCIA
+    CRITICA
+  }
+  enum NivelCalidad <<enum>> {
+    OK
+    ADVERTENCIA
+    RECHAZO
+  }
+  enum TipoEvento <<enum>> {
+    RESERVA_CREADA
+    RESERVA_ACTIVADA
+    RESERVA_CANCELADA
+    RESERVA_VENCIDA
+    PEDIDO_CONFIRMADO
+    PEDIDO_CAMBIO_ESTADO
+    PEDIDO_CANCELADO
+    PAGO_REGISTRADO
+    CUENTA_MESA_CERRADA
+    PLATO_SIN_RECETA
+    STOCK_INSUFICIENTE
+    ALERTA_CREADA
+    PLANIFICACION_CONFIRMADA
+    ESCANEO_EN_REVISION
+    VISITA_REGISTRADA
+    PUNTOS_ACREDITADOS
+    BENEFICIO_DESBLOQUEADO
+  }
+}
+
+' =====================================================================
+' Relaciones — 1. Organización, acceso y personal
+Restaurante "1" *-- "1..*" Sucursal
+Sucursal "1" *-- "1..*" FranjaServicio
+Restaurante "1" *-- "*" Rol
+Restaurante "1" o-- "*" Empleado
+Usuario <|-- Empleado
+Usuario <|-- Comensal
+Empleado "*" --> "1" Rol
+Empleado "*" -- "1..*" Sucursal : trabaja en
+Rol "*" -- "*" Permiso
+Sucursal "1" <-- "*" Turno
+Turno "*" --> "1" FranjaServicio
+
+' Relaciones — 2. Salón, reservas, consumo y pago
+Sucursal "1" *-- "*" Mesa
+Mesa "1" -- "*" Reserva
+Sucursal "1" <-- "*" Reserva
+Comensal "1" -- "*" Reserva
+Reserva "1" -- "0..1" CuentaMesa : se abre al activarse
+CuentaMesa "1" *-- "*" Pedido
+Sucursal "1" <-- "*" Pedido
+Pedido "1" *-- "1..*" LineaPedido
+LineaPedido "*" --> "1" ItemMenu
+CuentaMesa "1" -- "*" Pago
+Comensal "1" -- "*" Pago
+Pago "1" *-- "*" BeneficioAplicado
+BeneficioAplicado "*" --> "1" Beneficio
+Pago "1" -- "0..1" Comprobante
+Comensal "1" *-- "*" MedioPagoGuardado
+
+' Relaciones — State
+Reserva "*" --> "1" EstadoReserva : estado
+EstadoReserva <|-- ReservaPendiente
+EstadoReserva <|-- ReservaActiva
+EstadoReserva <|-- ReservaFinalizada
+EstadoReserva <|-- ReservaCancelada
+EstadoReserva <|-- ReservaVencida
+Pedido "*" --> "1" EstadoPedido : estado
+EstadoPedido <|-- PedidoConfirmado
+EstadoPedido <|-- PedidoEnPreparacion
+EstadoPedido <|-- PedidoListo
+EstadoPedido <|-- PedidoEntregado
+EstadoPedido <|-- PedidoCancelado
+Pago "*" --> "1" EstadoPago : estado
+EstadoPago <|-- PagoPendiente
+EstadoPago <|-- PagoAprobado
+EstadoPago <|-- PagoRechazado
+note left of Mesa
+  posicionX/Y: centro de la mesa.
+  El tamaño no se guarda: se calcula
+  según la capacidad y la orientación.
+end note
+note bottom of Barrio
+  48 barrios oficiales de CABA;
+  lista completa en @pgim/shared.
+end note
+note bottom of EstadoPago
+  Cada estado acepta solo sus transiciones válidas;
+  las demás las rechaza la clase base. Se persiste
+  por nombre() en la columna estado (tipo enumerado).
+end note
+
+' Relaciones — Observer
+Reserva ..> BusEventos : publica
+Pedido ..> BusEventos : publica
+Pago ..> BusEventos : publica
+CuentaMesa ..> BusEventos : publica
+TareaProcesarEscaneos ..> BusEventos : publica ESCANEO_EN_REVISION
+BusEventos <.. CuentaFidelidad : publica progreso
+BusEventos --> EventoDominio : distribuye
+BusEventos "1" o-- "*" Suscriptor
+Suscriptor <|.. NotificadorSalon
+Suscriptor <|.. NotificadorStaff
+Suscriptor <|.. NotificadorComensal
+Suscriptor <|.. GeneradorAlertas
+Suscriptor <|.. RegistroVisitas
+NotificadorSalon --> CanalTiempoReal
+NotificadorStaff --> CanalTiempoReal
+NotificadorComensal --> CanalTiempoReal
+GeneradorAlertas ..> Alerta : crea
+RegistroVisitas ..> CuentaFidelidad : registrarVisita()
+Reserva <.. TareaVencimientoReservas : vencer()
+
+' Relaciones — 3. Menú, recetas e inventario
+Restaurante "1" *-- "*" Menu
+Restaurante "1" *-- "*" ItemMenu
+Restaurante "1" *-- "*" Categoria
+Restaurante "1" *-- "*" ComponenteInventario
+Menu "*" -- "*" ItemMenu
+Sucursal "*" --> "0..1" Menu : menú activo
+ItemMenu "*" --> "1" Categoria
+ItemMenu "1" -- "0..1" ModeloRA
+ItemMenu "0..1" -- "0..1" Receta
+ItemMenu "*" --> "0..1" Insumo : revende
+ProductoIntermedio "0..1" -- "1" Receta : se elabora con
+Receta "1" *-- "1..*" LineaReceta
+RecetaBuilder ..> Receta : <<create>>
+RecetaBuilder ..> ComponenteInventario : valida contiene()
+LineaReceta "*" --> "1" ComponenteInventario
+ComponenteInventario <|-- Insumo
+ComponenteInventario <|-- ProductoIntermedio
+ComponenteInventario "1" -- "*" Existencia
+Sucursal "1" <-- "*" Existencia
+Existencia "1" *-- "*" MovimientoStock
+LineaPedido "0..1" <-- "*" MovimientoStock : origen
+Empleado "0..1" <-- "*" MovimientoStock : registrado por
+ProductoIntermedio "1" <-- "*" TandaProduccion : produce
+Sucursal "1" <-- "*" TandaProduccion
+Empleado "1" <-- "*" TandaProduccion : registrada por
+TandaProduccion "0..1" <-- "*" MovimientoStock : origen
+TandaProduccion ..> DesvioTanda : <<create>>
+
+note left of Receta
+  {xor} pertenece a un ItemMenu
+  o a un ProductoIntermedio.
+  rendimiento: porciones (ítem)
+  o unidad base (intermedio)
+end note
+note bottom of Existencia
+  {única por componente y sucursal}
+  Solo de un Insumo o de un
+  ProductoIntermedio con llevaStock.
+  insumosNecesarios() se detiene en
+  los componentes con stock.
+end note
+note bottom of TandaProduccion
+  Consume lo usado (CONSUMO_PRODUCCION,
+  con la cantidad teórica de la receta)
+  y suma lo obtenido (PRODUCCION).
+  El costo de la tanda pasa a ser el
+  costoCompraVigente del intermedio.
+end note
+
+' Relaciones — 4. Fidelización y promociones
+Restaurante "1" *-- "0..1" ProgramaFidelidad
+Comensal "1" -- "*" CuentaFidelidad
+Restaurante "1" <-- "*" CuentaFidelidad
+CuentaFidelidad "1" *-- "*" MovimientoPuntos
+Pago "0..1" <-- "*" MovimientoPuntos
+CuentaFidelidad "1" *-- "*" Visita
+CuentaMesa "1" <-- "*" Visita
+Restaurante "1" *-- "*" GrupoBeneficios
+Restaurante "1" *-- "*" Beneficio
+GrupoBeneficios "0..1" o-- "*" Beneficio
+Beneficio <|-- Recompensa
+Beneficio <|-- Promocion
+Recompensa "*" --> "1" CriterioElegibilidad
+CriterioElegibilidad <|.. CriterioPorVisitas
+CriterioElegibilidad <|.. CriterioPorMonto
+CriterioElegibilidad <|.. CriterioPorPuntos
+CriterioElegibilidad <|.. CriterioNuevoCliente
+note top of CriterioElegibilidad
+  Se persiste en la tabla BENEFICIO como
+  criterio_tipo + criterio_valor (solo Recompensa);
+  el criterio se reconstruye a partir del tipo.
+  Criterios con condiciones (visitas, monto):
+  cuentan desde el inicio de la vigencia o el
+  último canje APROBADO de esa recompensa, lo
+  más reciente (una vez por ciclo y por edición).
+  Por puntos: la recompensa se compra con el
+  saldo total de puntos, que no se reinicia;
+  el canje descuenta los puntos.
+  Nuevo cliente: cuenta las visitas desde el
+  alta del comensal.
+end note
+note bottom of ProgramaFidelidad
+  Lo crea quien tenga beneficio.crear (por
+  defecto, el Administrador). Permanente: una
+  vez creado siempre acumula, la tasa no se
+  edita y los puntos no vencen. Sin programa
+  no se acreditan puntos (sí visitas y monto).
+end note
+note bottom of Beneficio
+  Vigencia obligatoria; stock opcional.
+  estaVigente(): activo, dentro de la vigencia
+  y con stock (sin límite o mayor que 0).
+  Termina al vencer la vigencia o al agotarse
+  el stock, lo que ocurra primero; no se
+  interrumpe ni se edita mientras está vigente.
+  relanzar(): solo terminado y sin pagos
+  PENDIENTE que lo usen; nueva vigencia desde
+  ahora con la misma duración y
+  stockDisponible = stockInicial. El progreso
+  de la edición anterior deja de contar.
+  consumirStock(): descuento atómico si hay
+  stock; reserva la unidad con el pago PENDIENTE.
+  devolverStock(): la libera si el pago queda
+  RECHAZADO, en la misma transacción; sin límite
+  de stock no hace nada.
+end note
+Menu "1" <-- "*" Promocion
+
+' Relaciones — 5. Simulador de apertura
+AsistenteApertura --> EstrategiaPronostico : usa
+EstrategiaPronostico <|.. PronosticoPorReservas
+PronosticoPorReservas .right.> DistribucionDemanda : calcula
+AsistenteApertura --> "1..*" Verificador : ejecuta
+Verificador <|.. VerificadorStock
+Verificador <|.. VerificadorMesas
+AsistenteApertura --> EstrategiaAsignacionTurnos : usa
+EstrategiaAsignacionTurnos <|.. AsignacionGolosaBalanceada
+AsistenteApertura ..> DotacionRequerida : calcula
+AsistenteApertura ..> Alerta : crea faltantes
+PlanificacionTurnos ..> BusEventos : publica
+Sucursal "1" -- "1" ConfiguracionApertura
+Sucursal "1" -- "*" Pronostico
+Pronostico "1" *-- "*" DemandaItem
+ItemMenu "1" <-- "*" DemandaItem
+Pronostico "0..1" -- "*" Alerta : genera
+Sucursal "1" -- "*" PlanificacionTurnos
+Turno "*" --* "1" PlanificacionTurnos
+PlanificacionTurnos ..> Pronostico : se basa en
+PlanificacionTurnos "0..1" -- "*" Alerta : faltante de personal
+Empleado "1" <-- "*" Turno
+Sucursal "1" <-- "*" Alerta
+Existencia "0..1" <-- "*" Alerta
+ItemMenu "0..1" <-- "*" Alerta
+
+' Relaciones — 3b. Escaneo de platos
+ItemMenu "1" -- "*" EscaneoPlato : se escanea con
+Restaurante "1" *-- "*" EscaneoPlato
+EscaneoPlato "*" --> "1" Empleado : escaneó
+EscaneoPlato "*" --> "1" EstadoEscaneo : estado
+EstadoEscaneo <|-- EscaneoPendiente
+EstadoEscaneo <|-- EscaneoProcesando
+EstadoEscaneo <|-- EscaneoEnRevision
+EstadoEscaneo <|-- EscaneoPublicado
+EstadoEscaneo <|-- EscaneoDescartado
+EstadoEscaneo <|-- EscaneoFallido
+EscaneoPlato ..> ModeloRA : publicar() crea o reemplaza
+EscaneoPlato "1" *-- "1" InformeCalidad : calidad
+InformeCalidad "1" *-- "4" FotoInforme
+FotoInforme "1" *-- "*" ResultadoCriterio
+Proveedor3D ..> FotosEscaneo
+Proveedor3D <|.. ProveedorSimulado
+Proveedor3D ..> ResultadoEscaneo : <<create>>
+Proveedor3D ..> UmbralesCalidad
+TareaProcesarEscaneos ..> EscaneoPlato : enviar() / completar() / fallar()
+TareaProcesarEscaneos --> Proveedor3D
+CriterioCalidad <|.. CriterioResolucion
+CriterioCalidad <|.. CriterioNitidez
+CriterioCalidad <|.. CriterioExposicion
+CriterioCalidad <|.. CriterioBrillos
+CriterioCalidad <|.. CriterioAngulo
+CriterioCalidad ..> ResultadoCriterio : <<create>>
+CriterioCalidad ..> UmbralesCalidad
+note bottom of CriterioCalidad
+  Corre en el navegador al sacar cada foto;
+  el servidor revalida las 4 vistas y la resolución
+  de cada JPEG y rechaza un informe con nivel RECHAZO.
+end note
+note bottom of EscaneoPlato
+  Un solo escaneo activo por plato
+  (PENDIENTE, PROCESANDO o EN_REVISION).
+end note
+
+' ---------------------------------------------------------------------
+' Distribución vertical (enlaces ocultos: no son relaciones del modelo)
+ReservaPendiente -[hidden]down- ReservaCancelada
+ReservaActiva -[hidden]down- ReservaVencida
+PedidoConfirmado -[hidden]down- PedidoEntregado
+PedidoEnPreparacion -[hidden]down- PedidoCancelado
+ReservaCancelada -[hidden]down- EstadoPedido
+PedidoEntregado -[hidden]down- EstadoPago
+MovimientoStock -[hidden]down- EstadoReserva
+Permiso -[hidden]down- Mesa
+Usuario -[hidden]down- MedioPagoGuardado
+Comprobante -[hidden]down- BusEventos
+BeneficioAplicado -[hidden]down- Suscriptor
+MovimientoStock -[hidden]down- AsistenteApertura
+CriterioPorMonto -[hidden]down- ConfiguracionApertura
+PronosticoPorReservas -[hidden]down- EstadoCuenta
+Alerta -[hidden]down- EstadoCuenta
+EstadoCuenta -[hidden]right- ModoAsignacion
+ModoAsignacion -[hidden]right- MetodoPago
+MetodoPago -[hidden]right- TipoEvento
+TipoEvento -[hidden]right- UnidadMedida
+Dimension -[hidden]right- TipoMovimiento
+TipoMovimiento -[hidden]right- TipoMovimientoPuntos
+TipoMovimientoPuntos -[hidden]right- TipoDescuento
+TipoDescuento -[hidden]right- Arquetipo
+DiaSemana -[hidden]right- EstadoPlanificacion
+EstadoPlanificacion -[hidden]right- MetodoPronostico
+MetodoPronostico -[hidden]right- TipoAlerta
+TipoAlerta -[hidden]right- Severidad
+Severidad -[hidden]right- NivelCalidad
+EstadoCuenta -[hidden]down- Dimension
+Dimension -[hidden]down- DiaSemana
+
+legend bottom right
+  <b>Convenciones</b>
+  <back:#B4B7F0>   </back> Entidad de dominio   <back:#EBA3A3>   </back> Servicio / tarea programada / builder
+  <back:#F6E3A6>   </back> Interfaz (Strategy / Observer)   <back:#D9D9D9>   </back> Objeto valor (no se persiste)
+  <back:#FFFFFF>   </back> Enumeración (se usa como tipo de atributo; sin líneas para no saturar)
+  - atributo privado · + operación pública · ~ operación de paquete · <i>cursiva</i> = abstracta · <u>subrayado</u> = estática
+endlegend
+@enduml
