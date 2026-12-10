@@ -61,11 +61,13 @@ function ModalAsignar({
   const huboCambio = useRef(false);
 
   const libres = lista.datos?.libres ?? [];
-  // Si el elegido ya no figura en la lista recargada, queda el primero.
-  const seleccionado = libres.find((e) => e.empleadoId === elegido) ?? libres[0] ?? null;
+  // Nadie viene preseleccionado; si el elegido ya no figura en la lista recargada, no queda nadie.
+  const seleccionado = libres.find((e) => e.empleadoId === elegido) ?? null;
   const rol = textoAsignar(arquetipo);
 
   function cerrar() {
+    // Con un pedido en vuelo no se cierra: la asignación se resuelve igual y hay que verla.
+    if (enCurso.current) return;
     if (huboCambio.current) onCambio();
     onCerrar();
   }
@@ -220,7 +222,8 @@ export function useAsignacion({
     sel.fijar(k);
     avisar(avisoDeAsignacion(nombre, a.fecha, a.franja));
     await onRecargar();
-    sel.enfocar(k);
+    // Si mientras tanto se abrió otro diálogo, el foco es suyo.
+    if (!document.querySelector('[role="dialog"]')) sel.enfocar(k);
   }
 
   return {
