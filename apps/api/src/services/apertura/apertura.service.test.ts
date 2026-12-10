@@ -851,6 +851,50 @@ describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana
       { fecha: SEMANA, franja: CENA, arquetipo: 'MOZO', necesarios: 3, asignados: 1 },
     ]);
   });
+
+  it('borrador: un servicio dado de baja no figura en el personal, los turnos, las alertas ni los pronósticos', async () => {
+    const BAJA = { id: 'f-baja', nombre: 'Noche', orden: 2 };
+    const { servicio, repo } = armarSemana([], {
+      ...PLAN,
+      dotacion: [
+        { fecha: SEMANA, franja: CENA, arquetipo: 'MOZO', cantidad: 3 },
+        { fecha: SEMANA, franja: BAJA, arquetipo: 'MOZO', cantidad: 2 },
+      ],
+      turnos: [turnoMozo('e1'), { ...turnoMozo('e2'), franja: BAJA }],
+      alertas: [
+        {
+          id: 'a1',
+          tipo: 'FALTANTE_PERSONAL',
+          severidad: 'CRITICA',
+          descripcion: 'Faltan mozos',
+          fecha: SEMANA,
+          franja: BAJA,
+          arquetipo: 'MOZO',
+          cantidad: 2,
+        },
+        {
+          id: 'a2',
+          tipo: 'CAPACIDAD_MESAS',
+          severidad: 'ADVERTENCIA',
+          descripcion: 'Falta harina',
+          fecha: null,
+          franja: null,
+          arquetipo: null,
+          cantidad: null,
+        },
+      ],
+    });
+    repo.pronosticosDeSemana.mockResolvedValue([
+      { fecha: SEMANA, franja: CENA, cubiertosEstimados: 1 },
+      { fecha: SEMANA, franja: BAJA, cubiertosEstimados: 1 },
+    ]);
+    const r = await servicio.obtenerAsistente(T, AHORA);
+    expect(r.personal.map((p) => p.franja.id)).toEqual([CENA.id]);
+    expect(r.planificacion.turnos.map((t) => t.franja.id)).toEqual([CENA.id]);
+    expect(r.planificacion.dotacion.map((d) => d.franja.id)).toEqual([CENA.id]);
+    expect(r.planificacion.alertas.map((a) => a.id)).toEqual(['a2']);
+    expect(r.pronosticos.map((p) => p.franja.id)).toEqual([CENA.id]);
+  });
 });
 
 describe('aperturaService.empleadosLibres', () => {

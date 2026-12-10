@@ -223,9 +223,11 @@ export function createAperturaService(
       .sort((a, b) => a.orden - b.orden)
       .map(({ id, nombre, orden }) => ({ id, nombre, orden }));
     const diasCierre = contexto.diasCierre;
-    // Si se cerró un día después de generar la semana, lo guardado de ese día no cuenta.
-    const abre = <X extends { fecha: string | null }>(x: X) =>
-      !x.fecha || abreEl(diasCierre, x.fecha);
+    // Si se cerró un día o se dio de baja un servicio después de generar la semana,
+    // lo guardado de ese día o servicio no cuenta. Lo sin fecha o sin franja se conserva.
+    const franjasActivas = new Set(contexto.horarios.map((h) => h.id));
+    const abre = <X extends { fecha: string | null; franja?: { id: string } | null }>(x: X) =>
+      (!x.fecha || abreEl(diasCierre, x.fecha)) && (!x.franja || franjasActivas.has(x.franja.id));
     const guardada = existente ?? (await plan.deSemana(t, semanaDesde));
     if (!guardada) throw new AppError(500, 'No se pudo generar la planificación de la semana');
     const planificacion = {
