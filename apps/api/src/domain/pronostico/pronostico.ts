@@ -73,13 +73,13 @@ const redondear2 = (n: number) => Math.round(n * 100) / 100;
 
 // --- Fechas ------------------------------------------------------------
 
-function diasEntre(desde: string, hasta: string): number {
+export function diasEntre(desde: string, hasta: string): number {
   return Math.round(
     (Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000,
   );
 }
 
-function diaSemana(fecha: string): number {
+export function diaSemana(fecha: string): number {
   return new Date(`${fecha}T00:00:00Z`).getUTCDay();
 }
 
