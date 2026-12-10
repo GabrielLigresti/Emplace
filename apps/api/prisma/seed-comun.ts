@@ -633,6 +633,7 @@ export async function seedHistorialVentas(
         mesaId: r.mesaId,
         comensalId,
         inicio: r.inicio,
+        creadaEn: r.creadaEn,
         cantidadPersonas: r.cantidadPersonas,
         modoAsignacion: 'AUTOMATICA',
         estado: 'FINALIZADA',
@@ -781,6 +782,7 @@ export async function seedFaltantesSimulador(
     orderBy: { numero: 'asc' },
   });
   const { desde: lunesProximo, fechas } = semanaSiguiente(new Date());
+  const ayer = new Date(Date.now() - 86_400_000);
   const inicios = iniciosDelDia(fechas[5]!, '20:00', '00:00');
   const grande = mesas.reduce((a, m) => (m.capacidad > a.capacidad ? m : a));
   const reservas: Prisma.ReservaCreateManyInput[] = inicios.flatMap((inicio) =>
@@ -789,6 +791,7 @@ export async function seedFaltantesSimulador(
       mesaId: m.id,
       comensalId: comensal.id,
       inicio,
+      creadaEn: ayer, // anterior al lunes de la semana próxima: no cuenta como reserva nueva
       // La mesa más grande, a las 21, recibe un grupo de cuatro más que sus lugares.
       cantidadPersonas:
         m.id === grande.id && inicio.getTime() === inicios[1]!.getTime()

@@ -42,6 +42,10 @@ describe('generarReservasHistorial', () => {
     expect(generarReservasHistorial(centro)).toEqual(reservas);
   });
 
+  it('toma cada reserva antes de su turno', () => {
+    for (const r of reservas) expect(r.creadaEn.getTime()).toBeLessThan(r.inicio.getTime());
+  });
+
   it('respeta la capacidad y no repite mesa en la misma hora', () => {
     const capacidad = new Map(centro.mesas.map((m) => [m.id, m.capacidad]));
     const usadas = new Set<string>();
