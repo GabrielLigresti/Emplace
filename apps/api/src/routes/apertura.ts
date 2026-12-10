@@ -18,6 +18,10 @@ aperturaRouter.get('/pronostico', requierePermiso('apertura.consultar'), async (
   res.json(await aperturaService.obtenerAsistente(deTrabajo(req), new Date()));
 });
 
+aperturaRouter.get('/semana-en-curso', requierePermiso('apertura.consultar'), async (req, res) => {
+  res.json(await aperturaService.semanaEnCurso(deTrabajo(req), new Date()));
+});
+
 aperturaRouter.post(
   '/pronostico/regenerar',
   requierePermiso('turno.planificar'),

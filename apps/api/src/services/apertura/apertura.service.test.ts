@@ -1,4 +1,4 @@
-import type { ConfiguracionApertura, PlanificacionSemana } from '@pgim/shared';
+import type { ConfiguracionApertura, PlanificacionSemana, SemanaEnCurso } from '@pgim/shared';
 import type { ContextoPronostico } from '../../domain/pronostico/por-reservas';
 import type { BusEventos } from '../../domain/eventos/eventos';
 import type { AperturaRepository } from '../../repositories/apertura.repository';
@@ -488,5 +488,208 @@ describe('aperturaService', () => {
     });
     repo.actualizarConfiguracion.mockResolvedValue(CONFIG);
     await expect(servicio.actualizarConfiguracion(T, CONFIG)).resolves.toEqual(CONFIG);
+  });
+});
+
+describe('aperturaService.semanaEnCurso', () => {
+  // Miércoles 4/11 a las 21:00 (Argentina): el almuerzo ya terminó y la cena está en curso.
+  const MIERCOLES = new Date('2026-11-05T00:00:00Z');
+  const LUNES = '2026-11-02';
+  const horariosDos = [
+    { ...ALMUERZO, horaInicio: '12:00', horaFin: '16:00' },
+    { ...CENA, horaInicio: '20:00', horaFin: '00:00' },
+  ];
+  const vigente = (inicio: string, personas = 4, estado: 'PENDIENTE' | 'ACTIVA' = 'PENDIENTE') => ({
+    ...finalizada(inicio),
+    estado,
+    cantidadPersonas: personas,
+  });
+  // 10 reservas de 4 en la cena del jueves 5/11 (20:30 en Argentina): piden 2 mozos o más.
+  const cenaLlenaJueves = Array.from({ length: 10 }, () => vigente('2026-11-05T23:30:00Z'));
+
+  const ctxCurso = (extra: Partial<ContextoPronostico> = {}) =>
+    contextoCon({ horarios: horariosDos, ...extra });
+  const contextoPlan = (extra: Record<string, unknown> = {}) => ({
+    horarios: horariosDos,
+    diasCierre: [],
+    recetas: new Map(),
+    existencias: new Map(),
+    conReceta: new Set<string>(),
+    capacidadMesas: [4],
+    reservas: [],
+    empleados: [],
+    ...extra,
+  });
+  function armarCurso(contexto: ContextoPronostico, extra: Record<string, unknown> = {}) {
+    const repo = repoFalso(contexto);
+    const plan = planFalso();
+    plan.contexto.mockResolvedValue(contextoPlan(extra));
+    return { repo, plan, servicio: armar(repo, plan).servicio };
+  }
+  const de = (r: SemanaEnCurso, f: string, id: string) =>
+    r.servicios.find((s) => s.fecha === f && s.franja.id === id)!;
+
+  it('un domingo la semana es la del lunes anterior', async () => {
+    const { servicio, repo, plan } = armarCurso(ctxCurso());
+    const r = await servicio.semanaEnCurso(T, new Date('2026-11-08T15:00:00Z'));
+    expect(r.semanaDesde).toBe(LUNES);
+    expect(plan.deSemana).toHaveBeenCalledWith(T, LUNES);
+    expect(repo.pronosticosDeSemana).toHaveBeenCalledWith('r1', 's1', LUNES);
+    expect(r.servicios).toHaveLength(14);
+  });
+
+  it('un domingo a las 23:30 sigue siendo de la semana que termina', async () => {
+    const { servicio } = armarCurso(ctxCurso());
+    const r = await servicio.semanaEnCurso(T, new Date('2026-11-09T02:30:00Z'));
+    expect(r.semanaDesde).toBe(LUNES);
+    expect(de(r, '2026-11-08', CENA.id).estado).toBe('EN_CURSO');
+  });
+
+  it('sin planificación el previsto es nulo y los asignados 0', async () => {
+    const { servicio } = armarCurso(ctxCurso({ reservas: cenaLlenaJueves }));
+    const r = await servicio.semanaEnCurso(T, MIERCOLES);
+    const jueves = de(r, '2026-11-05', CENA.id);
+    expect(jueves.previsto).toBeNull();
+    expect(jueves.personal.map((p) => p.arquetipo)).toEqual(['MOZO', 'COCINERO']);
+    expect(jueves.personal[0]!.necesarios).toBeGreaterThanOrEqual(2);
+    expect(jueves.personal.every((p) => p.asignados === 0)).toBe(true);
+  });
+
+  it('el previsto sale de lo guardado al planificar', async () => {
+    const { servicio, repo } = armarCurso(ctxCurso());
+    repo.pronosticosDeSemana.mockResolvedValue([
+      { fecha: '2026-11-04', franja: ALMUERZO, cubiertosEstimados: 33 },
+    ]);
+    const r = await servicio.semanaEnCurso(T, MIERCOLES);
+    expect(de(r, '2026-11-04', ALMUERZO.id).previsto).toBe(33);
+    expect(de(r, '2026-11-04', CENA.id).previsto).toBeNull();
+  });
+
+  // Los turnos en borrador no le llegan al personal: solo cuenta lo confirmado.
+  it('los turnos de una planificación en borrador no cuentan como asignados; los confirmados sí', async () => {
+    const turno = (empleadoId: string, arquetipo: 'MOZO' | 'COCINERO') => ({
+      fecha: '2026-11-05',
+      franja: CENA,
+      empleadoId,
+      nombre: empleadoId,
+      arquetipo,
+    });
+    const turnos = [turno('e1', 'MOZO'), turno('e2', 'MOZO'), turno('e3', 'COCINERO')];
+    const { servicio, plan } = armarCurso(ctxCurso({ reservas: cenaLlenaJueves }));
+
+    plan.deSemana.mockResolvedValue({ ...PLAN, estado: 'BORRADOR', turnos });
+    const borrador = de(await servicio.semanaEnCurso(T, MIERCOLES), '2026-11-05', CENA.id);
+    expect(borrador.personal.map((p) => p.asignados)).toEqual([0, 0]);
+
+    plan.deSemana.mockResolvedValue({ ...PLAN, estado: 'CONFIRMADA', turnos });
+    const confirmada = de(await servicio.semanaEnCurso(T, MIERCOLES), '2026-11-05', CENA.id);
+    expect(confirmada.personal.map((p) => p.asignados)).toEqual([2, 1]);
+  });
+
+  it('los servicios terminados y en curso no piden stock ni personal', async () => {
+    const harina = {
+      id: 'h',
+      nombre: 'Harina',
+      tipo: 'INSUMO' as const,
+      unidadBase: 'GRAMO',
+      activo: true,
+      costoCompraVigente: null,
+      llevaStock: false,
+      receta: null,
+    };
+    const recetas = new Map([
+      [
+        'pizza',
+        {
+          rendimiento: 1,
+          instrucciones: null,
+          lineas: [{ componente: harina, cantidad: 100, unidad: 'GRAMO', porcentajeMerma: 0 }],
+        },
+      ],
+    ]);
+    const existencias = new Map([
+      ['h', { existenciaId: 'e-h', nombre: 'Harina', unidad: 'g', cantidad: 0 }],
+    ]);
+    const { servicio } = armarCurso(
+      ctxCurso({
+        items: [{ id: 'pizza', nombre: 'Pizza', precio: 10 }],
+        reservas: [vigente('2026-11-04T23:30:00Z', 4, 'ACTIVA'), vigente('2026-11-05T23:30:00Z')],
+      }),
+      { recetas: recetas as never, existencias, conReceta: new Set(['pizza']) },
+    );
+    const r = await servicio.semanaEnCurso(T, MIERCOLES);
+    for (const s of r.servicios.filter((x) => x.estado !== 'POR_VENIR')) {
+      expect(s.personal).toEqual([]);
+      expect(s.estimado).toBeNull();
+      expect(s.limiteInferior).toBeNull();
+      expect(s.limiteSuperior).toBeNull();
+    }
+    const porVenir = r.servicios.filter((x) => x.estado === 'POR_VENIR').map((x) => x.fecha);
+    expect(r.faltantesStock.length).toBeGreaterThan(0);
+    for (const f of r.faltantesStock) expect(f.fecha >= '2026-11-05').toBe(true);
+    expect(porVenir).toContain('2026-11-05');
+    // La cena de hoy (en curso) sigue sin alertas y la de mañana, por venir, sí es la primera.
+    expect(r.faltantesStock.some((f) => f.fecha === '2026-11-04')).toBe(false);
+  });
+
+  it('cuenta atendidos y reservados por servicio', async () => {
+    const { servicio } = armarCurso(
+      ctxCurso({
+        reservas: [
+          finalizada('2026-11-04T15:30:00Z'), // almuerzo del miércoles, 4 personas
+          finalizada('2026-11-04T16:00:00Z'),
+          vigente('2026-11-04T23:30:00Z', 6, 'ACTIVA'), // cena en curso
+          vigente('2026-11-05T23:30:00Z', 3), // cena del jueves
+        ],
+      }),
+    );
+    const r = await servicio.semanaEnCurso(T, MIERCOLES);
+    expect(de(r, '2026-11-04', ALMUERZO.id)).toMatchObject({
+      estado: 'TERMINADO',
+      atendidos: 8,
+      reservados: 0,
+    });
+    expect(de(r, '2026-11-04', CENA.id)).toMatchObject({
+      estado: 'EN_CURSO',
+      atendidos: 0,
+      reservados: 6,
+    });
+    expect(de(r, '2026-11-05', CENA.id)).toMatchObject({ estado: 'POR_VENIR', reservados: 3 });
+  });
+
+  it('un día cerrado no trae servicios', async () => {
+    const { servicio } = armarCurso(ctxCurso({ diasCierre: ['MARTES'] }));
+    const r = await servicio.semanaEnCurso(T, MIERCOLES);
+    expect(r.diasCierre).toEqual(['MARTES']);
+    expect(r.servicios.some((s) => s.fecha === '2026-11-03')).toBe(false);
+    expect(r.servicios).toHaveLength(12);
+  });
+
+  it('las reservas de un servicio dado de baja o de un día cerrado no suman ni rompen', async () => {
+    const { servicio } = armarCurso(
+      ctxCurso({
+        horarios: [horariosDos[0]!], // la cena se dio de baja
+        diasCierre: ['JUEVES'],
+        reservas: [vigente('2026-11-05T23:30:00Z', 4), vigente('2026-11-05T16:00:00Z', 4)],
+      }),
+      { horarios: [horariosDos[0]!], diasCierre: ['JUEVES'] },
+    );
+    const r = await servicio.semanaEnCurso(T, MIERCOLES);
+    expect(r.servicios.every((s) => s.franja.id === ALMUERZO.id)).toBe(true);
+    expect(r.servicios.every((s) => s.reservados === 0)).toBe(true);
+  });
+
+  it('solo lee: no planifica ni escribe nada', async () => {
+    const { servicio, plan, repo } = armarCurso(ctxCurso());
+    await servicio.semanaEnCurso(T, MIERCOLES);
+    expect(plan.planificar).not.toHaveBeenCalled();
+    expect(plan.reemplazarYPlanificar).not.toHaveBeenCalled();
+    expect(plan.confirmarSemana).not.toHaveBeenCalled();
+    expect(repo.actualizarConfiguracion).not.toHaveBeenCalled();
+  });
+
+  it('sin configuración responde 404', async () => {
+    const { servicio } = armar(repoFalso(ctxCurso(), null));
+    await expect(servicio.semanaEnCurso(T, MIERCOLES)).rejects.toMatchObject({ status: 404 });
   });
 });

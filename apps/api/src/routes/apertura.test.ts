@@ -163,6 +163,41 @@ describe('/api/apertura', () => {
     );
   });
 
+  it('GET /semana-en-curso sin apertura.consultar responde 403', async () => {
+    await request(app)
+      .get('/api/apertura/semana-en-curso')
+      .set('Cookie', cookieConPermisos(['pedido.ver']))
+      .expect(403);
+  });
+
+  it('GET /semana-en-curso usa la sucursal de trabajo y no escribe', async () => {
+    planRepo.contexto.mockResolvedValue({
+      horarios: [],
+      diasCierre: [],
+      recetas: new Map(),
+      existencias: new Map(),
+      conReceta: new Set(),
+      capacidadMesas: [],
+      reservas: [],
+      empleados: [],
+    });
+    const res = await request(app)
+      .get('/api/apertura/semana-en-curso')
+      .set('Cookie', cookie())
+      .expect(200);
+    expect(res.body).toMatchObject({ servicios: [], faltantesStock: [] });
+    expect(repo.contextoPronostico).toHaveBeenCalledWith(
+      IDS.restaurante,
+      IDS.centro,
+      expect.any(Date),
+    );
+    expect(planRepo.deSemana).toHaveBeenCalledWith(
+      { restauranteId: IDS.restaurante, sucursalId: IDS.centro },
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    );
+    expect(planRepo.planificar).not.toHaveBeenCalled();
+  });
+
   it('GET /configuracion devuelve la configuración', async () => {
     await request(app)
       .get('/api/apertura/configuracion')

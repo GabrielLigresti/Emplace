@@ -778,6 +778,33 @@ describe('planificación de turnos', () => {
     }, 120_000);
   });
 
+  describe('semana en curso', () => {
+    it('consultarla no crea pronósticos, planificaciones, turnos ni alertas', async () => {
+      await prisma.configuracionApertura.create({
+        data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },
+      });
+      const antes = [
+        await contar.pronosticos(),
+        await contar.planificaciones(),
+        await contar.turnos(),
+        await contar.alertas(),
+      ];
+      const servicio = createAperturaService(aperturaRepository, planificacionRepository);
+
+      const res = await servicio.semanaEnCurso(tenant, AHORA);
+
+      expect(res.semanaDesde).toBe('2026-11-02');
+      expect(res.servicios).toHaveLength(14);
+      expect(res.servicios.filter((s) => s.estado === 'POR_VENIR').length).toBeGreaterThan(0);
+      expect([
+        await contar.pronosticos(),
+        await contar.planificaciones(),
+        await contar.turnos(),
+        await contar.alertas(),
+      ]).toEqual(antes);
+    });
+  });
+
   describe('turnos propios', () => {
     async function planificacionCon(
       sucursalId: string,

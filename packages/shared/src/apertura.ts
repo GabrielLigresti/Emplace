@@ -126,6 +126,35 @@ export interface AsistenteApertura {
   planificacion: PlanificacionSemana;
 }
 
+// Estado de un servicio de la semana en curso respecto de la hora de la consulta.
+export type EstadoServicio = 'TERMINADO' | 'EN_CURSO' | 'POR_VENIR';
+
+export interface ServicioEnCurso {
+  fecha: string; // AAAA-MM-DD
+  franja: FranjaRef;
+  estado: EstadoServicio;
+  // Cubiertos de reservas FINALIZADA y de reservas vigentes (PENDIENTE o ACTIVA).
+  atendidos: number;
+  reservados: number;
+  // Solo en los servicios por venir.
+  estimado: number | null;
+  limiteInferior: number | null;
+  limiteSuperior: number | null;
+  // Lo que se guardó al planificar la semana; null si no hay.
+  previsto: number | null;
+  // Solo por venir: personal necesario y turnos asignados de la planificación confirmada.
+  personal: { arquetipo: 'MOZO' | 'COCINERO'; necesarios: number; asignados: number }[];
+}
+
+export interface SemanaEnCurso {
+  semanaDesde: string; // AAAA-MM-DD
+  franjas: FranjaRef[];
+  diasCierre: DiaSemana[];
+  servicios: ServicioEnCurso[];
+  // Avisos de la consulta para los servicios por venir: no se guardan como alertas.
+  faltantesStock: { descripcion: string; severidad: Severidad; fecha: string; franja: FranjaRef }[];
+}
+
 // Un turno confirmado del empleado, con el horario de su franja en la sucursal.
 export interface MiTurno {
   fecha: string; // AAAA-MM-DD

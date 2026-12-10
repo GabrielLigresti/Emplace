@@ -79,6 +79,13 @@ export function semanasCompletas(inicio: string | null, fin: string): number {
   return Math.floor(dias / 7);
 }
 
+// El lunes de la semana en la que cae `ahora` (hora de Argentina): un domingo
+// a las 23:30 sigue siendo de la semana que termina.
+export function lunesDeSemana(ahora: Date): string {
+  const hoy = fechaDe(ahora);
+  return sumarDias(hoy, -((diaSemana(hoy) + 6) % 7));
+}
+
 // El lunes posterior a hoy (si hoy es lunes, el de la semana próxima) y los
 // seis días siguientes, sin los días en que la sucursal no abre.
 export function semanaSiguiente(

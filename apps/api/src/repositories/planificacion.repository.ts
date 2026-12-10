@@ -91,7 +91,7 @@ export interface PlanificacionRepository {
   contexto(
     tenant: TenantSucursal,
     semanaDesde: string,
-    db: Prisma.TransactionClient,
+    db?: Prisma.TransactionClient,
   ): Promise<ContextoPlanificacion>;
   // Turnos del empleado de hoy en adelante (`desde`, AAAA-MM-DD), solo de
   // planificaciones confirmadas, con el horario de su franja.
@@ -409,7 +409,7 @@ export const planificacionRepository: PlanificacionRepository = {
     }));
   },
 
-  async contexto({ restauranteId, sucursalId }, semanaDesde, db) {
+  async contexto({ restauranteId, sucursalId }, semanaDesde, db = prisma) {
     // En serie y con la transacción del llamador: una sola conexión.
     const horariosFilas = await db.franjaServicio.findMany({
       where: { sucursalId, activa: true, sucursal: { restauranteId } },

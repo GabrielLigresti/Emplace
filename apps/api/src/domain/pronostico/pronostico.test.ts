@@ -1,6 +1,7 @@
 import type { FranjaRef } from '@pgim/shared';
 import {
   ingresoEstimado,
+  lunesDeSemana,
   semanaSiguiente,
   semanasCompletas,
   servicioDeReserva,
@@ -64,6 +65,24 @@ describe('semanasCompletas', () => {
 
   it('sin reservas válidas no hay semanas', () => {
     expect(semanasCompletas(null, '2026-10-13')).toBe(0);
+  });
+});
+
+describe('lunesDeSemana', () => {
+  it('un miércoles es el lunes anterior', () => {
+    expect(lunesDeSemana(new Date('2026-11-11T15:00:00.000Z'))).toBe('2026-11-09');
+  });
+
+  it('un lunes es el mismo día', () => {
+    expect(lunesDeSemana(new Date('2026-11-09T15:00:00.000Z'))).toBe('2026-11-09');
+  });
+
+  it('un domingo es el lunes anterior', () => {
+    expect(lunesDeSemana(new Date('2026-11-15T15:00:00.000Z'))).toBe('2026-11-09');
+  });
+
+  it('un domingo a las 23:30 locales (ya lunes en UTC) sigue siendo de la semana que termina', () => {
+    expect(lunesDeSemana(new Date('2026-11-16T02:30:00.000Z'))).toBe('2026-11-09');
   });
 });
 
