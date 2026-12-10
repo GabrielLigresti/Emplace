@@ -3,6 +3,10 @@
 
 const MEDIA_NORMAL = 500;
 
+// Coeficientes de mayor a menor grado.
+const polinomio = (coeficientes: number[], x: number) =>
+  coeficientes.reduce((suma, c) => suma * x + c, 0);
+
 // Inversa de la normal estándar (Acklam), suficiente para redondear a enteros.
 function zNormal(p: number): number {
   const a = [
@@ -19,26 +23,12 @@ function zNormal(p: number): number {
   ];
   const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
   const bajo = 0.02425;
-  if (p < bajo) {
-    const q = Math.sqrt(-2 * Math.log(p));
-    return (
-      (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
-      ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
-    );
-  }
-  if (p > 1 - bajo) {
-    const q = Math.sqrt(-2 * Math.log(1 - p));
-    return (
-      -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
-      ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
-    );
-  }
+  const cola = (q: number) => polinomio(c, q) / polinomio([...d, 1], q);
+  if (p < bajo) return cola(Math.sqrt(-2 * Math.log(p)));
+  if (p > 1 - bajo) return -cola(Math.sqrt(-2 * Math.log(1 - p)));
   const q = p - 0.5;
   const r = q * q;
-  return (
-    ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) /
-    (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
-  );
+  return (polinomio(a, r) * q) / polinomio([...b, 1], r);
 }
 
 export class DistribucionDemanda {
