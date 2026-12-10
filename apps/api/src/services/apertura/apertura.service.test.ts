@@ -273,6 +273,7 @@ describe('aperturaService', () => {
         const fases = await fasesDe(repo, plan);
         const { filas, errorSemanal } = await fases.pronosticar({} as never);
         expect(errorSemanal).toBeNull();
+        expect(filas).toHaveLength(extra.horarios ? 0 : 7);
         for (const f of filas) {
           for (const n of [
             f.cubiertosReservados,

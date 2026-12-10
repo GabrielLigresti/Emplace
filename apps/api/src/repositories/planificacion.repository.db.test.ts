@@ -731,6 +731,34 @@ describe('planificación de turnos', () => {
   }
 
   describe('simulación semanal', () => {
+    it('una sucursal sin historial obtiene pronósticos, alertas y planificación', async () => {
+      await prisma.configuracionApertura.create({
+        data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },
+      });
+      // La reserva del escenario es de hoy: queda fuera de la ventana del pronóstico.
+      const servicio = createAperturaService(aperturaRepository, planificacionRepository);
+
+      const res = await servicio.obtenerAsistente(tenant, AHORA);
+
+      expect(res.semanasHistorial).toBe(0);
+      expect(res.planificacion.estado).toBe('BORRADOR');
+      expect(res.pronosticos).toHaveLength(14); // 7 días × 2 servicios
+      for (const p of res.pronosticos) {
+        expect(p.metodo).toBe('RESERVAS_Y_PATRON');
+        expect(p.errorSemanal).toBeNull();
+        expect(p.cubiertosEstimados).toBeGreaterThan(0);
+        expect(p.limiteInferior).toBeLessThanOrEqual(p.cubiertosEstimados);
+        expect(p.limiteSuperior).toBeGreaterThanOrEqual(p.cubiertosEstimados);
+      }
+      // Sin empleados, la dotación que pide el pronóstico queda como faltante.
+      expect(res.planificacion.alertas.some((a) => a.tipo === 'FALTANTE_PERSONAL')).toBe(true);
+      const guardado = await prisma.pronostico.findFirstOrThrow({
+        where: { sucursalId: e.sucursalId },
+      });
+      expect(guardado.cubiertosPersonal).toBeGreaterThanOrEqual(guardado.cubiertosEstimados);
+      expect(Number(guardado.desvio)).toBeGreaterThan(0);
+    });
+
     it('con 12 semanas de historial planifica en 10 segundos o menos', async () => {
       await prisma.configuracionApertura.create({
         data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },

@@ -161,6 +161,16 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
   const { pronosticos, semanaDesde, planificacion, franjas, diasCierre } = asistente;
   const [elegida, setElegida] = useState<string | null>(null);
 
+  if (franjas.length === 0) {
+    return (
+      <Vacio
+        icono={TrendingUp}
+        titulo="La sucursal no tiene servicios activos."
+        texto="Configurá los servicios de la sucursal para poder pronosticar la semana."
+      />
+    );
+  }
+
   if (pronosticos.length === 0) {
     return (
       <Vacio
