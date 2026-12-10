@@ -124,6 +124,8 @@ function cubiertosEnCurso(s: ServicioEnCurso): number {
 }
 
 export function serviciosEnCurso(s: SemanaEnCurso): ServicioVista[] {
+  // Sin confirmar, la API cuenta cero asignados: serían faltantes falsos en todos los servicios.
+  const confirmada = s.planificacion?.estado === 'CONFIRMADA';
   return s.servicios
     .filter((x) => abierto(s.diasCierre, x.fecha))
     .map((x) => {
@@ -131,9 +133,11 @@ export function serviciosEnCurso(s: SemanaEnCurso): ServicioVista[] {
       const nombresDe = (arq: Arquetipo) =>
         x.turnos.filter((t) => t.arquetipo === arq).map((t) => t.nombre);
       const personal = porVenir
-        ? x.personal.map((p) =>
-            personalVista(p.arquetipo, nombresDe(p.arquetipo), p.necesarios, p.asignados),
-          )
+        ? confirmada
+          ? x.personal.map((p) =>
+              personalVista(p.arquetipo, nombresDe(p.arquetipo), p.necesarios, p.asignados),
+            )
+          : []
         : (['MOZO', 'COCINERO'] as const)
             .filter((arq) => nombresDe(arq).length > 0)
             .map((arq) => personalVista(arq, nombresDe(arq), null, 0));
@@ -162,7 +166,7 @@ export function serviciosEnCurso(s: SemanaEnCurso): ServicioVista[] {
 
 const singular = (arq: Arquetipo) => (arq === 'MOZO' ? 'mozo' : 'cocinero');
 
-function pendienteDePersonal(s: ServicioVista, p: PersonalVista, conAsignar: boolean): Pendiente {
+function pendienteDePersonal(s: ServicioVista, p: PersonalVista): Pendiente {
   const necesarios = p.necesarios ?? 0;
   const hay = necesarios - p.falta;
   const que =
@@ -174,15 +178,12 @@ function pendienteDePersonal(s: ServicioVista, p: PersonalVista, conAsignar: boo
     titulo: `${que} en ${servicioConDia(s.fecha, s.franja)}`,
     detalle: `Hay ${hay} de ${necesarios}`,
     grave: true,
-    ...(conAsignar
-      ? { asignar: { fecha: s.fecha, franja: s.franja, arquetipo: p.arquetipo } }
-      : {}),
+    asignar: { fecha: s.fecha, franja: s.franja, arquetipo: p.arquetipo },
   };
 }
 
 function armarPendientes(
   servicios: ServicioVista[],
-  conAsignar: boolean,
   alertas: {
     tipo: 'STOCK' | 'MESAS';
     descripcion: string;
@@ -198,7 +199,7 @@ function armarPendientes(
         orden: ORDEN_TIPO.PERSONAL * 10 + ORDEN_ARQUETIPO[p.arquetipo],
         fecha: s.fecha,
         franja: s.franja,
-        pendiente: pendienteDePersonal(s, p, conAsignar),
+        pendiente: pendienteDePersonal(s, p),
       });
     }
   }
@@ -235,12 +236,10 @@ export function pendientesDeSiguiente(a: AsistenteApertura): Pendiente[] {
       },
     ];
   });
-  return armarPendientes(serviciosDeSiguiente(a), true, alertas);
+  return armarPendientes(serviciosDeSiguiente(a), alertas);
 }
 
 export function pendientesEnCurso(s: SemanaEnCurso): Pendiente[] {
-  // Con la semana sin confirmar nadie fue notificado: se muestran los faltantes, sin asignar.
-  const conAsignar = s.planificacion?.estado === 'CONFIRMADA';
   const alertas = s.faltantesStock.map((f) => ({
     tipo: 'STOCK' as const,
     descripcion: f.descripcion,
@@ -248,7 +247,7 @@ export function pendientesEnCurso(s: SemanaEnCurso): Pendiente[] {
     fecha: f.fecha,
     franja: f.franja,
   }));
-  return armarPendientes(serviciosEnCurso(s), conAsignar, alertas);
+  return armarPendientes(serviciosEnCurso(s), alertas);
 }
 
 // Servicios por venir con el personal completo, sobre el total de los por venir.

@@ -241,13 +241,14 @@ describe('semana en curso', () => {
     expect(serviciosEnCurso(s)[0]!.cubiertos).toBe(40);
   });
 
-  it('en borrador o sin planificación ningún pendiente trae asignar', () => {
+  it('en borrador o sin planificación no hay faltantes de personal ni para asignar', () => {
     const servicios = [
       servicio({ personal: [{ arquetipo: 'MOZO', necesarios: 3, asignados: 0 }] }),
     ];
     for (const planificacion of [{ id: 'p', estado: 'BORRADOR' as const }, null]) {
       const s = enCurso(servicios, { planificacion });
-      expect(pendientesEnCurso(s).every((p) => p.asignar === undefined)).toBe(true);
+      expect(pendientesEnCurso(s)).toEqual([]);
+      expect(serviciosEnCurso(s)[0]!.personal).toEqual([]);
     }
   });
 
