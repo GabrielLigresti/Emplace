@@ -1,7 +1,9 @@
 import {
   abreEl,
   type AsistenteApertura,
+  type CandidatosTurno,
   type ConfiguracionApertura,
+  type ConsultaLibres,
   type DemandaPlato,
   type FranjaRef,
   type PersonalServicio,
@@ -28,6 +30,7 @@ import {
 import { fechaDe, sumarDias } from '../../domain/franjas/franjas';
 import { estadoServicio } from '../../domain/semana-en-curso/semana-en-curso';
 import { estadoDePlanificacion } from '../../domain/planificacion/planificacion';
+import { empleadosLibres } from '../../domain/turnos/libres';
 import {
   asignacionGolosaBalanceada,
   calcularDotacion,
@@ -391,8 +394,35 @@ export function createAperturaService(
     };
   }
 
+  // Quién puede tomar un puesto de un servicio de esa semana. Solo lee: el
+  // dominio recibe los turnos propios (de la planificación guardada, en
+  // borrador o confirmada) porque el contexto solo trae los de otras sucursales.
+  async function empleadosLibresDe(
+    t: TenantSucursal,
+    consulta: ConsultaLibres,
+  ): Promise<CandidatosTurno> {
+    // Mediodía de Argentina: cae en la fecha pedida sea cual sea el huso del servidor.
+    const semanaDesde = lunesDeSemana(new Date(`${consulta.fecha}T12:00:00-03:00`));
+    const ctx = await plan.contexto(t, semanaDesde);
+    if (
+      !ctx.horarios.some((h) => h.id === consulta.franjaId) ||
+      !abreEl(ctx.diasCierre, consulta.fecha)
+    )
+      throw new AppError(404, 'El servicio no existe en esa fecha');
+    const guardada = await plan.deSemana(t, semanaDesde);
+    return empleadosLibres({
+      empleados: ctx.empleados,
+      turnos: guardada?.turnos ?? [],
+      servicio: { fecha: consulta.fecha, franjaId: consulta.franjaId },
+      arquetipo: consulta.arquetipo,
+      horas: new Map(ctx.horarios.map((h) => [h.id, horasDeFranja(h)])),
+    });
+  }
+
   return {
     semanaEnCurso,
+    empleadosLibres: (t: TenantSucursal, consulta: ConsultaLibres, _ahora: Date) =>
+      empleadosLibresDe(t, consulta),
 
     // Si la semana ya tiene planificación la devuelve sin recalcular; si no, la
     // crea. Una sucursal sin servicios o sin reservas también responde.

@@ -851,3 +851,83 @@ describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana
     ]);
   });
 });
+
+describe('aperturaService.empleadosLibres', () => {
+  const JUEVES = '2026-11-05';
+  const LUNES = '2026-11-02';
+  const horariosDos = [
+    { ...ALMUERZO, horaInicio: '12:00', horaFin: '16:00' },
+    { ...CENA, horaInicio: '20:00', horaFin: '00:00' },
+  ];
+  const empleado = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    nombre: `Mozo ${id}`,
+    arquetipo: 'MOZO' as const,
+    horasSemanalesMax: 48,
+    horasYaAsignadas: 0,
+    ocupado: new Set<string>(),
+    ...extra,
+  });
+  function armarLibres(
+    ctx: Record<string, unknown> = {},
+    guardada: Partial<PlanificacionSemana> | null = null,
+  ) {
+    const repo = repoFalso(contextoCon());
+    const plan = planFalso();
+    plan.contexto.mockResolvedValue({
+      horarios: horariosDos,
+      diasCierre: [],
+      recetas: new Map(),
+      existencias: new Map(),
+      conReceta: new Set<string>(),
+      capacidadMesas: [],
+      reservas: [],
+      empleados: [empleado('a'), empleado('b')],
+      ...ctx,
+    });
+    plan.deSemana.mockResolvedValue(guardada ? { ...PLAN, ...guardada } : null);
+    return { plan, servicio: armar(repo, plan).servicio };
+  }
+  const consulta = { fecha: JUEVES, franjaId: CENA.id, arquetipo: 'MOZO' as const };
+
+  it('lee la semana del lunes de la fecha y suma los turnos propios', async () => {
+    const turno = {
+      empleadoId: 'a',
+      nombre: 'Mozo a',
+      arquetipo: 'MOZO' as const,
+      fecha: JUEVES,
+      franja: ALMUERZO,
+    };
+    const { servicio, plan } = armarLibres({}, { turnos: [turno] });
+    const r = await servicio.empleadosLibres(T, consulta, AHORA);
+    expect(plan.contexto).toHaveBeenCalledWith(T, LUNES);
+    expect(plan.deSemana).toHaveBeenCalledWith(T, LUNES);
+    expect(r.libres.map((l) => [l.empleadoId, l.horas, l.otrosServiciosDelDia])).toEqual([
+      ['b', 0, []],
+      ['a', 4, ['Almuerzo']],
+    ]);
+  });
+
+  it('sin planificación guardada responde con los turnos de otras sucursales', async () => {
+    const { servicio } = armarLibres({ empleados: [empleado('a', { horasYaAsignadas: 48 })] });
+    expect(await servicio.empleadosLibres(T, consulta, AHORA)).toEqual({
+      libres: [],
+      ocupados: 0,
+      sinHoras: 1,
+    });
+  });
+
+  it('un servicio dado de baja responde 404', async () => {
+    const { servicio } = armarLibres();
+    await expect(
+      servicio.empleadosLibres(T, { ...consulta, franjaId: 'f-baja' }, AHORA),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('un día en que la sucursal no abre responde 404', async () => {
+    const { servicio } = armarLibres({ diasCierre: ['JUEVES'] });
+    await expect(servicio.empleadosLibres(T, consulta, AHORA)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+});

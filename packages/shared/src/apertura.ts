@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { emailSchema, passwordSchema } from './auth';
-import { nombreSchema } from './comun';
+import { fechaSchema, nombreSchema } from './comun';
 import type { Severidad } from './alerta';
 import type { Arquetipo } from './permisos';
 import { sucursalRegistroSchema, type DiaSemana, type FranjaRef } from './sucursal';
@@ -191,3 +191,25 @@ export interface MiTurno {
   horaInicio: string; // HH:mm
   horaFin: string; // HH:mm
 }
+
+// Quién puede cubrir un puesto de un servicio.
+export interface EmpleadoLibre {
+  empleadoId: string;
+  nombre: string;
+  horas: number; // ya asignadas esa semana, en todas las sucursales
+  horasMax: number;
+  otrosServiciosDelDia: string[]; // nombres de los otros servicios que ya tiene ese día acá
+}
+
+export interface CandidatosTurno {
+  libres: EmpleadoLibre[];
+  ocupados: number; // ya están en ese servicio, o en otra sucursal a esa hora
+  sinHoras: number; // no entran en su tope semanal
+}
+
+export const consultaLibresSchema = z.object({
+  fecha: fechaSchema,
+  franjaId: z.uuid(),
+  arquetipo: z.enum(['MOZO', 'COCINERO']),
+});
+export type ConsultaLibres = z.infer<typeof consultaLibresSchema>;

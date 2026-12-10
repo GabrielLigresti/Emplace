@@ -71,3 +71,11 @@ export function validarParams(schema: z.ZodType): RequestHandler {
     next();
   };
 }
+
+// Los parámetros de consulta (`?a=b`) se validan sin reescribir `req.query`.
+export function validarConsulta(schema: z.ZodType): RequestHandler {
+  return (req, _res, next) => {
+    schema.parse(req.query);
+    next();
+  };
+}
