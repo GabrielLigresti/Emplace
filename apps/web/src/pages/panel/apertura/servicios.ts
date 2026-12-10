@@ -371,3 +371,11 @@ export function servicioInicial(servicios: ServicioVista[], vista: VistaSemana):
     )?.clave ?? null
   );
 }
+
+// Qué pasa con la semana al guardar la configuración: la que viene sin confirmar se regenera a
+// mano; en el resto, el personal necesario se recalcula solo y los turnos asignados no cambian.
+export function textoConfiguracion(vista: VistaSemana, confirmada: boolean): string {
+  return vista === 'siguiente' && !confirmada
+    ? 'Para aplicar los cambios a la semana que viene, regenerala.'
+    : 'El personal necesario se vuelve a calcular con estos valores. Los turnos ya asignados no cambian.';
+}

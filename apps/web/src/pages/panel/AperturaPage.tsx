@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Check, RefreshCw, Settings2 } from 'lucide-react';
 import type { AsistenteApertura, SemanaEnCurso as SemanaEnCursoDatos } from '@pgim/shared';
@@ -11,15 +11,14 @@ import {
   EstadoCarga,
   Segmentado,
 } from '../../components/ui';
-import { api } from '../../lib/api';
 import { formatoPesosEnteros, sumarDias } from '../../lib/formato';
-import { useRecurso } from '../../lib/useRecurso';
 import { ModalConfiguracion } from './apertura/ModalConfiguracion';
 import { ModalConfirmar, ModalRegenerar } from './apertura/ModalesPlanificacion';
 import { BarraSemana, Cifra } from './apertura/GrillaServicios';
 import { SemanaEnCurso } from './apertura/SemanaEnCurso';
 import { SemanaSiguiente } from './apertura/SemanaSiguiente';
 import { diaMinuscula } from './apertura/semana';
+import { useSemana } from './apertura/useSemana';
 import {
   pendientesDeSiguiente,
   serviciosDeSiguiente,
@@ -33,11 +32,11 @@ type Vista = 'actual' | 'siguiente';
 export function AperturaPage() {
   const [params, setParams] = useSearchParams();
   const vista: Vista = params.get('semana') === 'actual' ? 'actual' : 'siguiente';
-  // Cada vista pide solo su recurso.
-  const siguiente = useRecurso<AsistenteApertura>(
+  // Cada vista pide solo su semana.
+  const siguiente = useSemana<AsistenteApertura>(
     vista === 'siguiente' ? '/apertura/pronostico' : null,
   );
-  const actual = useRecurso<SemanaEnCursoDatos>(
+  const actual = useSemana<SemanaEnCursoDatos>(
     vista === 'actual' ? '/apertura/semana-en-curso' : null,
   );
   const [configurando, setConfigurando] = useState(false);
@@ -46,13 +45,18 @@ export function AperturaPage() {
   const { sesion } = useSesion();
   const puedePlanificar = sesion?.permisos.includes('turno.planificar') ?? false;
   const [aviso, setAviso] = useState<string | null>(null);
-  // Lo último que se pidió a mano (confirmar, regenerar, asignar): tapa al recurso, que solo
-  // carga al abrir la vista.
-  const [nuevo, setNuevo] = useState<AsistenteApertura | null>(null);
-  const [reciente, setReciente] = useState<SemanaEnCursoDatos | null>(null);
 
-  const asistente = vista === 'siguiente' ? (nuevo ?? siguiente.datos) : null;
-  const semana = vista === 'actual' ? (reciente ?? actual.datos) : null;
+  // La vista también cambia desde el enlace del menú: los avisos y las ventanas de la otra
+  // vista no pasan a esta.
+  useEffect(() => {
+    setAviso(null);
+    setConfigurando(false);
+    setRegenerando(false);
+    setConfirmando(false);
+  }, [vista]);
+
+  const asistente = siguiente.datos;
+  const semana = actual.datos;
   const recurso = vista === 'siguiente' ? siguiente : actual;
 
   const desde = asistente?.semanaDesde ?? semana?.semanaDesde ?? null;
@@ -98,20 +102,6 @@ export function AperturaPage() {
 
   function cambiarVista(v: Vista) {
     setParams(v === 'actual' ? { semana: 'actual' } : {}, { replace: true });
-    setNuevo(null);
-    setReciente(null);
-    setAviso(null);
-  }
-
-  // Vuelve a pedir la semana de la vista sin pasar por «cargando», para que la pantalla no
-  // parpadee ni pierda el servicio elegido.
-  async function recargarSemana() {
-    try {
-      if (vista === 'siguiente') setNuevo(await api<AsistenteApertura>('/apertura/pronostico'));
-      else setReciente(await api<SemanaEnCursoDatos>('/apertura/semana-en-curso'));
-    } catch {
-      recurso.recargar();
-    }
   }
 
   // Otra sesión confirmó o regeneró la semana (409) o la planificación ya no
@@ -119,12 +109,8 @@ export function AperturaPage() {
   async function alCambiarLaSemana() {
     setConfirmando(false);
     setRegenerando(false);
-    try {
-      setNuevo(await api<AsistenteApertura>('/apertura/pronostico'));
-    } catch {
-      siguiente.recargar();
-    }
     setAviso('La semana cambió. Revisala antes de confirmar.');
+    await siguiente.recargar();
   }
 
   const selector = (
@@ -191,19 +177,39 @@ export function AperturaPage() {
           <Aviso tono="ok">{aviso}</Aviso>
         </div>
       )}
+      {/* Si falla una recarga con datos a la vista, la pantalla sigue y el error va arriba. */}
+      {recurso.datos && recurso.error && (
+        <div className="mb-3">
+          <Aviso
+            accion={
+              <Boton variante="tonal" onClick={() => void recurso.recargar()}>
+                Reintentar
+              </Boton>
+            }
+          >
+            {recurso.error}
+          </Aviso>
+        </div>
+      )}
       <div className="grid gap-4">
         {/* El selector no se desmonta al cambiar de semana: así conserva el foco con las flechas. */}
         <BarraSemana selector={selector}>{totales}</BarraSemana>
-        {!asistente && !semana && <EstadoCarga cargando={recurso.cargando} error={recurso.error} />}
+        {!asistente && !semana && (
+          <EstadoCarga
+            cargando={recurso.cargando}
+            error={recurso.error}
+            onReintentar={recurso.reintentar}
+          />
+        )}
         {asistente && (
           <SemanaSiguiente
             asistente={asistente}
             puedeRegenerar={editable}
             onRegenerar={() => setRegenerando(true)}
-            onRecargar={recargarSemana}
+            onRecargar={recurso.recargar}
           />
         )}
-        {semana && <SemanaEnCurso semana={semana} onRecargar={recargarSemana} />}
+        {semana && <SemanaEnCurso semana={semana} onRecargar={recurso.recargar} />}
       </div>
       {editable && plan && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface p-3 md:hidden">
@@ -222,7 +228,7 @@ export function AperturaPage() {
           onCerrar={() => setConfirmando(false)}
           onCambio={() => void alCambiarLaSemana()}
           onConfirmada={(datos) => {
-            setNuevo(datos);
+            siguiente.fijar(datos);
             setAviso('Turnos confirmados.');
             setConfirmando(false);
           }}
@@ -234,7 +240,7 @@ export function AperturaPage() {
           onCerrar={() => setRegenerando(false)}
           onCambio={() => void alCambiarLaSemana()}
           onRegenerado={(datos) => {
-            setNuevo(datos);
+            siguiente.fijar(datos);
             setAviso(null);
             setRegenerando(false);
           }}
@@ -242,13 +248,14 @@ export function AperturaPage() {
       )}
       {configurando && (
         <ModalConfiguracion
+          vista={vista}
           confirmada={confirmada}
           onCerrar={() => setConfigurando(false)}
           onGuardado={() => {
             setConfigurando(false);
-            // Los coeficientes (mozos, cocineros) no entran en el pronóstico: alcanza con
-            // avisar que se guardaron, y valen para la próxima planificación.
             setAviso('Configuración guardada.');
+            // El personal necesario depende de la configuración: se recalcula al guardar.
+            void recurso.recargar();
           }}
         />
       )}

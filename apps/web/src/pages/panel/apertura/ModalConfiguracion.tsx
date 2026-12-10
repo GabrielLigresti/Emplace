@@ -12,14 +12,17 @@ import {
 import { aNumero } from '../../../lib/formato';
 import { useGuardar } from '../../../lib/useGuardar';
 import { useRecurso } from '../../../lib/useRecurso';
+import { textoConfiguracion, type VistaSemana } from './servicios';
 
 type CampoConfiguracion = keyof ConfiguracionApertura;
 
 export function ModalConfiguracion({
+  vista,
   confirmada,
   onCerrar,
   onGuardado,
 }: {
+  vista: VistaSemana;
   confirmada: boolean;
   onCerrar(): void;
   onGuardado(): void;
@@ -30,6 +33,7 @@ export function ModalConfiguracion({
       <EstadoCarga cargando={config.cargando && !config.datos} error={config.error} />
       {config.datos && (
         <FormularioConfiguracion
+          vista={vista}
           confirmada={confirmada}
           inicial={config.datos}
           onCerrar={onCerrar}
@@ -41,11 +45,13 @@ export function ModalConfiguracion({
 }
 
 function FormularioConfiguracion({
+  vista,
   confirmada,
   inicial,
   onCerrar,
   onGuardado,
 }: {
+  vista: VistaSemana;
   confirmada: boolean;
   inicial: ConfiguracionApertura;
   onCerrar(): void;
@@ -83,11 +89,7 @@ function FormularioConfiguracion({
 
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-4">
-      {confirmada && (
-        <p className="text-sm text-meta">
-          Los cambios se aplican desde la próxima semana planificada; esta ya está confirmada.
-        </p>
-      )}
+      <p className="text-sm text-meta">{textoConfiguracion(vista, confirmada)}</p>
       <Campo
         etiqueta="Cubiertos que atiende un mozo por servicio"
         ayuda="Se usan para planificar los turnos"
