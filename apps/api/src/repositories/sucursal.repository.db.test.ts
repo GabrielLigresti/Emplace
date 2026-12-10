@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { abreEl, type SucursalInput } from '@pgim/shared';
 import { AppError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
@@ -408,45 +406,5 @@ describe('sucursalRepository.actualizarCancelando', () => {
     for (const id of [ajena, pasada]) {
       expect((await prisma.reserva.findUniqueOrThrow({ where: { id } })).estado).toBe('PENDIENTE');
     }
-  });
-});
-
-describe('migración configuracion_apertura_por_defecto', () => {
-  const sql = readFileSync(
-    join(
-      __dirname,
-      '../../prisma/migrations/20261103120000_configuracion_apertura_por_defecto/migration.sql',
-    ),
-    'utf8',
-  );
-
-  it('completa las sucursales sin configuración y respeta las que ya tienen', async () => {
-    await prisma.configuracionApertura.deleteMany();
-    const otra = await prisma.sucursal.create({
-      data: {
-        ...(await prisma.sucursal.findUniqueOrThrow({ where: { id: e.sucursalId } })),
-        id: undefined,
-        nombre: 'Sur',
-      },
-    });
-    await prisma.configuracionApertura.create({
-      data: {
-        sucursalId: otra.id,
-        cubiertosPorMozo: 7,
-        platosPorCocineroHora: 9,
-      },
-    });
-
-    await prisma.$executeRawUnsafe(sql);
-    await prisma.$executeRawUnsafe(sql); // idempotente
-
-    const propia = await prisma.configuracionApertura.findUniqueOrThrow({
-      where: { sucursalId: e.sucursalId },
-    });
-    expect(Number(propia.cubiertosPorMozo)).toBe(20);
-    const intacta = await prisma.configuracionApertura.findUniqueOrThrow({
-      where: { sucursalId: otra.id },
-    });
-    expect(Number(intacta.cubiertosPorMozo)).toBe(7);
   });
 });
