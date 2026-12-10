@@ -968,10 +968,9 @@ model BeneficioAplicado {
 // ─── DER 3: simulador de apertura y alertas ──────────────────────────────────
 
 model ConfiguracionApertura {
-  sucursalId             String  @id @map("sucursal_id") @db.Uuid
-  semanasHistoricoMinimo Int     @default(8) @map("semanas_historico_minimo")
-  cubiertosPorMozo       Decimal @map("cubiertos_por_mozo") @db.Decimal(10, 4)
-  platosPorCocineroHora  Decimal @map("platos_por_cocinero_hora") @db.Decimal(10, 4)
+  sucursalId            String  @id @map("sucursal_id") @db.Uuid
+  cubiertosPorMozo      Decimal @map("cubiertos_por_mozo") @db.Decimal(10, 4)
+  platosPorCocineroHora Decimal @map("platos_por_cocinero_hora") @db.Decimal(10, 4)
 
   sucursal Sucursal @relation(fields: [sucursalId], references: [id])
 
@@ -1008,7 +1007,6 @@ model Pronostico {
   // Desvío estándar de los cubiertos, para el margen de stock.
   desvio              Decimal          @default(0) @db.Decimal(10, 4)
   ingresoEstimado     Decimal          @map("ingreso_estimado") @db.Decimal(12, 2)
-  errorMape           Decimal?         @map("error_mape") @db.Decimal(5, 2)
   // Null si el historial no alcanza para medirlo.
   errorSemanal        Decimal?         @map("error_semanal") @db.Decimal(5, 2)
   metodo              MetodoPronostico
