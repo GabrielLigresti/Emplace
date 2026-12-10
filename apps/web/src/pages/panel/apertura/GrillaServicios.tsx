@@ -69,7 +69,7 @@ export function faltantesDe(s: ServicioVista): Faltante[] {
   for (const p of s.personal.filter((x) => x.falta > 0)) {
     filas.push({ tono: 'bad', texto: textoFaltante(p.arquetipo, p.falta) });
   }
-  if (s.faltaStock) filas.push({ tono: 'warn', texto: 'Falta stock' });
+  if (s.faltaStock) filas.push({ tono: 'warn', texto: 'Revisar stock' });
   if (s.faltanMesas) filas.push({ tono: 'warn', texto: 'Faltan mesas' });
   return filas;
 }

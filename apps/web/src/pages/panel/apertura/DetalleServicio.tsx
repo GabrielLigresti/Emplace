@@ -66,8 +66,8 @@ function Cifras({ s }: { s: ServicioVista }) {
               </b>
             </Linea>
           )}
-          {s.faltaStock && <Aviso>Falta stock para este servicio.</Aviso>}
-          {s.faltanMesas && <Aviso>Faltan mesas para este servicio.</Aviso>}
+          {s.faltaStock && <Aviso tono="warn">Revisá el stock de este servicio.</Aviso>}
+          {s.faltanMesas && <Aviso tono="warn">Faltan mesas para este servicio.</Aviso>}
         </>
       )}
     </div>
