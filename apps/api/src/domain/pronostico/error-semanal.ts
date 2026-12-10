@@ -17,7 +17,7 @@ const lunesDe = (fecha: string) => sumarDias(fecha, -((diaSemana(fecha) + 6) % 7
 
 // Las reservas tal como estaban en el corte `t`: lo anterior es historial; lo
 // posterior solo entra si ya estaba tomado y, si se canceló, después del corte.
-function fotoA(reservas: ReservaPronostico[], t: Date): ReservaPronostico[] {
+export function fotoA(reservas: ReservaPronostico[], t: Date): ReservaPronostico[] {
   const foto: ReservaPronostico[] = [];
   for (const r of reservas) {
     if (r.inicio.getTime() < t.getTime()) {
