@@ -363,7 +363,11 @@ export const reservaRepository: ReservaRepository = {
   async cambiarEstado(alcance, id, desde, hacia, motivoCancelacion, db = prisma) {
     const { count } = await db.reserva.updateMany({
       where: { id, estado: desde, ...filtroDeAlcance(alcance) },
-      data: { estado: hacia, ...(motivoCancelacion !== undefined && { motivoCancelacion }) },
+      data: {
+        estado: hacia,
+        ...(hacia === 'CANCELADA' && { canceladaEn: new Date() }),
+        ...(motivoCancelacion !== undefined && { motivoCancelacion }),
+      },
     });
     return count === 1;
   },

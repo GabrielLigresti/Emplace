@@ -264,6 +264,7 @@ describe('sucursalRepository.actualizarCancelando', () => {
       estado: 'CANCELADA',
       motivoCancelacion: 'El local cierra ese día',
     });
+    expect(fila.canceladaEn).not.toBeNull();
   });
 
   it('si una cancelación falla revierte la sucursal y las demás reservas', async () => {

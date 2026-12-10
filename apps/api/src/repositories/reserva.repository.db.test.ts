@@ -328,6 +328,50 @@ describe('reservaRepository: sucursal reservable, cierre y motivo de cancelació
     ).toBeNull();
   });
 
+  it('crear deja la fecha de creación', async () => {
+    const mesa = await prisma.mesa.findFirstOrThrow({ where: { sucursalId: e.sucursalId } });
+    const fila = await reservaRepository.crear(
+      {
+        sucursalId: e.sucursalId,
+        mesaId: mesa.id,
+        comensalId: e.comensalId,
+        inicio: new Date('2030-01-02T23:00:00.000Z'),
+        cantidadPersonas: 2,
+        modoAsignacion: 'MANUAL',
+      },
+      () => {},
+    );
+    const guardada = await prisma.reserva.findUniqueOrThrow({ where: { id: fila!.id } });
+    expect(guardada.creadaEn).not.toBeNull();
+    expect(guardada.canceladaEn).toBeNull();
+  });
+
+  it('cambiarEstado deja la fecha de cancelación solo al cancelar', async () => {
+    const alcance = { restauranteId: e.restauranteId, sucursalId: e.sucursalId };
+    const leer = (id: string) => prisma.reserva.findUniqueOrThrow({ where: { id } });
+
+    const cancelada = await reservar('PENDIENTE', '2030-01-02T23:00:00.000Z');
+    expect(
+      await reservaRepository.cambiarEstado(alcance, cancelada, 'PENDIENTE', 'CANCELADA'),
+    ).toBe(true);
+    expect((await leer(cancelada)).canceladaEn).not.toBeNull();
+
+    const activada = await reservar('PENDIENTE', '2030-01-03T23:00:00.000Z');
+    expect(await reservaRepository.cambiarEstado(alcance, activada, 'PENDIENTE', 'ACTIVA')).toBe(
+      true,
+    );
+    expect((await leer(activada)).canceladaEn).toBeNull();
+  });
+
+  it('cambiarEstado no deja la fecha de cancelación si el estado de origen no coincide', async () => {
+    const alcance = { restauranteId: e.restauranteId, sucursalId: e.sucursalId };
+    const id = await reservar('ACTIVA', '2030-01-02T23:00:00.000Z');
+    expect(await reservaRepository.cambiarEstado(alcance, id, 'PENDIENTE', 'CANCELADA')).toBe(
+      false,
+    );
+    expect((await prisma.reserva.findUniqueOrThrow({ where: { id } })).canceladaEn).toBeNull();
+  });
+
   it('pendientesFuturas trae solo las PENDIENTE desde la fecha, de esa sucursal y restaurante', async () => {
     const antes = await reservar('PENDIENTE', '2030-01-01T23:00:00.000Z');
     const despues = await reservar('PENDIENTE', '2030-01-05T23:00:00.000Z');
