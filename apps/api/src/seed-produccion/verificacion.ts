@@ -513,7 +513,9 @@ export async function verificar(db: PrismaClient, hoy: string): Promise<string[]
   return [
     ...errores,
     ...(pronosticosFuera > 0
-      ? [`Hay ${pronosticosFuera} pronósticos fuera de la semana en curso y la siguiente (${lunesProximo})`]
+      ? [
+          `Hay ${pronosticosFuera} pronósticos fuera de la semana en curso y la siguiente (${lunesProximo})`,
+        ]
       : []),
   ];
 }

@@ -41,10 +41,7 @@ export interface IntervaloOcupado {
 }
 
 // Minutos absolutos de un servicio; si termina a la medianoche o después, pasa al día siguiente.
-function intervaloDe(
-  fecha: string,
-  h: { horaInicio: string; horaFin: string },
-): IntervaloOcupado {
+function intervaloDe(fecha: string, h: { horaInicio: string; horaFin: string }): IntervaloOcupado {
   const inicio = fechaAMs(fecha) / 60_000 + minutosInicio(h.horaInicio);
   const duracion = horasDeFranja(h) * 60;
   return { inicio, fin: inicio + duracion };
