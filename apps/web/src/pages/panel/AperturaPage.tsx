@@ -1,13 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import {
-  Check,
-  CircleHelp,
-  RefreshCw,
-  Settings2,
-  TrendingUp,
-  TriangleAlert,
-  type LucideIcon,
-} from 'lucide-react';
+import { Check, RefreshCw, Settings2, TrendingUp } from 'lucide-react';
 import {
   ETIQUETA_METODO_PRONOSTICO,
   configuracionAperturaSchema,
@@ -23,7 +15,6 @@ import {
   Boton,
   Campo,
   Estado,
-  Etiqueta,
   EncabezadoPagina,
   EstadoCarga,
   Kpi,
@@ -33,7 +24,6 @@ import {
   claseInput,
   propsDecimal,
 } from '../../components/ui';
-import type { Tono } from '../../lib/estados';
 import { ApiError, api } from '../../lib/api';
 import { aNumero, formatoPesosEnteros, sumarDias } from '../../lib/formato';
 import { useGuardar } from '../../lib/useGuardar';
@@ -45,19 +35,6 @@ import { clave, diaCorto, diaLargo, diaMinuscula } from './apertura/semana';
 
 const cubiertos = (n: number) => `${n} ${n === 1 ? 'cubierto' : 'cubiertos'}`;
 const porciones = (n: number) => `${n} ${n === 1 ? 'porción' : 'porciones'}`;
-
-interface Confianza {
-  texto: string;
-  tono: Tono;
-  icono: LucideIcon;
-}
-
-// Cuánto confiar en el pronóstico según el error medido sobre el historial.
-function confianza(error: number): Confianza {
-  if (error <= 15) return { texto: 'Confiable', tono: 'ok', icono: Check };
-  if (error <= 25) return { texto: 'Aceptable', tono: 'acento', icono: CircleHelp };
-  return { texto: 'Orientativo', tono: 'warn', icono: TriangleAlert };
-}
 
 // Pronóstico de la semana siguiente de la sucursal de trabajo (CU-09).
 export function AperturaPage() {
@@ -71,11 +48,10 @@ export function AperturaPage() {
   const [nuevo, setNuevo] = useState<AsistenteApertura | null>(null);
   const asistente = nuevo ?? recurso.datos;
 
-  const suficiente = asistente?.progreso.suficiente ?? false;
   const fin = asistente ? sumarDias(asistente.semanaDesde, 6) : null;
   const plan = asistente?.planificacion ?? null;
   // Con la semana confirmada la pantalla queda en modo lectura.
-  const editable = puedePlanificar && suficiente && plan?.estado !== 'CONFIRMADA';
+  const editable = puedePlanificar && plan?.estado !== 'CONFIRMADA';
   const confirmada = plan?.estado === 'CONFIRMADA';
 
   // Otra sesión confirmó o regeneró la semana (409) o la planificación ya no
@@ -102,7 +78,7 @@ export function AperturaPage() {
         }
         accion={
           <div className="flex flex-wrap items-center gap-2">
-            {plan && suficiente && <Estado entidad="planificacion" valor={plan.estado} />}
+            {plan && <Estado entidad="planificacion" valor={plan.estado} />}
             <Boton variante="secundario" onClick={() => setConfigurando(true)}>
               <Settings2 aria-hidden className="size-4" />
               Configuración
@@ -131,8 +107,7 @@ export function AperturaPage() {
           <Aviso tono="ok">{aviso}</Aviso>
         </div>
       )}
-      {asistente && !suficiente && !plan && <Progreso asistente={asistente} />}
-      {asistente && (suficiente || plan) && <Pronostico asistente={asistente} />}
+      {asistente && <Pronostico asistente={asistente} />}
       {editable && plan && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface p-3 md:hidden">
           <Boton densidad="comensal" className="w-full" onClick={() => setConfirmando(true)}>
@@ -170,56 +145,15 @@ export function AperturaPage() {
         <ModalConfiguracion
           confirmada={confirmada}
           onCerrar={() => setConfigurando(false)}
-          onGuardado={(minimoCambio) => {
+          onGuardado={() => {
             setConfigurando(false);
-            // Solo el mínimo de semanas cambia el pronóstico vigente: los
-            // coeficientes (mozos, cocineros) no entran en él, así que alcanza con
-            // confirmar. Si el mínimo cambió se pide el pronóstico de nuevo (el
-            // servidor genera la semana si ya alcanza el historial) y el aviso
-            // depende del resultado.
+            // Los coeficientes (mozos, cocineros) no entran en el pronóstico: alcanza con
+            // avisar que se guardaron, y valen para la próxima planificación.
             setAviso('Configuración guardada.');
-            if (!minimoCambio) return;
-            api<AsistenteApertura>('/apertura/pronostico')
-              .then((datos) => {
-                setNuevo(datos);
-                if (!datos.progreso.suficiente) {
-                  setAviso(
-                    'Configuración guardada. Todavía no hay historial suficiente para pronosticar.',
-                  );
-                }
-              })
-              .catch(() => recurso.recargar());
           }}
         />
       )}
     </section>
-  );
-}
-
-function Progreso({ asistente }: { asistente: AsistenteApertura }) {
-  const { semanas, minimo } = asistente.progreso;
-  const faltan = Math.max(minimo - semanas, 0);
-  const porcentaje = Math.min(100, Math.round((semanas / minimo) * 100));
-  return (
-    <Panel className="mx-auto grid max-w-xl justify-items-center gap-4 py-8 text-center">
-      <p className="text-2xl font-semibold tracking-tight text-ink tabular-nums">
-        {semanas} de {minimo} semanas
-      </p>
-      <div
-        role="progressbar"
-        aria-label="Semanas de historial"
-        aria-valuenow={Math.min(semanas, minimo)}
-        aria-valuemin={0}
-        aria-valuemax={minimo}
-        className="h-2 w-full max-w-sm overflow-hidden rounded-full bg-panel"
-      >
-        <div className="h-full rounded-full bg-accent" style={{ width: `${porcentaje}%` }} />
-      </div>
-      <p className="max-w-md text-sm text-meta">
-        {faltan === 1 ? 'Falta 1 semana' : `Faltan ${faltan} semanas`} de reservas atendidas para
-        pronosticar la demanda. Se cuentan desde la primera reserva con la cuenta cerrada.
-      </p>
-    </Panel>
   );
 }
 
@@ -340,20 +274,10 @@ function Pronostico({ asistente }: { asistente: AsistenteApertura }) {
               {franjas.map((franja) => {
                 const p = pronosticos.find((x) => x.franja.id === franja.id);
                 if (!p) return null;
-                const c = confianza(p.errorMape);
                 return (
                   <li key={franja.id} className="grid gap-0.5 text-sm">
-                    <div className="flex items-center justify-between gap-2 sm:justify-start">
-                      <span className="font-medium text-ink">{franja.nombre}</span>
-                      <Etiqueta tono={c.tono}>
-                        <c.icono aria-hidden className="size-3.5" strokeWidth={2.4} />
-                        {c.texto}
-                      </Etiqueta>
-                    </div>
-                    <span className="text-meta">
-                      {ETIQUETA_METODO_PRONOSTICO[p.metodo]} · Error del pronóstico{' '}
-                      {Math.round(p.errorMape)} %
-                    </span>
+                    <span className="font-medium text-ink">{franja.nombre}</span>
+                    <span className="text-meta">{ETIQUETA_METODO_PRONOSTICO[p.metodo]}</span>
                   </li>
                 );
               })}
@@ -504,7 +428,7 @@ function ModalRegenerar({
   return (
     <Modal titulo="¿Regenerar la semana?" onCerrar={onCerrar} ancho="max-w-md">
       <p className="text-sm text-text">
-        Se vuelve a calcular el pronóstico con el historial y la configuración actuales, y se
+        Se vuelve a calcular el pronóstico con las reservas y la configuración actuales, y se
         rehacen los turnos y las alertas de la semana. Lo que había quedado guardado se reemplaza.
       </p>
       <div className="mt-3">
@@ -596,7 +520,7 @@ function ModalConfiguracion({
 }: {
   confirmada: boolean;
   onCerrar(): void;
-  onGuardado(minimoCambio: boolean): void;
+  onGuardado(): void;
 }) {
   const config = useRecurso<ConfiguracionApertura>('/apertura/configuracion');
   return (
@@ -623,10 +547,9 @@ function FormularioConfiguracion({
   confirmada: boolean;
   inicial: ConfiguracionApertura;
   onCerrar(): void;
-  onGuardado(minimoCambio: boolean): void;
+  onGuardado(): void;
 }) {
   const [valores, setValores] = useState({
-    semanasHistoricoMinimo: String(inicial.semanasHistoricoMinimo),
     cubiertosPorMozo: String(inicial.cubiertosPorMozo),
     platosPorCocineroHora: String(inicial.platosPorCocineroHora),
   });
@@ -639,7 +562,6 @@ function FormularioConfiguracion({
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const resultado = configuracionAperturaSchema.safeParse({
-      semanasHistoricoMinimo: aNumero(valores.semanasHistoricoMinimo),
       cubiertosPorMozo: aNumero(valores.cubiertosPorMozo),
       platosPorCocineroHora: aNumero(valores.platosPorCocineroHora),
     });
@@ -647,14 +569,14 @@ function FormularioConfiguracion({
       const nuevos: Partial<Record<CampoConfiguracion, string>> = {};
       for (const issue of resultado.error.issues) {
         const campo = issue.path[0] as CampoConfiguracion;
-        nuevos[campo] ??= mensaje(campo, aNumero(valores[campo]), issue.message);
+        nuevos[campo] ??= mensaje(aNumero(valores[campo]), issue.message);
       }
       setErrores(nuevos);
       return;
     }
     setErrores({});
     const r = await enviar('/apertura/configuracion', 'PUT', resultado.data);
-    if (r) onGuardado(resultado.data.semanasHistoricoMinimo !== inicial.semanasHistoricoMinimo);
+    if (r) onGuardado();
   }
 
   return (
@@ -664,18 +586,6 @@ function FormularioConfiguracion({
           Los cambios se aplican desde la próxima semana planificada; esta ya está confirmada.
         </p>
       )}
-      <Campo
-        etiqueta="Semanas mínimas de historial"
-        ayuda="Entre 5 y 52. Con menos semanas de reservas atendidas no se pronostica."
-        error={errores.semanasHistoricoMinimo}
-      >
-        <input
-          {...propsDecimal}
-          value={valores.semanasHistoricoMinimo}
-          onChange={cambiar('semanasHistoricoMinimo')}
-          className={claseInput}
-        />
-      </Campo>
       <Campo
         etiqueta="Cubiertos que atiende un mozo por servicio"
         ayuda="Se usan para planificar los turnos"
@@ -714,8 +624,7 @@ function FormularioConfiguracion({
 }
 
 // Los mensajes de zod para números vacíos o inválidos no están pensados para la pantalla.
-function mensaje(campo: CampoConfiguracion, valor: number, original: string): string {
+function mensaje(valor: number, original: string): string {
   if (Number.isNaN(valor)) return 'Ingresá un número';
-  if (campo === 'semanasHistoricoMinimo') return 'Ingresá un número entero entre 5 y 52';
   return original.includes('mayor que 0') ? original : 'Ingresá un número mayor que 0 y hasta 999';
 }

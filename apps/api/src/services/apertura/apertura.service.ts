@@ -3,15 +3,16 @@ import {
   type AsistenteApertura,
   type ConfiguracionApertura,
   type PlanificacionSemana,
-  type ProgresoDatos,
 } from '@pgim/shared';
 import { busEventos, type BusEventos } from '../../domain/eventos/eventos';
 import { horasDeFranja } from '../../domain/capacidad/capacidad';
+import { errorSemanal } from '../../domain/pronostico/error-semanal';
 import {
-  pronosticarSemana,
-  servicioDeReserva,
-  type HistorialVentas,
-} from '../../domain/pronostico/pronostico';
+  pronosticarPorReservas,
+  semanasHistorial,
+  type ContextoPronostico,
+} from '../../domain/pronostico/por-reservas';
+import { semanaSiguiente, servicioDeReserva } from '../../domain/pronostico/pronostico';
 import { estadoDePlanificacion } from '../../domain/planificacion/planificacion';
 import {
   asignacionGolosaBalanceada,
@@ -56,16 +57,18 @@ export function createAperturaService(
 
   // Las dos fases corren dentro del lock del repositorio y con su transacción:
   // no reutilizan la lectura de afuera (pudo cambiar mientras se esperaba el
-  // lock). Deja el progreso fresco en `ultimo` para armar la respuesta.
+  // lock). Deja el contexto fresco en `ultimo` para armar la respuesta.
   function fasesDe(t: TenantSucursal, semanaDesde: string, ahora: Date) {
-    const ultimo: { progreso?: ProgresoDatos } = {};
+    const ultimo: { contexto?: ContextoPronostico } = {};
     const fases: FasesPlanificacion = {
       async pronosticar(tx) {
-        const config = await configuracionDe(t, tx);
-        const historial = await repo.historial(t.restauranteId, t.sucursalId, tx);
-        const { filas, progreso } = pronosticarSemana(historial, config, ahora);
-        ultimo.progreso = progreso;
-        return { suficiente: progreso.suficiente, filas };
+        const contexto = await repo.contextoPronostico(t.restauranteId, t.sucursalId, ahora, tx);
+        ultimo.contexto = contexto;
+        const { fechas } = semanaSiguiente(ahora, contexto.diasCierre);
+        return {
+          filas: pronosticarPorReservas(contexto, fechas, ahora),
+          errorSemanal: errorSemanal(contexto, ahora),
+        };
       },
 
       async planificar(tx, todos) {
@@ -113,22 +116,21 @@ export function createAperturaService(
     return { fases, ultimo };
   }
 
-  // Responde con el progreso recalculado dentro del lock, si se llegó a calcular.
+  // Arma la respuesta con la planificación ya guardada. El contexto que se
+  // recalculó dentro del lock, si lo hubo, manda sobre el de afuera.
   async function responder(
     t: TenantSucursal,
     semanaDesde: string,
-    progresoAfuera: ProgresoDatos,
-    historial: Pick<HistorialVentas, 'horarios' | 'diasCierre'>,
-    fresco?: ProgresoDatos,
+    ahora: Date,
+    contextoAfuera: ContextoPronostico,
+    fresco?: ContextoPronostico,
     existente?: PlanificacionSemana | null,
   ): Promise<AsistenteApertura> {
-    const progreso = fresco ?? progresoAfuera;
-    const franjas = [...historial.horarios]
+    const contexto = fresco ?? contextoAfuera;
+    const franjas = [...contexto.horarios]
       .sort((a, b) => a.orden - b.orden)
       .map(({ id, nombre, orden }) => ({ id, nombre, orden }));
-    const diasCierre = historial.diasCierre;
-    if (!progreso.suficiente && !existente)
-      return { semanaDesde, progreso, pronosticos: [], planificacion: null, franjas, diasCierre };
+    const diasCierre = contexto.diasCierre;
     // Si se cerró un día después de generar la semana, lo guardado de ese día no cuenta.
     const abre = <X extends { fecha: string | null }>(x: X) =>
       !x.fecha || abreEl(diasCierre, x.fecha);
@@ -136,50 +138,55 @@ export function createAperturaService(
       await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde)
     ).filter(abre);
     const guardada = existente ?? (await plan.deSemana(t, semanaDesde));
-    const planificacion = guardada && {
+    if (!guardada) throw new AppError(500, 'No se pudo generar la planificación de la semana');
+    const planificacion = {
       ...guardada,
       alertas: guardada.alertas.filter(abre),
       turnos: guardada.turnos.filter(abre),
       dotacion: guardada.dotacion.filter(abre),
     };
-    return { semanaDesde, progreso, pronosticos, planificacion, franjas, diasCierre };
+    const reservasNuevas = await repo.contarReservasNuevas(
+      t,
+      semanaDesde,
+      new Date(guardada.generadaEn),
+    );
+    return {
+      semanaDesde,
+      semanasHistorial: semanasHistorial(contexto, ahora),
+      reservasNuevas,
+      pronosticos,
+      planificacion,
+      franjas,
+      diasCierre,
+    };
   }
 
   return {
-    // Si el historial no alcanza devuelve el progreso sin escribir (E1). Si la
-    // semana ya tiene planificación la devuelve sin recalcular; si no, la crea.
+    // Si la semana ya tiene planificación la devuelve sin recalcular; si no, la
+    // crea. Una sucursal sin servicios o sin reservas también responde.
     async obtenerAsistente(t: TenantSucursal, ahora: Date): Promise<AsistenteApertura> {
-      const config = await configuracionDe(t);
-      const historial = await repo.historial(t.restauranteId, t.sucursalId);
-      const { semanaDesde, progreso } = pronosticarSemana(historial, config, ahora);
-
-      // Una semana ya planificada se devuelve aunque el historial ya no alcance
-      // (los datos de la semana quedaron guardados).
+      await configuracionDe(t);
+      const { desde: semanaDesde } = semanaSiguiente(ahora);
+      const contexto = await repo.contextoPronostico(t.restauranteId, t.sucursalId, ahora);
       const existente = await plan.deSemana(t, semanaDesde);
-      if (existente) return responder(t, semanaDesde, progreso, historial, undefined, existente);
-      if (!progreso.suficiente) return responder(t, semanaDesde, progreso, historial);
+      if (existente) return responder(t, semanaDesde, ahora, contexto, undefined, existente);
 
       const { fases, ultimo } = fasesDe(t, semanaDesde, ahora);
       await plan.planificar(t, semanaDesde, fases);
-      return responder(t, semanaDesde, progreso, historial, ultimo.progreso);
+      return responder(t, semanaDesde, ahora, contexto, ultimo.contexto);
     },
 
-    // Una semana confirmada se rechaza con 409 aunque el historial ya no alcance
-    // (y de nuevo dentro del lock). Con historial insuficiente no escribe y
-    // responde como el GET: el progreso, o la planificación en borrador si la hay.
+    // Una semana confirmada se rechaza con 409 (y de nuevo dentro del lock).
     async regenerar(t: TenantSucursal, ahora: Date): Promise<AsistenteApertura> {
-      const config = await configuracionDe(t);
-      const historial = await repo.historial(t.restauranteId, t.sucursalId);
-      const { semanaDesde, progreso } = pronosticarSemana(historial, config, ahora);
+      await configuracionDe(t);
+      const { desde: semanaDesde } = semanaSiguiente(ahora);
+      const contexto = await repo.contextoPronostico(t.restauranteId, t.sucursalId, ahora);
       const existente = await plan.deSemana(t, semanaDesde);
       if (existente) estadoDePlanificacion(existente.estado).regenerar();
-      if (!progreso.suficiente) {
-        return responder(t, semanaDesde, progreso, historial, undefined, existente);
-      }
 
       const { fases, ultimo } = fasesDe(t, semanaDesde, ahora);
       await plan.reemplazarYPlanificar(t, semanaDesde, fases);
-      return responder(t, semanaDesde, progreso, historial, ultimo.progreso);
+      return responder(t, semanaDesde, ahora, contexto, ultimo.contexto);
     },
 
     // El aviso a la sucursal sale apenas se hace el commit, antes de releer la

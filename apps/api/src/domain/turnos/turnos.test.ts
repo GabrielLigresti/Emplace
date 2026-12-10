@@ -7,7 +7,7 @@ import {
   type EmpleadoAsignable,
 } from './turnos';
 
-const config = { semanasHistoricoMinimo: 8, cubiertosPorMozo: 20, platosPorCocineroHora: 12 };
+const config = { cubiertosPorMozo: 20, platosPorCocineroHora: 12 };
 const ALMUERZO: FranjaRef = { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0 };
 const CENA: FranjaRef = { id: 'f-cena', nombre: 'Cena', orden: 1 };
 const MERIENDA: FranjaRef = { id: 'f-merienda', nombre: 'Merienda', orden: 2 };

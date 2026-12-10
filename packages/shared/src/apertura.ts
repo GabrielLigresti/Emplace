@@ -22,7 +22,6 @@ export const ETIQUETA_METODO_PRONOSTICO: Record<MetodoPronostico, string> = {
 };
 
 export const CONFIGURACION_APERTURA_POR_DEFECTO = {
-  semanasHistoricoMinimo: 8,
   cubiertosPorMozo: 20,
   platosPorCocineroHora: 12,
 } as const;
@@ -30,7 +29,6 @@ export const CONFIGURACION_APERTURA_POR_DEFECTO = {
 const coeficienteSchema = z.number().gt(0, 'Tiene que ser mayor que 0').max(999);
 
 export const configuracionAperturaSchema = z.object({
-  semanasHistoricoMinimo: z.number().int().min(5).max(52),
   cubiertosPorMozo: coeficienteSchema,
   platosPorCocineroHora: coeficienteSchema,
 });
@@ -56,21 +54,17 @@ export const registroRestauranteSchema = z.object({
 
 export type RegistroRestaurante = z.infer<typeof registroRestauranteSchema>;
 
-export interface ProgresoDatos {
-  semanas: number;
-  minimo: number;
-  suficiente: boolean;
-}
-
 export interface PronosticoFranja {
   fecha: string; // AAAA-MM-DD
   franja: FranjaRef;
+  cubiertosReservados: number;
   cubiertosEstimados: number;
   limiteInferior: number;
   limiteSuperior: number;
   ingresoEstimado: number;
   metodo: MetodoPronostico;
-  errorMape: number;
+  // Error del total semanal en %; null si todavía no hay historial para medirlo.
+  errorSemanal: number | null;
   demanda: { itemMenuId: string; nombre: string; cantidad: number }[];
 }
 
@@ -121,13 +115,15 @@ export interface PlanificacionSemana {
 
 export interface AsistenteApertura {
   semanaDesde: string; // AAAA-MM-DD
-  progreso: ProgresoDatos;
+  // Semanas completas de historial propio de la sucursal.
+  semanasHistorial: number;
+  // Reservas vigentes de la semana tomadas después de generar la planificación.
+  reservasNuevas: number;
   pronosticos: PronosticoFranja[];
   // Servicios activos por orden, y días sin servicio: la grilla los muestra como "Cerrado".
   franjas: FranjaRef[];
   diasCierre: DiaSemana[];
-  // null si el historial no alcanza todavía.
-  planificacion: PlanificacionSemana | null;
+  planificacion: PlanificacionSemana;
 }
 
 // Un turno confirmado del empleado, con el horario de su franja en la sucursal.

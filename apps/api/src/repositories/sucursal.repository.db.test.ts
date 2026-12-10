@@ -53,7 +53,6 @@ describe('sucursalRepository.crear', () => {
     const config = await prisma.configuracionApertura.findUniqueOrThrow({
       where: { sucursalId: sucursal.id },
     });
-    expect(config.semanasHistoricoMinimo).toBe(8);
     expect(Number(config.cubiertosPorMozo)).toBe(20);
     expect(Number(config.platosPorCocineroHora)).toBe(12);
   });
@@ -433,7 +432,6 @@ describe('migración configuracion_apertura_por_defecto', () => {
     await prisma.configuracionApertura.create({
       data: {
         sucursalId: otra.id,
-        semanasHistoricoMinimo: 10,
         cubiertosPorMozo: 7,
         platosPorCocineroHora: 9,
       },
@@ -445,7 +443,6 @@ describe('migración configuracion_apertura_por_defecto', () => {
     const propia = await prisma.configuracionApertura.findUniqueOrThrow({
       where: { sucursalId: e.sucursalId },
     });
-    expect(propia.semanasHistoricoMinimo).toBe(8);
     expect(Number(propia.cubiertosPorMozo)).toBe(20);
     const intacta = await prisma.configuracionApertura.findUniqueOrThrow({
       where: { sucursalId: otra.id },

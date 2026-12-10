@@ -17,12 +17,8 @@ import {
   type Referencia,
 } from '@pgim/shared';
 import { capacidadDeFranja, horasDeFranja } from '../../domain/capacidad/capacidad';
-import { diaOperativoDe, fechaDe, sumarDias } from '../../domain/franjas/franjas';
-import {
-  progresoDatos,
-  semanaSiguiente,
-  servicioDeReserva,
-} from '../../domain/pronostico/pronostico';
+import { diaOperativoDe, sumarDias } from '../../domain/franjas/franjas';
+import { semanaSiguiente, servicioDeReserva } from '../../domain/pronostico/pronostico';
 import { AppError } from '../../lib/errors';
 import {
   aperturaRepository,
@@ -112,39 +108,24 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
     };
   }
 
+  // Suma lo ya guardado de la semana siguiente: no calcula ni escribe nada.
   async function proyeccion(
     ctx: ContextoMetricas,
     seleccion: Referencia[],
+    cierreDe: (id: string) => DiaSemana[],
     ahora: Date,
   ): Promise<Metricas['proyeccion']> {
     const { desde: semanaDesde } = semanaSiguiente(ahora);
-    const ayer = sumarDias(fechaDe(ahora), -1);
     let total = 0;
-    const excluidas: Metricas['proyeccion']['excluidas'] = [];
     const sinPronostico: string[] = [];
     for (const s of seleccion) {
-      const config = await apertura.obtenerConfiguracion(ctx.restauranteId, s.id);
-      if (!config) continue;
-      const historial = await apertura.historial(ctx.restauranteId, s.id);
-      let inicio: string | null = null;
-      for (const r of historial.reservas) {
-        const servicio = servicioDeReserva(r.inicio, historial.horarios);
-        if (servicio && servicio.fecha <= ayer && (inicio === null || servicio.fecha < inicio)) {
-          inicio = servicio.fecha;
-        }
-      }
-      const progreso = progresoDatos(inicio, ayer, config.semanasHistoricoMinimo);
-      if (!progreso.suficiente) {
-        excluidas.push({ sucursal: s.nombre, semanas: progreso.semanas, minimo: progreso.minimo });
-        continue;
-      }
       const filas = await apertura.pronosticosDeSemana(ctx.restauranteId, s.id, semanaDesde);
       // Un pronóstico viejo de un día que la sucursal ya no abre no suma.
-      const abiertas = filas.filter((f) => abreEl(historial.diasCierre, f.fecha));
+      const abiertas = filas.filter((f) => abreEl(cierreDe(s.id), f.fecha));
       if (abiertas.length === 0) sinPronostico.push(s.nombre);
       for (const f of abiertas) total += aCentavos(f.ingresoEstimado);
     }
-    return { total: deCentavos(total), semanaDesde, excluidas, sinPronostico };
+    return { total: deCentavos(total), semanaDesde, sinPronostico };
   }
 
   // Todo lo que depende del período: resumen, ventas por día, platos y merma.
@@ -285,7 +266,7 @@ export function createMetricaService(repo: MetricaRepository, apertura: Apertura
         porSucursal,
         platos: actual.platos,
         merma: { porMotivo: actual.mermaPorMotivo },
-        proyeccion: await proyeccion(ctx, seleccion, ahora),
+        proyeccion: await proyeccion(ctx, seleccion, cierreDe, ahora),
       };
     },
   };

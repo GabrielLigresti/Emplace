@@ -20,7 +20,8 @@ jest.mock('../repositories/apertura.repository', () => ({
   aperturaRepository: {
     obtenerConfiguracion: jest.fn().mockResolvedValue(null),
     pronosticosDeSemana: jest.fn().mockResolvedValue([]),
-    historial: jest.fn(),
+    contextoPronostico: jest.fn(),
+    contarReservasNuevas: jest.fn(),
   },
 }));
 

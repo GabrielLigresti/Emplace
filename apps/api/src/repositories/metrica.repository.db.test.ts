@@ -439,23 +439,9 @@ describe('métricas (CU-19)', () => {
   });
 
   describe('proyección de ingresos', () => {
-    it('suma las sucursales con historial suficiente y excluye a las que no llegan al mínimo', async () => {
+    it('suma lo guardado de la semana siguiente y marca las sucursales sin pronóstico', async () => {
       const palermo = await sucursalNueva('Palermo');
       const belgrano = await sucursalNueva('Belgrano');
-      for (const id of [e.sucursalId, palermo.id, belgrano.id]) {
-        await prisma.configuracionApertura.create({
-          data: {
-            sucursalId: id,
-            semanasHistoricoMinimo: id === e.sucursalId ? 8 : 2,
-            cubiertosPorMozo: 20,
-            platosPorCocineroHora: 12,
-          },
-        });
-      }
-      // Centro: 4 semanas de 8 (no llega). Palermo y Belgrano: más de 2.
-      await reservaFinalizada(e.sucursalId, '2026-10-02T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
-      await reservaFinalizada(palermo.id, '2026-09-01T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
-      await reservaFinalizada(belgrano.id, '2026-09-01T15:00:00Z', 4, 'FINALIZADA', 'CERRADA');
       const fila = (sucursalId: string, franjaId: string, fecha: string, ingreso: number) => ({
         sucursalId,
         fechaServicio: new Date(`${fecha}T00:00:00Z`),
@@ -464,8 +450,7 @@ describe('métricas (CU-19)', () => {
         limiteInferior: 8,
         limiteSuperior: 12,
         ingresoEstimado: ingreso,
-        errorMape: 10,
-        metodo: 'NAIVE_ESTACIONAL' as const,
+        metodo: 'RESERVAS_Y_PATRON' as const,
       });
       await prisma.pronostico.createMany({
         data: [
@@ -486,9 +471,8 @@ describe('métricas (CU-19)', () => {
       });
       expect(alcance.etiquetaTotal).toBe('Mis sucursales');
       expect(proyeccion).toEqual({
-        total: 3000.3,
+        total: 12999.3,
         semanaDesde: '2026-11-09',
-        excluidas: [{ sucursal: 'Centro', semanas: 4, minimo: 8 }],
         sinPronostico: ['Belgrano'],
       });
     });

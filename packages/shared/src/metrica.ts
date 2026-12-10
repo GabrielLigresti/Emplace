@@ -118,7 +118,6 @@ export interface Metricas {
   proyeccion: {
     total: number;
     semanaDesde: string;
-    excluidas: { sucursal: string; semanas: number; minimo: number }[];
     sinPronostico: string[];
   };
 }

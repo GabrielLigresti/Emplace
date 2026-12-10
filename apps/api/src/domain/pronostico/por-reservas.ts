@@ -13,7 +13,7 @@ import {
   diaSemana,
   diasEntre,
   ingresoEstimado,
-  progresoDatos,
+  semanasCompletas,
   servicioDeReserva,
   type HorarioServicioDatos,
   type ItemPronostico,
@@ -165,9 +165,12 @@ const media = (serie: Observacion[]) =>
   serie.length === 0 ? 0 : serie.reduce((s, o) => s + o.valor, 0) / serie.length;
 
 // Semanas completas de historial propio, desde la primera fecha con datos.
-export function semanasHistorial(c: ContextoPronostico, ahora: Date): number {
+export function semanasHistorial(
+  c: Pick<ContextoPronostico, 'reservas' | 'horarios' | 'diasCierre'>,
+  ahora: Date,
+): number {
   const h = armarHistoria(c.reservas, c.horarios, c.diasCierre, fechaDe(ahora));
-  return progresoDatos(h.inicio, h.fin, 0).semanas;
+  return semanasCompletas(h.inicio, h.fin);
 }
 
 // --- Valores iniciales --------------------------------------------------
