@@ -13,6 +13,8 @@ import {
   serviciosCubiertos,
   serviciosDeSiguiente,
   serviciosEnCurso,
+  servicioInicial,
+  type ServicioVista,
 } from './servicios';
 
 const ALMUERZO = { id: 'f1', nombre: 'Almuerzo', orden: 1 };
@@ -283,5 +285,47 @@ describe('serviciosCubiertos', () => {
     });
     a.personal = [personal({ franja: ALMUERZO, necesarios: 2, asignados: 2 }), personal({})];
     expect(serviciosCubiertos(serviciosDeSiguiente(a))).toEqual({ cubiertos: 1, total: 2 });
+  });
+});
+
+describe('servicioInicial', () => {
+  const servicio = (k: string, over: Partial<ServicioVista> = {}): ServicioVista => ({
+    clave: k,
+    fecha: VIERNES,
+    franja: CENA,
+    estado: 'POR_VENIR',
+    cubiertos: 10,
+    limiteInferior: null,
+    limiteSuperior: null,
+    reservados: 0,
+    previsto: null,
+    ingreso: null,
+    demanda: [],
+    personal: [],
+    faltaStock: false,
+    faltanMesas: false,
+    ...over,
+  });
+  const conFalta = { arquetipo: 'MOZO' as const, nombres: [], necesarios: 2, falta: 1 };
+
+  it('elige primero el servicio con faltante de personal', () => {
+    const lista = [servicio('a', { cubiertos: 50 }), servicio('b', { personal: [conFalta] })];
+    expect(servicioInicial(lista, 'siguiente')).toBe('b');
+    expect(servicioInicial(lista, 'actual')).toBe('b');
+  });
+
+  it('sin faltantes, la semana que viene elige el de más cubiertos', () => {
+    const lista = [servicio('a', { cubiertos: 20 }), servicio('b', { cubiertos: 35 })];
+    expect(servicioInicial(lista, 'siguiente')).toBe('b');
+  });
+
+  it('esta semana elige el primero por venir, si no el en curso, si no el último', () => {
+    const t = (k: string) => servicio(k, { estado: 'TERMINADO' });
+    expect(
+      servicioInicial([t('a'), servicio('b', { estado: 'EN_CURSO' }), servicio('c')], 'actual'),
+    ).toBe('c');
+    expect(servicioInicial([t('a'), servicio('b', { estado: 'EN_CURSO' })], 'actual')).toBe('b');
+    expect(servicioInicial([t('a'), t('b')], 'actual')).toBe('b');
+    expect(servicioInicial([], 'actual')).toBeNull();
   });
 });

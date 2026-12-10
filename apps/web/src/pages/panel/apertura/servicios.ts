@@ -261,3 +261,29 @@ export function serviciosCubiertos(servicios: ServicioVista[]): {
     total: porVenir.length,
   };
 }
+
+// Servicio que queda elegido al abrir la pantalla: el primero con faltante de personal; si no
+// hay, el de más cubiertos en la semana que viene, y en esta semana el primero por venir, si
+// no el que está en curso, si no el último.
+export function servicioInicial(
+  servicios: ServicioVista[],
+  vista: 'siguiente' | 'actual',
+): string | null {
+  const conFalta = servicios.find((s) => s.personal.some((p) => p.falta > 0));
+  if (conFalta) return conFalta.clave;
+  if (vista === 'siguiente') {
+    return (
+      servicios.reduce<ServicioVista | null>(
+        (mayor, s) => (!mayor || s.cubiertos > mayor.cubiertos ? s : mayor),
+        null,
+      )?.clave ?? null
+    );
+  }
+  return (
+    (
+      servicios.find((s) => s.estado === 'POR_VENIR') ??
+      servicios.find((s) => s.estado === 'EN_CURSO') ??
+      servicios[servicios.length - 1]
+    )?.clave ?? null
+  );
+}
