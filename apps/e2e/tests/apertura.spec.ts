@@ -16,16 +16,22 @@ const PLAN = `(SELECT p.id FROM planificacion_turnos p JOIN sucursal s ON s.id =
   WHERE s.nombre = 'Centro' AND p.estado = 'BORRADOR' ORDER BY p.semana_desde DESC LIMIT 1)`;
 
 // Idempotente: sin copia no hace nada, así que también limpia lo que dejó una corrida
-// cortada a la mitad.
+// cortada a la mitad. Si la seed del global-setup ya borró la planificación (o sus empleados o
+// franjas), solo reinserta lo que todavía tiene a qué colgarse; el DROP va siempre.
 function restaurar() {
   ejecutarSql(`
     DO $$ BEGIN
       IF to_regclass('e2e_apertura_plan') IS NOT NULL THEN
-        DELETE FROM turno WHERE planificacion_id IN (SELECT id FROM e2e_apertura_plan);
-        INSERT INTO turno SELECT * FROM e2e_apertura_turno;
-        DELETE FROM alerta
-          WHERE tipo = 'FALTANTE_PERSONAL' AND planificacion_id IN (SELECT id FROM e2e_apertura_plan);
-        INSERT INTO alerta SELECT * FROM e2e_apertura_alerta;
+        IF EXISTS (SELECT 1 FROM planificacion_turnos WHERE id IN (SELECT id FROM e2e_apertura_plan)) THEN
+          DELETE FROM turno WHERE planificacion_id IN (SELECT id FROM e2e_apertura_plan);
+          INSERT INTO turno SELECT * FROM e2e_apertura_turno t
+            WHERE EXISTS (SELECT 1 FROM empleado e WHERE e.usuario_id = t.empleado_id)
+              AND EXISTS (SELECT 1 FROM franja_servicio f WHERE f.id = t.franja_id);
+          DELETE FROM alerta
+            WHERE tipo = 'FALTANTE_PERSONAL' AND planificacion_id IN (SELECT id FROM e2e_apertura_plan);
+          INSERT INTO alerta SELECT * FROM e2e_apertura_alerta a
+            WHERE a.franja_id IS NULL OR EXISTS (SELECT 1 FROM franja_servicio f WHERE f.id = a.franja_id);
+        END IF;
         DROP TABLE e2e_apertura_turno, e2e_apertura_alerta, e2e_apertura_plan;
       END IF;
     END $$;
@@ -110,6 +116,9 @@ test('el gerente ve la semana que viene, pasa a la semana en curso y cubre un fa
     await fila.getByRole('button', { name: 'Asignar mozo' }).click();
     const modal = gerente.getByRole('dialog');
     await expect(modal.getByRole('radio').first()).toBeVisible();
+    // Nadie viene preseleccionado: el botón espera a que se elija.
+    await expect(modal.getByRole('button', { name: 'Asignar mozo' })).toBeDisabled();
+    await modal.getByRole('radio').first().check();
     await modal.getByRole('button', { name: 'Asignar mozo' }).click();
 
     await expect(gerente.getByText(/quedó en /).first()).toBeVisible();
