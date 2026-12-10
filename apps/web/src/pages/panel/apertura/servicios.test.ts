@@ -1,0 +1,286 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  AlertaSimulador,
+  AsistenteApertura,
+  PersonalServicio,
+  PronosticoFranja,
+  SemanaEnCurso,
+  ServicioEnCurso,
+} from '@pgim/shared';
+import {
+  pendientesDeSiguiente,
+  pendientesEnCurso,
+  serviciosCubiertos,
+  serviciosDeSiguiente,
+  serviciosEnCurso,
+} from './servicios';
+
+const ALMUERZO = { id: 'f1', nombre: 'Almuerzo', orden: 1 };
+const CENA = { id: 'f2', nombre: 'Cena', orden: 2 };
+const VIERNES = '2026-12-11';
+
+const pronostico = (fecha: string, franja = CENA): PronosticoFranja => ({
+  fecha,
+  franja,
+  cubiertosReservados: 10,
+  cubiertosEstimados: 40,
+  limiteInferior: 30,
+  limiteSuperior: 50,
+  ingresoEstimado: 100000,
+  metodo: 'RESERVAS_Y_PATRON',
+  errorSemanal: null,
+  demanda: [],
+});
+
+const personal = (p: Partial<PersonalServicio>): PersonalServicio => ({
+  fecha: VIERNES,
+  franja: CENA,
+  arquetipo: 'MOZO',
+  necesarios: 3,
+  asignados: 2,
+  ...p,
+});
+
+function siguiente(over: Partial<AsistenteApertura> = {}): AsistenteApertura {
+  return {
+    semanaDesde: '2026-12-07',
+    semanasHistorial: 8,
+    reservasNuevas: 0,
+    pronosticos: [pronostico(VIERNES)],
+    franjas: [ALMUERZO, CENA],
+    diasCierre: [],
+    planificacion: {
+      id: 'p',
+      estado: 'BORRADOR',
+      semanaDesde: '2026-12-07',
+      generadaEn: '2026-12-06T10:00:00Z',
+      confirmadaEn: null,
+      turnos: [
+        { fecha: VIERNES, franja: CENA, empleadoId: 'e1', nombre: 'Ana', arquetipo: 'MOZO' },
+      ],
+      alertas: [],
+      dotacion: [],
+    },
+    personal: [personal({})],
+    ...over,
+  };
+}
+
+const servicio = (over: Partial<ServicioEnCurso>): ServicioEnCurso => ({
+  fecha: VIERNES,
+  franja: CENA,
+  estado: 'POR_VENIR',
+  atendidos: 0,
+  reservados: 0,
+  estimado: 40,
+  limiteInferior: 30,
+  limiteSuperior: 50,
+  previsto: 35,
+  ingresoEstimado: 90000,
+  demanda: [],
+  turnos: [],
+  personal: [],
+  ...over,
+});
+
+function enCurso(servicios: ServicioEnCurso[], over: Partial<SemanaEnCurso> = {}): SemanaEnCurso {
+  return {
+    semanaDesde: '2026-12-07',
+    franjas: [ALMUERZO, CENA],
+    diasCierre: [],
+    servicios,
+    planificacion: { id: 'p', estado: 'CONFIRMADA' },
+    faltantesStock: [],
+    ...over,
+  };
+}
+
+const alerta = (tipo: AlertaSimulador['tipo'], descripcion: string): AlertaSimulador => ({
+  id: descripcion,
+  tipo,
+  severidad: 'CRITICA',
+  descripcion,
+  fecha: VIERNES,
+  franja: CENA,
+  arquetipo: null,
+  cantidad: null,
+});
+
+describe('semana que viene', () => {
+  it('mozos 3 necesarios y 2 asignados: falta 1 y pendiente con asignar', () => {
+    const a = siguiente();
+    const [s] = serviciosDeSiguiente(a);
+    expect(s!.estado).toBe('POR_VENIR');
+    expect(s!.cubiertos).toBe(40);
+    expect(s!.reservados).toBe(10);
+    expect(s!.personal).toEqual([{ arquetipo: 'MOZO', nombres: ['Ana'], necesarios: 3, falta: 1 }]);
+    expect(pendientesDeSiguiente(a)).toEqual([
+      {
+        tipo: 'PERSONAL',
+        titulo: 'Falta 1 mozo en la cena del viernes 11',
+        detalle: 'Hay 2 de 3',
+        grave: true,
+        asignar: { fecha: VIERNES, franja: CENA, arquetipo: 'MOZO' },
+      },
+    ]);
+  });
+
+  it('faltan 2 cocineros, con el artículo del almuerzo', () => {
+    const a = siguiente({
+      pronosticos: [pronostico(VIERNES, ALMUERZO)],
+      personal: [
+        personal({ franja: ALMUERZO, arquetipo: 'COCINERO', necesarios: 3, asignados: 1 }),
+      ],
+    });
+    expect(pendientesDeSiguiente(a)[0]!.titulo).toBe(
+      'Faltan 2 cocineros en el almuerzo del viernes 11',
+    );
+  });
+
+  it('confirmada, sin alertas y con personal incompleto: pendiente con asignar', () => {
+    const a = siguiente();
+    a.planificacion.estado = 'CONFIRMADA';
+    const p = pendientesDeSiguiente(a);
+    expect(p).toHaveLength(1);
+    expect(p[0]!.asignar).toBeDefined();
+  });
+
+  it('con más asignados que necesarios la falta es 0 y no hay pendiente', () => {
+    const a = siguiente({ personal: [personal({ necesarios: 1, asignados: 3 })] });
+    expect(serviciosDeSiguiente(a)[0]!.personal[0]!.falta).toBe(0);
+    expect(pendientesDeSiguiente(a)).toEqual([]);
+  });
+
+  it('marca stock y mesas desde las alertas guardadas', () => {
+    const a = siguiente({ personal: [] });
+    a.planificacion.alertas = [
+      alerta('FALTANTE_STOCK_PREVISTO', 'Falta harina'),
+      alerta('CAPACIDAD_MESAS', 'No alcanzan las mesas'),
+    ];
+    const [s] = serviciosDeSiguiente(a);
+    expect(s!.faltaStock).toBe(true);
+    expect(s!.faltanMesas).toBe(true);
+    expect(pendientesDeSiguiente(a).map((p) => p.tipo)).toEqual(['STOCK', 'MESAS']);
+  });
+
+  it('las alertas guardadas de personal no cuentan', () => {
+    const a = siguiente({ personal: [] });
+    a.planificacion.alertas = [alerta('FALTANTE_PERSONAL', 'Falta personal')];
+    expect(pendientesDeSiguiente(a)).toEqual([]);
+  });
+
+  it('día de cierre: no genera servicio', () => {
+    const a = siguiente({ diasCierre: ['VIERNES'] });
+    expect(serviciosDeSiguiente(a)).toEqual([]);
+    expect(pendientesDeSiguiente(a)).toEqual([]);
+  });
+
+  it('ordena el personal primero, después fecha y orden del servicio', () => {
+    const a = siguiente({
+      pronosticos: [pronostico(VIERNES, CENA), pronostico('2026-12-10', CENA)],
+      personal: [personal({}), personal({ fecha: '2026-12-10' })],
+    });
+    a.planificacion.alertas = [
+      { ...alerta('FALTANTE_STOCK_PREVISTO', 'Falta harina'), fecha: '2026-12-10' },
+    ];
+    expect(pendientesDeSiguiente(a).map((p) => p.tipo)).toEqual(['PERSONAL', 'PERSONAL', 'STOCK']);
+    expect(pendientesDeSiguiente(a)[0]!.titulo).toContain('jueves 10');
+  });
+});
+
+describe('semana en curso', () => {
+  it('en curso: atendidos más reservados y sin faltantes de personal', () => {
+    const [s] = serviciosEnCurso(
+      enCurso([
+        servicio({
+          estado: 'EN_CURSO',
+          atendidos: 2,
+          reservados: 4,
+          estimado: null,
+          limiteInferior: null,
+          limiteSuperior: null,
+          ingresoEstimado: null,
+          turnos: [{ empleadoId: 'e1', nombre: 'Ana', arquetipo: 'MOZO' }],
+        }),
+      ]),
+    );
+    expect(s!.cubiertos).toBe(6);
+    expect(s!.personal).toEqual([
+      { arquetipo: 'MOZO', nombres: ['Ana'], necesarios: null, falta: 0 },
+    ]);
+  });
+
+  it('terminado: nombres, necesarios null y falta 0', () => {
+    const [s] = serviciosEnCurso(
+      enCurso([
+        servicio({
+          estado: 'TERMINADO',
+          atendidos: 30,
+          estimado: null,
+          turnos: [{ empleadoId: 'e2', nombre: 'Beto', arquetipo: 'COCINERO' }],
+        }),
+      ]),
+    );
+    expect(s!.cubiertos).toBe(30);
+    expect(s!.previsto).toBe(35);
+    expect(s!.personal).toEqual([
+      { arquetipo: 'COCINERO', nombres: ['Beto'], necesarios: null, falta: 0 },
+    ]);
+  });
+
+  it('por venir confirmada con personal incompleto: pendiente con asignar', () => {
+    const s = enCurso([
+      servicio({
+        turnos: [{ empleadoId: 'e1', nombre: 'Ana', arquetipo: 'MOZO' }],
+        personal: [{ arquetipo: 'MOZO', necesarios: 3, asignados: 2 }],
+      }),
+    ]);
+    const p = pendientesEnCurso(s);
+    expect(p).toHaveLength(1);
+    expect(p[0]!.asignar).toEqual({ fecha: VIERNES, franja: CENA, arquetipo: 'MOZO' });
+    expect(serviciosEnCurso(s)[0]!.cubiertos).toBe(40);
+  });
+
+  it('en borrador o sin planificación ningún pendiente trae asignar', () => {
+    const servicios = [
+      servicio({ personal: [{ arquetipo: 'MOZO', necesarios: 3, asignados: 0 }] }),
+    ];
+    for (const planificacion of [{ id: 'p', estado: 'BORRADOR' as const }, null]) {
+      const s = enCurso(servicios, { planificacion });
+      expect(pendientesEnCurso(s).every((p) => p.asignar === undefined)).toBe(true);
+    }
+  });
+
+  it('stock sale de faltantesStock', () => {
+    const s = enCurso([servicio({})], {
+      faltantesStock: [
+        { descripcion: 'Falta aceite', severidad: 'ADVERTENCIA', fecha: VIERNES, franja: CENA },
+      ],
+    });
+    expect(serviciosEnCurso(s)[0]!.faltaStock).toBe(true);
+    const p = pendientesEnCurso(s);
+    expect(p).toEqual([{ tipo: 'STOCK', titulo: 'Falta aceite', detalle: null, grave: false }]);
+  });
+
+  it('domingo con la cena en curso y nada por venir', () => {
+    const s = enCurso([
+      servicio({ fecha: '2026-12-13', estado: 'EN_CURSO', atendidos: 5, estimado: null }),
+    ]);
+    expect(pendientesEnCurso(s)).toEqual([]);
+    expect(serviciosCubiertos(serviciosEnCurso(s))).toEqual({ cubiertos: 0, total: 0 });
+  });
+
+  it('día de cierre: no genera servicio', () => {
+    expect(serviciosEnCurso(enCurso([servicio({})], { diasCierre: ['VIERNES'] }))).toEqual([]);
+  });
+});
+
+describe('serviciosCubiertos', () => {
+  it('cuenta solo los por venir', () => {
+    const a = siguiente({
+      pronosticos: [pronostico(VIERNES, ALMUERZO), pronostico(VIERNES, CENA)],
+    });
+    a.personal = [personal({ franja: ALMUERZO, necesarios: 2, asignados: 2 }), personal({})];
+    expect(serviciosCubiertos(serviciosDeSiguiente(a))).toEqual({ cubiertos: 1, total: 2 });
+  });
+});
