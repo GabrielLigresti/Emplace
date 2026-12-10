@@ -225,6 +225,7 @@ export function AperturaPage() {
           plan={plan}
           servicios={serviciosDeSiguiente(asistente)}
           pendientes={pendientesDeSiguiente(asistente)}
+          reservasNuevas={asistente.reservasNuevas}
           onCerrar={() => setConfirmando(false)}
           onCambio={() => void alCambiarLaSemana()}
           onConfirmada={(datos) => {

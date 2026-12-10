@@ -6,6 +6,7 @@ import type {
   FranjaRef,
   SemanaEnCurso,
   ServicioEnCurso,
+  TurnoPlanificado,
 } from '@pgim/shared';
 import { abreEl } from '@pgim/shared';
 import { clave, nombreDia } from './semana';
@@ -36,6 +37,9 @@ export interface ServicioVista {
   personal: PersonalVista[];
   faltaStock: boolean;
   faltanMesas: boolean;
+  // false si la API no informa el personal (semana en curso sin confirmar): `personal` va vacío
+  // porque no se sabe, no porque no haga falta.
+  personalConocido: boolean;
 }
 
 export interface Pendiente {
@@ -80,6 +84,9 @@ function personalVista(
   };
 }
 
+// Un puesto sin necesarios ni asignados no se muestra.
+const pideGente = (necesarios: number, asignados: number) => necesarios > 0 || asignados > 0;
+
 const porArquetipo = (a: PersonalVista, b: PersonalVista) =>
   ORDEN_ARQUETIPO[a.arquetipo] - ORDEN_ARQUETIPO[b.arquetipo];
 
@@ -108,11 +115,12 @@ export function serviciosDeSiguiente(a: AsistenteApertura): ServicioVista[] {
         ingreso: p.ingresoEstimado,
         demanda: p.demanda,
         personal: a.personal
-          .filter((x) => clave(x) === k)
+          .filter((x) => clave(x) === k && pideGente(x.necesarios, x.asignados))
           .map((x) => personalVista(x.arquetipo, nombresDe(x.arquetipo), x.necesarios, x.asignados))
           .sort(porArquetipo),
         faltaStock: delServicio('FALTANTE_STOCK_PREVISTO'),
         faltanMesas: delServicio('CAPACIDAD_MESAS'),
+        personalConocido: true,
       };
     })
     .sort(porServicio);
@@ -134,9 +142,11 @@ export function serviciosEnCurso(s: SemanaEnCurso): ServicioVista[] {
         x.turnos.filter((t) => t.arquetipo === arq).map((t) => t.nombre);
       const personal = porVenir
         ? confirmada
-          ? x.personal.map((p) =>
-              personalVista(p.arquetipo, nombresDe(p.arquetipo), p.necesarios, p.asignados),
-            )
+          ? x.personal
+              .filter((p) => pideGente(p.necesarios, p.asignados))
+              .map((p) =>
+                personalVista(p.arquetipo, nombresDe(p.arquetipo), p.necesarios, p.asignados),
+              )
           : []
         : (['MOZO', 'COCINERO'] as const)
             .filter((arq) => nombresDe(arq).length > 0)
@@ -159,12 +169,30 @@ export function serviciosEnCurso(s: SemanaEnCurso): ServicioVista[] {
         ),
         // La API de la semana en curso no informa las mesas.
         faltanMesas: false,
+        personalConocido: !porVenir || confirmada,
       };
     })
     .sort(porServicio);
 }
 
 export const singular = (arq: Arquetipo) => (arq === 'MOZO' ? 'mozo' : 'cocinero');
+
+// Cuánta gente hay para un puesto que necesita personal: con ninguno, se dice con todas las letras.
+export function textoHay(necesarios: number, hay: number): string {
+  if (hay > 0) return `Hay ${hay} de ${necesarios}`;
+  return `${necesarios === 1 ? 'Hace' : 'Hacen'} falta ${necesarios} y no hay ninguno`;
+}
+
+// Lo que dice la celda de un puesto con faltante; el detalle y los pendientes dan la cantidad.
+export function textoFaltante(arquetipo: Arquetipo, falta: number): string {
+  return falta === 1 ? `Falta ${singular(arquetipo)}` : `Faltan ${falta} ${singular(arquetipo)}s`;
+}
+
+export function textoReservados(reservados: number): string {
+  return reservados === 0
+    ? 'Sin reservas'
+    : `${reservados} ${reservados === 1 ? 'reservado' : 'reservados'}`;
+}
 
 function pendienteDePersonal(s: ServicioVista, p: PersonalVista): Pendiente {
   const necesarios = p.necesarios ?? 0;
@@ -176,7 +204,7 @@ function pendienteDePersonal(s: ServicioVista, p: PersonalVista): Pendiente {
   return {
     tipo: 'PERSONAL',
     titulo: `${que} en ${servicioConDia(s.fecha, s.franja)}`,
-    detalle: `Hay ${hay} de ${necesarios}`,
+    detalle: textoHay(necesarios, hay),
     grave: true,
     asignar: { fecha: s.fecha, franja: s.franja, arquetipo: p.arquetipo },
   };
@@ -294,17 +322,63 @@ export function lineaPersonalCompleto({
   return `${cuales} el personal completo${stock}`;
 }
 
+export interface PersonaDelResumen {
+  empleadoId: string;
+  nombre: string;
+  turnos: number;
+  texto: string;
+}
+
+// Quiénes trabajan en la planificación y cuántos turnos tiene cada uno: de más a menos turnos y,
+// a igual cantidad, por nombre.
+export function resumenPorPersona(turnos: TurnoPlanificado[]): {
+  mozos: PersonaDelResumen[];
+  cocineros: PersonaDelResumen[];
+} {
+  const porRol = (arq: Arquetipo): PersonaDelResumen[] => {
+    const cuenta = new Map<string, PersonaDelResumen>();
+    for (const t of turnos.filter((x) => x.arquetipo === arq)) {
+      const p = cuenta.get(t.empleadoId) ?? {
+        empleadoId: t.empleadoId,
+        nombre: t.nombre,
+        turnos: 0,
+        texto: '',
+      };
+      p.turnos += 1;
+      cuenta.set(t.empleadoId, p);
+    }
+    return [...cuenta.values()]
+      .map((p) => ({ ...p, texto: `${p.turnos} ${unidad(p.turnos, 'turno', 'turnos')}` }))
+      .sort((a, b) => b.turnos - a.turnos || a.nombre.localeCompare(b.nombre, 'es'));
+  };
+  return { mozos: porRol('MOZO'), cocineros: porRol('COCINERO') };
+}
+
+// Reservas que entraron desde que se generó la planificación, para el modal de confirmar.
+export function textoReservasNuevas(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1
+    ? 'Entró 1 reserva desde que se generó.'
+    : `Entraron ${n} reservas desde que se generó.`;
+}
+
 // Resumen del modal de confirmar: servicios con el personal completo y lo que falta.
 export function resumenDeConfirmacion(
   servicios: ServicioVista[],
   pendientes: Pendiente[],
-): { personal: string | null; faltantes: { tono: 'bad' | 'warn'; texto: string }[] } {
+): {
+  personal: string | null;
+  // Todos los servicios por venir tienen el personal completo.
+  personalCompleto: boolean;
+  faltantes: { tono: 'bad' | 'warn'; texto: string }[];
+} {
   const { cubiertos, total } = serviciosCubiertos(servicios);
   return {
     personal:
       total === 0
         ? null
         : `${cubiertos} de ${total} ${unidad(total, 'servicio', 'servicios')} con el personal completo`,
+    personalCompleto: cubiertos === total,
     faltantes: pendientes.map((p) => ({
       tono: p.tipo === 'PERSONAL' ? ('bad' as const) : ('warn' as const),
       texto: p.titulo,

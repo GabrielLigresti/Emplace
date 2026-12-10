@@ -14,11 +14,16 @@ import {
   pendientesDeSiguiente,
   pendientesEnCurso,
   resumenDeConfirmacion,
+  resumenPorPersona,
   serviciosCubiertos,
   serviciosDeSiguiente,
   serviciosEnCurso,
   servicioInicial,
   textoConfiguracion,
+  textoFaltante,
+  textoHay,
+  textoReservados,
+  textoReservasNuevas,
   textoSinLibres,
   tituloDePendientes,
   type Pendiente,
@@ -133,6 +138,11 @@ describe('semana que viene', () => {
         asignar: { fecha: VIERNES, franja: CENA, arquetipo: 'MOZO' },
       },
     ]);
+  });
+
+  it('sin nadie asignado, el pendiente dice lo que hace falta', () => {
+    const a = siguiente({ personal: [personal({ necesarios: 2, asignados: 0 })] });
+    expect(pendientesDeSiguiente(a)[0]!.detalle).toBe('Hacen falta 2 y no hay ninguno');
   });
 
   it('faltan 2 cocineros, con el artículo del almuerzo', () => {
@@ -311,6 +321,7 @@ describe('servicioInicial', () => {
     demanda: [],
     personal: [],
     faltaStock: false,
+    personalConocido: true,
     faltanMesas: false,
     ...over,
   });
@@ -356,6 +367,7 @@ function porVenir(total: number, faltan: number): ServicioVista[] {
       { arquetipo: 'MOZO' as const, nombres: [], necesarios: 2, falta: i < faltan ? 1 : 0 },
     ],
     faltaStock: false,
+    personalConocido: true,
     faltanMesas: false,
   }));
 }
@@ -425,6 +437,7 @@ describe('resumenDeConfirmacion', () => {
       pendiente('MESAS', 'Faltan mesas'),
     ]);
     expect(r.personal).toBe('13 de 14 servicios con el personal completo');
+    expect(r.personalCompleto).toBe(false);
     expect(r.faltantes).toEqual([
       { tono: 'bad', texto: 'Falta 1 mozo en la cena del viernes 11' },
       { tono: 'warn', texto: 'No alcanza el kale' },
@@ -437,6 +450,99 @@ describe('resumenDeConfirmacion', () => {
       '1 de 1 servicio con el personal completo',
     );
     expect(resumenDeConfirmacion([], []).personal).toBeNull();
+  });
+
+  it('el personal está completo solo si todos los servicios lo están', () => {
+    expect(resumenDeConfirmacion(porVenir(3, 0), []).personalCompleto).toBe(true);
+    expect(resumenDeConfirmacion(porVenir(3, 1), []).personalCompleto).toBe(false);
+  });
+});
+
+describe('resumenPorPersona', () => {
+  const turno = (
+    empleadoId: string,
+    nombre: string,
+    arquetipo: 'MOZO' | 'COCINERO',
+    dia = VIERNES,
+  ) => ({
+    fecha: dia,
+    franja: CENA,
+    empleadoId,
+    nombre,
+    arquetipo,
+  });
+
+  it('separa mozos y cocineros, de más a menos turnos y después por nombre', () => {
+    const r = resumenPorPersona([
+      turno('e2', 'Bianca Córdoba', 'MOZO'),
+      turno('e2', 'Bianca Córdoba', 'MOZO', '2026-12-12'),
+      turno('e3', 'Álvaro Paz', 'MOZO'),
+      turno('e1', 'Ana Gil', 'MOZO'),
+      turno('e1', 'Ana Gil', 'MOZO', '2026-12-12'),
+      turno('e4', 'Carla Sosa', 'COCINERO'),
+    ]);
+    expect(r.mozos.map((p) => [p.nombre, p.texto])).toEqual([
+      ['Ana Gil', '2 turnos'],
+      ['Bianca Córdoba', '2 turnos'],
+      ['Álvaro Paz', '1 turno'],
+    ]);
+    expect(r.cocineros.map((p) => [p.nombre, p.texto])).toEqual([['Carla Sosa', '1 turno']]);
+  });
+
+  it('sin turnos, las dos listas vacías', () => {
+    expect(resumenPorPersona([])).toEqual({ mozos: [], cocineros: [] });
+  });
+});
+
+describe('textoReservasNuevas', () => {
+  it('singular, plural y ninguna', () => {
+    expect(textoReservasNuevas(1)).toBe('Entró 1 reserva desde que se generó.');
+    expect(textoReservasNuevas(4)).toBe('Entraron 4 reservas desde que se generó.');
+    expect(textoReservasNuevas(0)).toBeNull();
+  });
+});
+
+describe('textos cortos de la celda', () => {
+  it('faltante: sin cantidad con uno, con cantidad con más', () => {
+    expect(textoFaltante('MOZO', 1)).toBe('Falta mozo');
+    expect(textoFaltante('COCINERO', 1)).toBe('Falta cocinero');
+    expect(textoFaltante('MOZO', 2)).toBe('Faltan 2 mozos');
+  });
+
+  it('reservados', () => {
+    expect(textoReservados(0)).toBe('Sin reservas');
+    expect(textoReservados(1)).toBe('1 reservado');
+    expect(textoReservados(5)).toBe('5 reservados');
+  });
+});
+
+describe('textoHay', () => {
+  it('con alguien, «Hay n de m»; sin nadie, lo que hace falta', () => {
+    expect(textoHay(2, 1)).toBe('Hay 1 de 2');
+    expect(textoHay(1, 0)).toBe('Hace falta 1 y no hay ninguno');
+    expect(textoHay(2, 0)).toBe('Hacen falta 2 y no hay ninguno');
+  });
+});
+
+describe('puestos sin personal necesario', () => {
+  it('semana que viene: un puesto con 0 necesarios y 0 asignados no aparece', () => {
+    const a = siguiente();
+    a.personal = [personal({ necesarios: 0, asignados: 0 }), personal({ arquetipo: 'COCINERO' })];
+    const [s] = serviciosDeSiguiente(a);
+    expect(s!.personal.map((p) => p.arquetipo)).toEqual(['COCINERO']);
+    expect(s!.personalConocido).toBe(true);
+  });
+
+  it('semana en curso: el personal es conocido solo con la semana confirmada', () => {
+    const s = (estado: 'CONFIRMADA' | 'BORRADOR') =>
+      serviciosEnCurso(
+        enCurso([servicio({ personal: [personal({ necesarios: 0, asignados: 0 })] })], {
+          planificacion: { id: 'p', estado },
+        }),
+      )[0]!;
+    expect(s('CONFIRMADA').personal).toEqual([]);
+    expect(s('CONFIRMADA').personalConocido).toBe(true);
+    expect(s('BORRADOR').personalConocido).toBe(false);
   });
 });
 
