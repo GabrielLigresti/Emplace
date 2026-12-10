@@ -7,10 +7,7 @@ import {
   type MesaCandidata,
 } from '../domain/franjas/franjas';
 import { crearPrng } from './prng';
-import {
-  semillasDeAnticipacion,
-  sortearAnticipacion,
-} from '../seed-produccion/anticipacion';
+import { semillasDeAnticipacion, sortearAnticipacion } from '../seed-produccion/anticipacion';
 
 // Generador puro del historial de ventas del seed: mismas reservas para la misma
 // semilla y el mismo `hoy`. No toca la base; el seed le pone ids, comensales,
