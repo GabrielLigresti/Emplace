@@ -1,22 +1,19 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 import { RefreshCw, TrendingUp } from 'lucide-react';
 import type { AsistenteApertura } from '@pgim/shared';
 import { Aviso, Boton, Vacio } from '../../../components/ui';
-import { formatoPesosEnteros, sumarDias } from '../../../lib/formato';
+import { sumarDias } from '../../../lib/formato';
 import { DetalleServicio } from './DetalleServicio';
-import { BarraSemana, Cifra, GrillaServicios, useSeleccion } from './GrillaServicios';
+import { GrillaServicios, useSeleccion } from './GrillaServicios';
 import { serviciosDeSiguiente } from './servicios';
 
 // La semana que viene: lo que se planifica y se confirma.
 export function SemanaSiguiente({
   asistente,
-  selector,
   puedeRegenerar,
   onRegenerar,
 }: {
   asistente: AsistenteApertura;
-  // Selector de semana, que la página comparte con las dos vistas.
-  selector: ReactNode;
   // Con la semana editable, el aviso de reservas nuevas ofrece regenerar.
   puedeRegenerar: boolean;
   onRegenerar(): void;
@@ -29,40 +26,27 @@ export function SemanaSiguiente({
 
   if (franjas.length === 0) {
     return (
-      <>
-        <div className="mb-4">{selector}</div>
-        <Vacio
-          icono={TrendingUp}
-          titulo="La sucursal no tiene servicios activos."
-          texto="Configurá los servicios de la sucursal para poder pronosticar la semana."
-        />
-      </>
+      <Vacio
+        icono={TrendingUp}
+        titulo="La sucursal no tiene servicios activos."
+        texto="Configurá los servicios de la sucursal para poder pronosticar la semana."
+      />
     );
   }
   if (pronosticos.length === 0) {
     return (
-      <>
-        <div className="mb-4">{selector}</div>
-        <Vacio
-          icono={TrendingUp}
-          titulo="Todavía no hay pronóstico guardado."
-          texto="Tocá Regenerar para calcular la semana."
-        />
-      </>
+      <Vacio
+        icono={TrendingUp}
+        titulo="Todavía no hay pronóstico guardado."
+        texto="Tocá Regenerar para calcular la semana."
+      />
     );
   }
 
-  const cubiertos = servicios.reduce((n, s) => n + s.cubiertos, 0);
-  const ingreso = servicios.reduce((n, s) => n + (s.ingreso ?? 0), 0);
   const error = pronosticos.find((p) => p.errorSemanal !== null)?.errorSemanal ?? null;
 
   return (
     <div className="grid gap-4">
-      <BarraSemana selector={selector}>
-        <Cifra>{cubiertos}</Cifra> cubiertos estimados ·{' '}
-        <Cifra>{formatoPesosEnteros(ingreso)}</Cifra> de ingreso
-      </BarraSemana>
-
       {reservasNuevas > 0 && (
         <Aviso
           tono="ok"

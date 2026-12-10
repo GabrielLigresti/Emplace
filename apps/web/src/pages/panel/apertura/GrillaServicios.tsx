@@ -26,11 +26,11 @@ export function useSeleccion(servicios: ServicioVista[], vista: 'siguiente' | 'a
 }
 
 // Fila de la pantalla con el selector de semana a la izquierda y los totales a la derecha.
-export function BarraSemana({ selector, children }: { selector: ReactNode; children: ReactNode }) {
+export function BarraSemana({ selector, children }: { selector: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
       <div className="w-full md:w-auto">{selector}</div>
-      <p className="text-sm text-meta">{children}</p>
+      {children && <p className="text-sm text-meta">{children}</p>}
     </div>
   );
 }
@@ -328,7 +328,7 @@ export function GrillaServicios({
               <div key={s.clave}>
                 <FilaMovil servicio={s} abierta={abierto} onAbrir={() => onAbrir(s.clave)} />
                 {abierto && (
-                  <div id={`detalle-${s.clave}`} className="px-1 pt-3 pb-2">
+                  <div id={`detalle-${s.clave}`} className="px-[11px] pt-3 pb-2">
                     {detalleMovil(s)}
                   </div>
                 )}

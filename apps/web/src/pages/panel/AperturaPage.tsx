@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Check, RefreshCw, Settings2 } from 'lucide-react';
 import type { AsistenteApertura, SemanaEnCurso as SemanaEnCursoDatos } from '@pgim/shared';
@@ -12,13 +12,15 @@ import {
   Segmentado,
 } from '../../components/ui';
 import { api } from '../../lib/api';
-import { sumarDias } from '../../lib/formato';
+import { formatoPesosEnteros, sumarDias } from '../../lib/formato';
 import { useRecurso } from '../../lib/useRecurso';
 import { ModalConfiguracion } from './apertura/ModalConfiguracion';
 import { ModalConfirmar, ModalRegenerar } from './apertura/ModalesPlanificacion';
+import { BarraSemana, Cifra } from './apertura/GrillaServicios';
 import { SemanaEnCurso } from './apertura/SemanaEnCurso';
 import { SemanaSiguiente } from './apertura/SemanaSiguiente';
 import { diaMinuscula } from './apertura/semana';
+import { serviciosDeSiguiente, serviciosEnCurso } from './apertura/servicios';
 
 type Vista = 'actual' | 'siguiente';
 
@@ -53,6 +55,39 @@ export function AperturaPage() {
   const confirmada = plan?.estado === 'CONFIRMADA';
   // Con reservas nuevas, Regenerar se muestra en el aviso y no en el encabezado.
   const nuevas = (asistente?.reservasNuevas ?? 0) > 0;
+
+  // Totales de la fila del selector; mientras carga o sin servicios, no se muestran.
+  const totales = useMemo(() => {
+    if (asistente) {
+      if (asistente.franjas.length === 0 || asistente.pronosticos.length === 0) return null;
+      const servicios = serviciosDeSiguiente(asistente);
+      const cubiertos = servicios.reduce((n, s) => n + s.cubiertos, 0);
+      const ingreso = servicios.reduce((n, s) => n + (s.ingreso ?? 0), 0);
+      return (
+        <>
+          <Cifra>{cubiertos}</Cifra> cubiertos estimados ·{' '}
+          <Cifra>{formatoPesosEnteros(ingreso)}</Cifra> de ingreso
+        </>
+      );
+    }
+    if (semana) {
+      const servicios = serviciosEnCurso(semana);
+      if (servicios.length === 0) return null;
+      const hastaAhora = servicios
+        .filter((s) => s.estado !== 'POR_VENIR')
+        .reduce((n, s) => n + s.cubiertos, 0);
+      const porVenir = servicios.filter((s) => s.estado === 'POR_VENIR');
+      const estimados = porVenir.reduce((n, s) => n + s.cubiertos, 0);
+      const ingreso = porVenir.reduce((n, s) => n + (s.ingreso ?? 0), 0);
+      return (
+        <>
+          <Cifra>{hastaAhora}</Cifra> cubiertos hasta ahora · <Cifra>{estimados}</Cifra> estimados
+          por venir, <Cifra>{formatoPesosEnteros(ingreso)}</Cifra>
+        </>
+      );
+    }
+    return null;
+  }, [asistente, semana]);
 
   function cambiarVista(v: Vista) {
     setParams(v === 'actual' ? { semana: 'actual' } : {}, { replace: true });
@@ -97,14 +132,28 @@ export function AperturaPage() {
             : 'Servicios y personal de la semana'
         }
         accion={
-          <div className="flex flex-wrap items-center gap-2">
-            {plan && <Estado entidad="planificacion" valor={plan.estado} />}
-            <Boton variante="secundario" onClick={() => setConfigurando(true)}>
+          // En el celular, el estado va en su línea y Configuración y Regenerar se reparten la
+          // siguiente en partes iguales; sin Regenerar, Configuración ocupa toda la fila.
+          <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:flex-wrap md:items-center">
+            {plan && (
+              <span className="col-span-2 justify-self-start md:col-span-1">
+                <Estado entidad="planificacion" valor={plan.estado} />
+              </span>
+            )}
+            <Boton
+              variante="secundario"
+              className={`w-full md:w-auto ${editable && plan && !nuevas ? '' : 'max-md:col-span-2'}`}
+              onClick={() => setConfigurando(true)}
+            >
               <Settings2 aria-hidden className="size-4" />
               Configuración
             </Boton>
             {editable && plan && !nuevas && (
-              <Boton variante="secundario" onClick={() => setRegenerando(true)}>
+              <Boton
+                variante="secundario"
+                className="w-full md:w-auto"
+                onClick={() => setRegenerando(true)}
+              >
                 <RefreshCw aria-hidden className="size-4" />
                 Regenerar
               </Boton>
@@ -123,21 +172,19 @@ export function AperturaPage() {
           <Aviso tono="ok">{aviso}</Aviso>
         </div>
       )}
-      {!asistente && !semana && (
-        <div className="grid gap-4">
-          <div className="md:w-fit">{selector}</div>
-          <EstadoCarga cargando={recurso.cargando} error={recurso.error} />
-        </div>
-      )}
-      {asistente && (
-        <SemanaSiguiente
-          asistente={asistente}
-          selector={selector}
-          puedeRegenerar={editable}
-          onRegenerar={() => setRegenerando(true)}
-        />
-      )}
-      {semana && <SemanaEnCurso semana={semana} selector={selector} />}
+      <div className="grid gap-4">
+        {/* El selector no se desmonta al cambiar de semana: así conserva el foco con las flechas. */}
+        <BarraSemana selector={selector}>{totales}</BarraSemana>
+        {!asistente && !semana && <EstadoCarga cargando={recurso.cargando} error={recurso.error} />}
+        {asistente && (
+          <SemanaSiguiente
+            asistente={asistente}
+            puedeRegenerar={editable}
+            onRegenerar={() => setRegenerando(true)}
+          />
+        )}
+        {semana && <SemanaEnCurso semana={semana} />}
+      </div>
       {editable && plan && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface p-3 md:hidden">
           <Boton densidad="comensal" className="w-full" onClick={() => setConfirmando(true)}>
