@@ -24,11 +24,13 @@ title Planificación de turnos
 state BORRADOR
 state CONFIRMADA
 [*] --> BORRADOR : generar (Gerente de sucursal)\n/ asigna turnos y crea alertas de faltante
-BORRADOR --> BORRADOR : regenerar (Gerente)\n/ recrea turnos y alertas
+BORRADOR --> BORRADOR : regenerar (Gerente)\n/ recrea turnos y alertas\n\nasignar turno (Gerente)\n[falta personal y el empleado está libre]\n/ suma el turno y actualiza el faltante
 BORRADOR --> CONFIRMADA : confirmar (Gerente)\n/ publica los turnos al staff
+CONFIRMADA --> CONFIRMADA : asignar turno (Gerente)\n[falta personal y el empleado está libre]\n/ suma el turno, actualiza el faltante\ny lo publica al staff
 CONFIRMADA --> [*]
-note right of CONFIRMADA
-  En esta versión una planificación
-  confirmada no se edita ni se regenera.
+note left of CONFIRMADA
+  Una planificación confirmada no se regenera
+  ni se le quitan turnos: solo se suman turnos
+  para cubrir un faltante de personal.
 end note
 @enduml
