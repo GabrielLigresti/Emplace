@@ -76,6 +76,7 @@ function planFalso() {
     confirmarSemana: jest.fn().mockResolvedValue(SEMANA),
     deSemana: jest.fn().mockResolvedValue(null),
     turnosDe: jest.fn(),
+    turnosPropios: jest.fn().mockResolvedValue([]),
     contexto: jest.fn(),
     asignarTurno: jest.fn().mockResolvedValue({ planificacionId: 'pl1', publica: true }),
   } satisfies Record<keyof PlanificacionRepository, jest.Mock>;
@@ -935,18 +936,20 @@ describe('aperturaService.empleadosLibres', () => {
   }
   const consulta = { fecha: JUEVES, franjaId: CENA.id, arquetipo: 'MOZO' as const };
 
-  it('lee la semana del lunes de la fecha y suma los turnos propios', async () => {
-    const turno = {
-      empleadoId: 'a',
-      nombre: 'Mozo a',
-      arquetipo: 'MOZO' as const,
-      fecha: JUEVES,
-      franja: ALMUERZO,
-    };
-    const { servicio, plan } = armarLibres({}, { turnos: [turno] });
+  it('lee la semana del lunes de la fecha y suma los turnos propios con su horario', async () => {
+    const { servicio, plan } = armarLibres();
+    plan.turnosPropios.mockResolvedValue([
+      {
+        empleadoId: 'a',
+        fecha: JUEVES,
+        franja: ALMUERZO,
+        horaInicio: '12:00',
+        horaFin: '16:00',
+      },
+    ]);
     const r = await servicio.empleadosLibres(T, consulta, AHORA);
     expect(plan.contexto).toHaveBeenCalledWith(T, LUNES);
-    expect(plan.deSemana).toHaveBeenCalledWith(T, LUNES);
+    expect(plan.turnosPropios).toHaveBeenCalledWith(T, LUNES);
     expect(r.libres.map((l) => [l.empleadoId, l.horas, l.otrosServiciosDelDia])).toEqual([
       ['b', 0, []],
       ['a', 4, ['Almuerzo']],

@@ -432,7 +432,8 @@ export function createAperturaService(
 
   // Quién puede tomar un puesto de un servicio de esa semana. Solo lee: el
   // dominio recibe los turnos propios (de la planificación guardada, en
-  // borrador o confirmada) porque el contexto solo trae los de otras sucursales.
+  // borrador o confirmada, con el horario de su franja aunque esté dada de baja)
+  // porque el contexto solo trae los de otras sucursales.
   async function empleadosLibresDe(
     t: TenantSucursal,
     consulta: ConsultaLibres,
@@ -445,13 +446,12 @@ export function createAperturaService(
       !abreEl(ctx.diasCierre, consulta.fecha)
     )
       throw new AppError(404, 'El servicio no existe en esa fecha');
-    const guardada = await plan.deSemana(t, semanaDesde);
     return empleadosLibres({
       empleados: ctx.empleados,
-      turnos: guardada?.turnos ?? [],
+      turnos: await plan.turnosPropios(t, semanaDesde),
       servicio: { fecha: consulta.fecha, franjaId: consulta.franjaId },
       arquetipo: consulta.arquetipo,
-      horas: new Map(ctx.horarios.map((h) => [h.id, horasDeFranja(h)])),
+      horarios: ctx.horarios,
     });
   }
 

@@ -15,13 +15,13 @@ import {
   type TurnoPlanificado,
   type UnidadMedida,
 } from '@pgim/shared';
-import { horasDeFranja } from '../domain/capacidad/capacidad';
+import { franjasQueOcupa, horasDeFranja } from '../domain/capacidad/capacidad';
 import { sumarDias } from '../domain/franjas/franjas';
 import { estadoDePlanificacion } from '../domain/planificacion/planificacion';
 import type { FilaPronosticada } from '../domain/pronostico/por-reservas';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
 import type { Receta } from '../domain/receta/receta';
-import { empleadosLibres } from '../domain/turnos/libres';
+import { empleadosLibres, type TurnoPropio } from '../domain/turnos/libres';
 import {
   descripcionFaltante,
   type ArquetipoTurno,
@@ -120,6 +120,13 @@ export interface PlanificacionRepository {
     semanaDesde: string,
     db?: Prisma.TransactionClient,
   ): Promise<ContextoPlanificacion>;
+  // Turnos de esta sucursal en esa semana con el horario de su franja, activa o
+  // no: un servicio dado de baja sigue ocupando las horas de quien lo tenía.
+  turnosPropios(
+    tenant: TenantSucursal,
+    semanaDesde: string,
+    db?: Prisma.TransactionClient,
+  ): Promise<TurnoPropio[]>;
   // Turnos del empleado de hoy en adelante (`desde`, AAAA-MM-DD), solo de
   // planificaciones confirmadas, con el horario de su franja.
   turnosDe(restauranteId: string, empleadoId: string, desde: string): Promise<MiTurno[]>;
@@ -363,10 +370,10 @@ export const planificacionRepository: PlanificacionRepository = {
 
         const { libres } = empleadosLibres({
           empleados: ctx.empleados,
-          turnos: guardada.turnos,
+          turnos: await planificacionRepository.turnosPropios(tenant, e.semanaDesde, tx),
           servicio: { fecha: e.fecha, franjaId: e.franjaId },
           arquetipo: e.arquetipo,
-          horas: new Map(ctx.horarios.map((h) => [h.id, horasDeFranja(h)])),
+          horarios: ctx.horarios,
         });
         if (!libres.some((l) => l.empleadoId === e.empleadoId)) {
           throw new AppError(409, 'Ese empleado ya no está libre.');
@@ -508,6 +515,28 @@ export const planificacionRepository: PlanificacionRepository = {
       alertas,
       dotacion: [...dotacion.values()].sort((a, b) => (orden(a) < orden(b) ? -1 : 1)),
     };
+  },
+
+  async turnosPropios({ restauranteId, sucursalId }, semanaDesde, db = prisma) {
+    const turnos = await db.turno.findMany({
+      where: {
+        sucursalId,
+        sucursal: { restauranteId },
+        planificacion: { sucursalId, semanaDesde: aFecha(semanaDesde) },
+      },
+      select: {
+        empleadoId: true,
+        fecha: true,
+        franja: { select: { ...FRANJA_REF, horaInicio: true, horaFin: true } },
+      },
+    });
+    return turnos.map((t) => ({
+      empleadoId: t.empleadoId,
+      fecha: deFecha(t.fecha),
+      franja: { id: t.franja.id, nombre: t.franja.nombre, orden: t.franja.orden },
+      horaInicio: aHora(t.franja.horaInicio),
+      horaFin: aHora(t.franja.horaFin),
+    }));
   },
 
   async turnosDe(restauranteId, empleadoId, desde) {
@@ -657,17 +686,10 @@ export const planificacionRepository: PlanificacionRepository = {
       const ocupado = new Set<string>();
       let horasYaAsignadas = 0;
       for (const t of suyos) {
-        const inicio = aHora(t.franja.horaInicio);
-        const fin = aHora(t.franja.horaFin);
-        horasYaAsignadas += horasDeFranja({ horaInicio: inicio, horaFin: fin });
-        for (const h of horarios) {
-          if (
-            minutosInicio(h.horaInicio) < minutosFin(fin) &&
-            minutosInicio(inicio) < minutosFin(h.horaFin)
-          ) {
-            ocupado.add(`${deFecha(t.fecha)}|${h.id}`);
-          }
-        }
+        const franja = { horaInicio: aHora(t.franja.horaInicio), horaFin: aHora(t.franja.horaFin) };
+        horasYaAsignadas += horasDeFranja(franja);
+        for (const id of franjasQueOcupa(franja, horarios))
+          ocupado.add(`${deFecha(t.fecha)}|${id}`);
       }
       return {
         id: e.usuarioId,

@@ -1,7 +1,18 @@
 import type { CandidatosTurno, EmpleadoLibre, FranjaRef } from '@pgim/shared';
+import { franjasQueOcupa, horasDeFranja } from '../capacidad/capacidad';
 import type { ArquetipoTurno, EmpleadoAsignable } from './turnos';
 
 const EPSILON = 1e-9;
+
+// Un turno de esta sucursal con el horario de su franja, activa o no: la franja
+// pudo darse de baja después de asignarlo y el turno sigue ocupando esas horas.
+export interface TurnoPropio {
+  empleadoId: string;
+  fecha: string;
+  franja: FranjaRef;
+  horaInicio: string;
+  horaFin: string;
+}
 
 // Quién puede tomar un puesto de un servicio. Dominio puro: sirve igual para
 // listar y para revalidar dentro de una transacción. `horasYaAsignadas` y
@@ -9,12 +20,13 @@ const EPSILON = 1e-9;
 // sucursal llegan aparte, en `turnos`.
 export function empleadosLibres(e: {
   empleados: EmpleadoAsignable[];
-  turnos: { empleadoId: string; fecha: string; franja: FranjaRef }[]; // de esta sucursal, esa semana
+  turnos: TurnoPropio[]; // de esta sucursal, esa semana
   servicio: { fecha: string; franjaId: string };
   arquetipo: ArquetipoTurno;
-  horas: Map<string, number>; // por franja
+  horarios: { id: string; horaInicio: string; horaFin: string }[]; // servicios activos
 }): CandidatosTurno {
-  const duracion = e.horas.get(e.servicio.franjaId) ?? 0;
+  const horario = e.horarios.find((h) => h.id === e.servicio.franjaId);
+  const duracion = horario ? horasDeFranja(horario) : 0;
   const libres: EmpleadoLibre[] = [];
   let ocupados = 0;
   let sinHoras = 0;
@@ -23,14 +35,16 @@ export function empleadosLibres(e: {
     if (emp.arquetipo !== e.arquetipo) continue;
     const suyos = e.turnos.filter((t) => t.empleadoId === emp.id);
     const yaEnServicio = suyos.some(
-      (t) => t.fecha === e.servicio.fecha && t.franja.id === e.servicio.franjaId,
+      (t) =>
+        t.fecha === e.servicio.fecha &&
+        (t.franja.id === e.servicio.franjaId ||
+          franjasQueOcupa(t, e.horarios).includes(e.servicio.franjaId)),
     );
     if (yaEnServicio || emp.ocupado.has(`${e.servicio.fecha}|${e.servicio.franjaId}`)) {
       ocupados += 1;
       continue;
     }
-    const horas =
-      emp.horasYaAsignadas + suyos.reduce((suma, t) => suma + (e.horas.get(t.franja.id) ?? 0), 0);
+    const horas = emp.horasYaAsignadas + suyos.reduce((suma, t) => suma + horasDeFranja(t), 0);
     if (horas + duracion > emp.horasSemanalesMax + EPSILON) {
       sinHoras += 1;
       continue;

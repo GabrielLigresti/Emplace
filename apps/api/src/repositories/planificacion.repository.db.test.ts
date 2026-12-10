@@ -1085,6 +1085,49 @@ describe('planificación de turnos', () => {
       });
     });
 
+    it('quien tenía turno en un servicio dado de baja no queda libre en su reemplazo', async () => {
+      const ana = await empleado(e.restauranteId, [e.sucursalId], 'Ana');
+      const beto = await empleado(e.restauranteId, [e.sucursalId], 'Beto');
+      await planificacionCon('CONFIRMADA', [ana], null);
+      // Se da de baja «Cena» y se crea «Noche» en el mismo horario.
+      await prisma.franjaServicio.update({
+        where: { id: ref('CENA').id },
+        data: { activa: false },
+      });
+      const noche = await prisma.franjaServicio.create({
+        data: {
+          sucursalId: e.sucursalId,
+          nombre: 'Noche',
+          horaInicio: hora('20:00'),
+          horaFin: hora('00:00'),
+          orden: 2,
+        },
+      });
+
+      const candidatos = await createAperturaService(
+        aperturaRepository,
+        planificacionRepository,
+      ).empleadosLibres(
+        tenant,
+        { fecha: CENA_LUNES, franjaId: noche.id, arquetipo: 'MOZO' },
+        AHORA,
+      );
+      expect(candidatos.libres.map((l) => l.empleadoId)).toEqual([beto]);
+      expect(candidatos.ocupados).toBe(1);
+
+      await expect(
+        planificacionRepository.asignarTurno(tenant, {
+          semanaDesde: SEMANA,
+          empleadoId: ana,
+          fecha: CENA_LUNES,
+          franjaId: noche.id,
+          arquetipo: 'MOZO',
+          necesarios: 5,
+        }),
+      ).rejects.toMatchObject({ status: 409, message: 'Ese empleado ya no está libre.' });
+      expect(await contar.turnos()).toBe(1);
+    });
+
     it('con necesarios nulo y la semana ya confirmada usa la dotación guardada y publica', async () => {
       const ana = await empleado(e.restauranteId, [e.sucursalId], 'Ana');
       await planificacionCon('CONFIRMADA', [], { total: 1, faltan: 1 });
