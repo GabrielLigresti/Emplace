@@ -1,11 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Check, RefreshCw, Settings2, TrendingUp } from 'lucide-react';
 import {
   ETIQUETA_METODO_PRONOSTICO,
-  configuracionAperturaSchema,
   type AsistenteApertura,
-  type ConfiguracionApertura,
-  type PlanificacionSemana,
   type PronosticoFranja,
   abreEl,
 } from '@pgim/shared';
@@ -13,24 +10,21 @@ import { useSesion } from '../../auth/SesionProvider';
 import {
   Aviso,
   Boton,
-  Campo,
   Estado,
   EncabezadoPagina,
   EstadoCarga,
   Kpi,
-  Modal,
   Panel,
   Vacio,
-  claseInput,
-  propsDecimal,
 } from '../../components/ui';
-import { ApiError, api } from '../../lib/api';
-import { aNumero, formatoPesosEnteros, sumarDias } from '../../lib/formato';
-import { useGuardar } from '../../lib/useGuardar';
+import { api } from '../../lib/api';
+import { formatoPesosEnteros, sumarDias } from '../../lib/formato';
 import { useRecurso } from '../../lib/useRecurso';
 import { AlertasSemana } from './apertura/AlertasSemana';
-import { GrillaTurnos, cantidadFaltantes } from './apertura/GrillaTurnos';
+import { GrillaTurnos } from './apertura/GrillaTurnos';
 import { CeldaCerrada } from './apertura/CeldaCerrada';
+import { ModalConfiguracion } from './apertura/ModalConfiguracion';
+import { ModalConfirmar, ModalRegenerar } from './apertura/ModalesPlanificacion';
 import { clave, diaCorto, diaLargo, diaMinuscula } from './apertura/semana';
 
 const cubiertos = (n: number) => `${n} ${n === 1 ? 'cubierto' : 'cubiertos'}`;
@@ -406,235 +400,4 @@ function Detalle({ p }: { p: PronosticoFranja }) {
       </div>
     </Panel>
   );
-}
-
-function ModalRegenerar({
-  onCerrar,
-  onCambio,
-  onRegenerado,
-}: {
-  onCerrar(): void;
-  onCambio(): void;
-  onRegenerado(datos: AsistenteApertura): void;
-}) {
-  const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function confirmar() {
-    setEnviando(true);
-    setError(null);
-    try {
-      onRegenerado(
-        await api<AsistenteApertura>('/apertura/pronostico/regenerar', { method: 'POST' }),
-      );
-    } catch (e) {
-      // 409: otra sesión ya confirmó la semana, que ya no se puede regenerar.
-      if (e instanceof ApiError && e.status === 409) onCambio();
-      else setError(e instanceof ApiError ? e.message : 'No se pudo regenerar');
-      setEnviando(false);
-    }
-  }
-
-  return (
-    <Modal titulo="¿Regenerar la semana?" onCerrar={onCerrar} ancho="max-w-md">
-      <p className="text-sm text-text">
-        Se vuelve a calcular el pronóstico con las reservas y la configuración actuales, y se
-        rehacen los turnos y las alertas de la semana. Lo que había quedado guardado se reemplaza.
-      </p>
-      <div className="mt-3">
-        <Aviso>{error}</Aviso>
-      </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Boton variante="secundario" onClick={onCerrar} disabled={enviando}>
-          Cancelar
-        </Boton>
-        <Boton onClick={() => void confirmar()} disabled={enviando}>
-          {enviando ? 'Regenerando…' : 'Regenerar'}
-        </Boton>
-      </div>
-    </Modal>
-  );
-}
-
-function ModalConfirmar({
-  plan,
-  onCerrar,
-  onCambio,
-  onConfirmada,
-}: {
-  plan: PlanificacionSemana;
-  onCerrar(): void;
-  onCambio(): void;
-  onConfirmada(datos: AsistenteApertura): void;
-}) {
-  const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const faltan = cantidadFaltantes(plan);
-
-  async function confirmar() {
-    setEnviando(true);
-    setError(null);
-    try {
-      await api(`/apertura/planificacion/${plan.id}/confirmar`, { method: 'POST' });
-    } catch (e) {
-      // 404: otra sesión regeneró la semana y esta planificación ya no existe;
-      // 409: otra sesión la confirmó. En los dos casos hay que revisar lo vigente.
-      if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
-        onCambio();
-      } else {
-        setError(e instanceof ApiError ? e.message : 'No se pudo confirmar');
-        setEnviando(false);
-      }
-      return;
-    }
-    try {
-      onConfirmada(await api<AsistenteApertura>('/apertura/pronostico'));
-    } catch {
-      onCerrar();
-    }
-    setEnviando(false);
-  }
-
-  return (
-    <Modal titulo="¿Confirmar los turnos?" onCerrar={onCerrar} ancho="max-w-md">
-      <p className="text-sm text-text">
-        Los empleados asignados van a ver sus turnos de la semana. Después de confirmar no se pueden
-        regenerar.
-      </p>
-      {faltan > 0 && (
-        <p className="mt-2 text-sm font-semibold text-warn">
-          Todavía falta cubrir {faltan} {faltan === 1 ? 'puesto' : 'puestos'}.
-        </p>
-      )}
-      <div className="mt-3">
-        <Aviso>{error}</Aviso>
-      </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Boton variante="secundario" onClick={onCerrar} disabled={enviando}>
-          Cancelar
-        </Boton>
-        <Boton onClick={() => void confirmar()} disabled={enviando}>
-          {enviando ? 'Confirmando…' : 'Confirmar turnos'}
-        </Boton>
-      </div>
-    </Modal>
-  );
-}
-
-type CampoConfiguracion = keyof ConfiguracionApertura;
-
-function ModalConfiguracion({
-  confirmada,
-  onCerrar,
-  onGuardado,
-}: {
-  confirmada: boolean;
-  onCerrar(): void;
-  onGuardado(): void;
-}) {
-  const config = useRecurso<ConfiguracionApertura>('/apertura/configuracion');
-  return (
-    <Modal titulo="Configuración" onCerrar={onCerrar} ancho="max-w-md">
-      <EstadoCarga cargando={config.cargando && !config.datos} error={config.error} />
-      {config.datos && (
-        <FormularioConfiguracion
-          confirmada={confirmada}
-          inicial={config.datos}
-          onCerrar={onCerrar}
-          onGuardado={onGuardado}
-        />
-      )}
-    </Modal>
-  );
-}
-
-function FormularioConfiguracion({
-  confirmada,
-  inicial,
-  onCerrar,
-  onGuardado,
-}: {
-  confirmada: boolean;
-  inicial: ConfiguracionApertura;
-  onCerrar(): void;
-  onGuardado(): void;
-}) {
-  const [valores, setValores] = useState({
-    cubiertosPorMozo: String(inicial.cubiertosPorMozo),
-    platosPorCocineroHora: String(inicial.platosPorCocineroHora),
-  });
-  const [errores, setErrores] = useState<Partial<Record<CampoConfiguracion, string>>>({});
-  const { enviar, enviando, error } = useGuardar();
-
-  const cambiar = (campo: CampoConfiguracion) => (e: { target: { value: string } }) =>
-    setValores((v) => ({ ...v, [campo]: e.target.value }));
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const resultado = configuracionAperturaSchema.safeParse({
-      cubiertosPorMozo: aNumero(valores.cubiertosPorMozo),
-      platosPorCocineroHora: aNumero(valores.platosPorCocineroHora),
-    });
-    if (!resultado.success) {
-      const nuevos: Partial<Record<CampoConfiguracion, string>> = {};
-      for (const issue of resultado.error.issues) {
-        const campo = issue.path[0] as CampoConfiguracion;
-        nuevos[campo] ??= mensaje(aNumero(valores[campo]), issue.message);
-      }
-      setErrores(nuevos);
-      return;
-    }
-    setErrores({});
-    const r = await enviar('/apertura/configuracion', 'PUT', resultado.data);
-    if (r) onGuardado();
-  }
-
-  return (
-    <form onSubmit={onSubmit} noValidate className="grid gap-4">
-      {confirmada && (
-        <p className="text-sm text-meta">
-          Los cambios se aplican desde la próxima semana planificada; esta ya está confirmada.
-        </p>
-      )}
-      <Campo
-        etiqueta="Cubiertos que atiende un mozo por servicio"
-        ayuda="Se usan para planificar los turnos"
-        error={errores.cubiertosPorMozo}
-      >
-        <input
-          {...propsDecimal}
-          value={valores.cubiertosPorMozo}
-          onChange={cambiar('cubiertosPorMozo')}
-          className={claseInput}
-        />
-      </Campo>
-      <Campo
-        etiqueta="Platos que prepara un cocinero por hora"
-        ayuda="Se usan para planificar los turnos"
-        error={errores.platosPorCocineroHora}
-      >
-        <input
-          {...propsDecimal}
-          value={valores.platosPorCocineroHora}
-          onChange={cambiar('platosPorCocineroHora')}
-          className={claseInput}
-        />
-      </Campo>
-      <Aviso>{error}</Aviso>
-      <div className="flex justify-end gap-2">
-        <Boton variante="secundario" onClick={onCerrar} disabled={enviando}>
-          Cancelar
-        </Boton>
-        <Boton type="submit" disabled={enviando}>
-          {enviando ? 'Guardando…' : 'Guardar'}
-        </Boton>
-      </div>
-    </form>
-  );
-}
-
-// Los mensajes de zod para números vacíos o inválidos no están pensados para la pantalla.
-function mensaje(valor: number, original: string): string {
-  if (Number.isNaN(valor)) return 'Ingresá un número';
-  return original.includes('mayor que 0') ? original : 'Ingresá un número mayor que 0 y hasta 999';
 }
