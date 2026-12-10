@@ -97,6 +97,8 @@ interface ReservaVerificable {
   comensalId: string;
   inicio: Date | string;
   estado: string;
+  // Cuándo se tomó la reserva; la seed siempre lo trae.
+  creadaEn?: Date | string | null;
 }
 
 // Solo estas reservas ocupan mesa y tiempo: las canceladas y las vencidas liberan el lugar.
@@ -205,13 +207,13 @@ export interface InstanteVerificable {
   soloFecha?: boolean;
 }
 
-// Nada puede caer en hoy ni después, salvo las reservas PENDIENTES, que van de hoy + 1 a hoy + 7,
+// Nada puede caer en hoy ni después, salvo las reservas PENDIENTES, que van de hoy + 1 a hoy + 30,
 // y los turnos y alertas de servicio de la semana en curso (de hoy al domingo), que son válidos
 // por diseño: la planificación de esa semana ya está confirmada.
 export function sinFechasFuturas(filas: InstanteVerificable[], hoy: string): string[] {
   const limite = instanteBA(hoy, '00:00').getTime();
   const desdeFuturo = instanteBA(sumarDias(hoy, 1), '00:00').getTime();
-  const hastaFuturo = instanteBA(sumarDias(hoy, 8), '00:00').getTime();
+  const hastaFuturo = instanteBA(sumarDias(hoy, 31), '00:00').getTime();
   const errores: string[] = [];
   const diaDeHoy = new Date(fechaAMs(hoy)).getUTCDay();
   const lunesSiguiente = sumarDias(hoy, 7 - ((diaDeHoy + 6) % 7));
@@ -229,10 +231,32 @@ export function sinFechasFuturas(filas: InstanteVerificable[], hoy: string): str
       }
     } else if (f.tabla === 'reserva' && f.estado === 'PENDIENTE') {
       if (t < desdeFuturo || t >= hastaFuturo) {
-        errores.push(`${nombre}: la reserva pendiente cae fuera de hoy + 1 a hoy + 7`);
+        errores.push(`${nombre}: la reserva pendiente cae fuera de hoy + 1 a hoy + 30`);
       }
     } else if (t >= limite) {
       errores.push(`${nombre}: cae en hoy o después (${new Date(t).toISOString()})`);
+    }
+  }
+  return acotar(errores);
+}
+
+// Toda reserva se tomó antes de su turno, y las pendientes ya estaban tomadas antes de hoy.
+export function reservasConCreacionCoherente(
+  reservas: ReservaVerificable[],
+  hoy: string,
+): string[] {
+  const limite = instanteBA(hoy, '00:00').getTime();
+  const errores: string[] = [];
+  for (const r of reservas) {
+    if (r.creadaEn === undefined || r.creadaEn === null) {
+      errores.push(`reserva ${r.id}: no trae creadaEn y la base pondría la hora real`);
+      continue;
+    }
+    const creada = ms(r.creadaEn);
+    if (creada >= ms(r.inicio)) {
+      errores.push(`reserva ${r.id}: se tomó en o después de su inicio`);
+    } else if (r.estado === 'PENDIENTE' && creada >= limite) {
+      errores.push(`reserva ${r.id}: la pendiente se tomó en hoy o después`);
     }
   }
   return acotar(errores);
@@ -360,6 +384,7 @@ export function verificarFilas(f: FilasVerificables, hoy: string): string[] {
     ),
     ...puntosCoinciden(f.cuentasFidelidad, f.movimientosPuntos),
     ...sinReservasSuperpuestas(f.reservas),
+    ...reservasConCreacionCoherente(f.reservas, hoy),
     ...pagosCubrenCuentas(
       f.cuentas.map((c) => ({ id: c.id })),
       f.pagos,
@@ -416,7 +441,14 @@ export async function verificar(db: PrismaClient, hoy: string): Promise<string[]
       select: { id: true, cuentaFidelidadId: true, puntos: true, fecha: true },
     }),
     db.reserva.findMany({
-      select: { id: true, mesaId: true, comensalId: true, inicio: true, estado: true },
+      select: {
+        id: true,
+        mesaId: true,
+        comensalId: true,
+        inicio: true,
+        estado: true,
+        creadaEn: true,
+      },
     }),
     db.cuentaMesa.findMany({
       where: { estado: 'CERRADA' },
