@@ -8,12 +8,19 @@ import type {
   ServicioEnCurso,
 } from '@pgim/shared';
 import {
+  avisoDeAsignacion,
+  avisoDePublicacion,
+  lineaPersonalCompleto,
   pendientesDeSiguiente,
   pendientesEnCurso,
+  resumenDeConfirmacion,
   serviciosCubiertos,
   serviciosDeSiguiente,
   serviciosEnCurso,
   servicioInicial,
+  textoSinLibres,
+  tituloDePendientes,
+  type Pendiente,
   type ServicioVista,
 } from './servicios';
 
@@ -327,5 +334,155 @@ describe('servicioInicial', () => {
     expect(servicioInicial([t('a'), servicio('b', { estado: 'EN_CURSO' })], 'actual')).toBe('b');
     expect(servicioInicial([t('a'), t('b')], 'actual')).toBe('b');
     expect(servicioInicial([], 'actual')).toBeNull();
+  });
+});
+
+// Servicios por venir de relleno: `faltan` de ellos con un mozo de menos.
+function porVenir(total: number, faltan: number): ServicioVista[] {
+  return Array.from({ length: total }, (_, i) => ({
+    clave: `k${i}`,
+    fecha: VIERNES,
+    franja: CENA,
+    estado: 'POR_VENIR' as const,
+    cubiertos: 10,
+    limiteInferior: null,
+    limiteSuperior: null,
+    reservados: 0,
+    previsto: null,
+    ingreso: null,
+    demanda: [],
+    personal: [
+      { arquetipo: 'MOZO' as const, nombres: [], necesarios: 2, falta: i < faltan ? 1 : 0 },
+    ],
+    faltaStock: false,
+    faltanMesas: false,
+  }));
+}
+
+describe('lineaPersonalCompleto', () => {
+  const linea = (
+    servicios: ServicioVista[],
+    vista: 'siguiente' | 'actual',
+    hayPendientes = true,
+    personalConocido = true,
+  ) => lineaPersonalCompleto({ servicios, vista, hayPendientes, personalConocido });
+
+  it('con faltantes de personal, habla de los otros servicios', () => {
+    expect(linea(porVenir(14, 1), 'siguiente')).toBe(
+      'Los otros 13 servicios tienen el personal completo',
+    );
+    expect(linea(porVenir(7, 1), 'actual')).toBe(
+      'Los otros 6 servicios por venir tienen el personal completo',
+    );
+  });
+
+  it('singulares', () => {
+    expect(linea(porVenir(2, 1), 'siguiente')).toBe('El otro servicio tiene el personal completo');
+    expect(linea(porVenir(2, 1), 'actual')).toBe(
+      'El otro servicio por venir tiene el personal completo',
+    );
+    expect(linea(porVenir(1, 0), 'siguiente')).toBe('El servicio tiene el personal completo');
+    expect(linea(porVenir(1, 0), 'actual')).toBe(
+      'El servicio por venir tiene el personal completo',
+    );
+  });
+
+  it('con pendientes que no son de personal, cuenta todos los servicios', () => {
+    expect(linea(porVenir(14, 0), 'siguiente')).toBe(
+      'Los 14 servicios tienen el personal completo',
+    );
+  });
+
+  it('sin ningún pendiente, esta semana suma que el stock alcanza', () => {
+    expect(linea(porVenir(7, 0), 'actual', false)).toBe(
+      'Los 7 servicios por venir tienen el personal completo y el stock alcanza',
+    );
+    expect(linea(porVenir(14, 0), 'siguiente', false)).toBe(
+      'Los 14 servicios tienen el personal completo',
+    );
+  });
+
+  it('sin nada por venir, con el personal desconocido o sin ningún servicio completo: nada', () => {
+    expect(linea([], 'actual', false)).toBeNull();
+    expect(linea(porVenir(7, 0), 'actual', false, false)).toBeNull();
+    expect(linea(porVenir(3, 3), 'siguiente')).toBeNull();
+  });
+});
+
+describe('resumenDeConfirmacion', () => {
+  const pendiente = (tipo: Pendiente['tipo'], titulo: string): Pendiente => ({
+    tipo,
+    titulo,
+    detalle: null,
+    grave: false,
+  });
+
+  it('cuenta los servicios completos y lista los faltantes con su tono', () => {
+    const r = resumenDeConfirmacion(porVenir(14, 1), [
+      pendiente('PERSONAL', 'Falta 1 mozo en la cena del viernes 11'),
+      pendiente('STOCK', 'No alcanza el kale'),
+      pendiente('MESAS', 'Faltan mesas'),
+    ]);
+    expect(r.personal).toBe('13 de 14 servicios con el personal completo');
+    expect(r.faltantes).toEqual([
+      { tono: 'bad', texto: 'Falta 1 mozo en la cena del viernes 11' },
+      { tono: 'warn', texto: 'No alcanza el kale' },
+      { tono: 'warn', texto: 'Faltan mesas' },
+    ]);
+  });
+
+  it('con un solo servicio, en singular; sin servicios, sin línea de personal', () => {
+    expect(resumenDeConfirmacion(porVenir(1, 0), []).personal).toBe(
+      '1 de 1 servicio con el personal completo',
+    );
+    expect(resumenDeConfirmacion([], []).personal).toBeNull();
+  });
+});
+
+describe('textoSinLibres', () => {
+  it('los dos motivos, con sus singulares y plurales', () => {
+    expect(textoSinLibres('MOZO', 2, 5)).toEqual({
+      titulo: 'No hay mozos libres',
+      detalle: '2 ya trabajan a esa hora y 5 llegaron a su tope de horas de la semana.',
+    });
+    expect(textoSinLibres('COCINERO', 1, 1)).toEqual({
+      titulo: 'No hay cocineros libres',
+      detalle: '1 ya trabaja a esa hora y 1 llegó a su tope de horas de la semana.',
+    });
+  });
+
+  it('un solo motivo', () => {
+    expect(textoSinLibres('MOZO', 3, 0).detalle).toBe('3 ya trabajan a esa hora.');
+    expect(textoSinLibres('MOZO', 0, 1).detalle).toBe('1 llegó a su tope de horas de la semana.');
+  });
+
+  it('sin empleados de ese puesto, no inventa números', () => {
+    expect(textoSinLibres('MOZO', 0, 0).detalle).toBe(
+      'Todavía no hay mozos cargados en la sucursal.',
+    );
+    expect(textoSinLibres('COCINERO', 0, 0).detalle).toBe(
+      'Todavía no hay cocineros cargados en la sucursal.',
+    );
+  });
+});
+
+describe('textos de los pendientes y de asignar', () => {
+  it('título de los pendientes', () => {
+    expect(tituloDePendientes('actual', false)).toBe('Falta resolver');
+    expect(tituloDePendientes('siguiente', false)).toBe('Para revisar antes de confirmar');
+    expect(tituloDePendientes('siguiente', true)).toBe('Alertas de la semana');
+  });
+
+  it('aviso de publicación del turno', () => {
+    expect(avisoDePublicacion(false)).toBe('El turno se publica cuando confirmes la semana.');
+    expect(avisoDePublicacion(true)).toBe(
+      'El turno le aparece enseguida en «Mis turnos». Después no se puede quitar.',
+    );
+  });
+
+  it('aviso al asignar', () => {
+    expect(avisoDeAsignacion('Ana Pérez', VIERNES, CENA)).toBe(
+      'Ana Pérez quedó en la cena del viernes 11',
+    );
   });
 });

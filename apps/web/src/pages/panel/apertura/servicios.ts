@@ -164,7 +164,7 @@ export function serviciosEnCurso(s: SemanaEnCurso): ServicioVista[] {
     .sort(porServicio);
 }
 
-const singular = (arq: Arquetipo) => (arq === 'MOZO' ? 'mozo' : 'cocinero');
+export const singular = (arq: Arquetipo) => (arq === 'MOZO' ? 'mozo' : 'cocinero');
 
 function pendienteDePersonal(s: ServicioVista, p: PersonalVista): Pendiente {
   const necesarios = p.necesarios ?? 0;
@@ -262,13 +262,97 @@ export function serviciosCubiertos(servicios: ServicioVista[]): {
   };
 }
 
+export const textoAsignar = (arq: Arquetipo) => `Asignar ${singular(arq)}`;
+
+export type VistaSemana = 'siguiente' | 'actual';
+
+const unidad = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
+
+// Línea con la que cierran los pendientes. Null si no se sabe o no hay nada que decir:
+// sin servicios por venir, con el personal desconocido (semana en curso sin confirmar, donde
+// `personal` llega vacío) o sin ningún servicio completo.
+export function lineaPersonalCompleto({
+  servicios,
+  vista,
+  hayPendientes,
+  personalConocido,
+}: {
+  servicios: ServicioVista[];
+  vista: VistaSemana;
+  hayPendientes: boolean;
+  personalConocido: boolean;
+}): string | null {
+  const { cubiertos, total } = serviciosCubiertos(servicios);
+  if (!personalConocido || total === 0 || cubiertos === 0) return null;
+  const conFalta = cubiertos < total;
+  const sufijo = vista === 'actual' ? ' por venir' : '';
+  const cuales =
+    cubiertos === 1
+      ? `${conFalta ? 'El otro' : 'El'} servicio${sufijo} tiene`
+      : `${conFalta ? 'Los otros' : 'Los'} ${cubiertos} servicios${sufijo} tienen`;
+  const stock = vista === 'actual' && !hayPendientes ? ' y el stock alcanza' : '';
+  return `${cuales} el personal completo${stock}`;
+}
+
+// Resumen del modal de confirmar: servicios con el personal completo y lo que falta.
+export function resumenDeConfirmacion(
+  servicios: ServicioVista[],
+  pendientes: Pendiente[],
+): { personal: string | null; faltantes: { tono: 'bad' | 'warn'; texto: string }[] } {
+  const { cubiertos, total } = serviciosCubiertos(servicios);
+  return {
+    personal:
+      total === 0
+        ? null
+        : `${cubiertos} de ${total} ${unidad(total, 'servicio', 'servicios')} con el personal completo`,
+    faltantes: pendientes.map((p) => ({
+      tono: p.tipo === 'PERSONAL' ? ('bad' as const) : ('warn' as const),
+      texto: p.titulo,
+    })),
+  };
+}
+
+// Qué decir cuando no hay a quién asignar: cuántos ya trabajan a esa hora y cuántos no
+// tienen horas. Sin ninguno de los dos, no hay empleados de ese puesto.
+export function textoSinLibres(
+  arquetipo: Arquetipo,
+  ocupados: number,
+  sinHoras: number,
+): { titulo: string; detalle: string } {
+  const plural = `${singular(arquetipo)}s`;
+  const trabajan = `${ocupados} ${unidad(ocupados, 'ya trabaja', 'ya trabajan')} a esa hora`;
+  const tope = `${sinHoras} ${unidad(sinHoras, 'llegó', 'llegaron')} a su tope de horas de la semana`;
+  const detalle =
+    ocupados > 0 && sinHoras > 0
+      ? `${trabajan} y ${tope}.`
+      : ocupados > 0
+        ? `${trabajan}.`
+        : sinHoras > 0
+          ? `${tope}.`
+          : `Todavía no hay ${plural} cargados en la sucursal.`;
+  return { titulo: `No hay ${plural} libres`, detalle };
+}
+
+export function tituloDePendientes(vista: VistaSemana, confirmada: boolean): string {
+  if (vista === 'actual') return 'Falta resolver';
+  return confirmada ? 'Alertas de la semana' : 'Para revisar antes de confirmar';
+}
+
+// Lo que pasa con el turno asignado: se publica al confirmar, o le llega ya a la persona.
+export function avisoDePublicacion(publicado: boolean): string {
+  return publicado
+    ? 'El turno le aparece enseguida en «Mis turnos». Después no se puede quitar.'
+    : 'El turno se publica cuando confirmes la semana.';
+}
+
+export function avisoDeAsignacion(nombre: string, fecha: string, franja: FranjaRef): string {
+  return `${nombre} quedó en ${servicioConDia(fecha, franja)}`;
+}
+
 // Servicio que queda elegido al abrir la pantalla: el primero con faltante de personal; si no
 // hay, el de más cubiertos en la semana que viene, y en esta semana el primero por venir, si
 // no el que está en curso, si no el último.
-export function servicioInicial(
-  servicios: ServicioVista[],
-  vista: 'siguiente' | 'actual',
-): string | null {
+export function servicioInicial(servicios: ServicioVista[], vista: VistaSemana): string | null {
   const conFalta = servicios.find((s) => s.personal.some((p) => p.falta > 0));
   if (conFalta) return conFalta.clave;
   if (vista === 'siguiente') {

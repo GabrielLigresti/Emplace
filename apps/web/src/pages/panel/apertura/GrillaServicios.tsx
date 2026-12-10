@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown, TriangleAlert } from 'lucide-react';
 import { abreEl, type DiaSemana, type FranjaRef } from '@pgim/shared';
 import { Panel } from '../../../components/ui';
@@ -12,16 +12,35 @@ const plural = (n: number, singular: string, varios: string) => (n === 1 ? singu
 export function useSeleccion(servicios: ServicioVista[], vista: 'siguiente' | 'actual') {
   const [elegida, setElegida] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);
+  const [foco, setFoco] = useState<string | null>(null);
   const clave =
     elegida && servicios.some((s) => s.clave === elegida)
       ? elegida
       : servicioInicial(servicios, vista);
+
+  // Después de recargar, el foco vuelve al servicio: a su celda en escritorio o a su fila en el
+  // celular (la otra está oculta y no se puede enfocar).
+  useEffect(() => {
+    if (!foco) return;
+    const visible = [`celda-${foco}`, `fila-${foco}`]
+      .map((id) => document.getElementById(id))
+      .find((el) => el && el.offsetParent !== null);
+    visible?.focus();
+    setFoco(null);
+  }, [foco]);
+
   return {
     servicio: servicios.find((s) => s.clave === clave) ?? null,
     elegida: clave,
     elegir: setElegida,
     abierta,
     abrir: (k: string) => setAbierta((a) => (a === k ? null : k)),
+    // Deja un servicio elegido y abierto (no alterna, como `abrir`).
+    fijar: (k: string) => {
+      setElegida(k);
+      setAbierta(k);
+    },
+    enfocar: setFoco,
   };
 }
 
@@ -158,6 +177,7 @@ function Celda({
   return (
     <button
       ref={registrar}
+      id={`celda-${servicio.clave}`}
       type="button"
       aria-pressed={elegida}
       tabIndex={elegida ? 0 : -1}
@@ -201,6 +221,7 @@ function FilaMovil({
   const { enCurso, primera, segunda } = lineasDe(servicio);
   return (
     <button
+      id={`fila-${servicio.clave}`}
       type="button"
       aria-expanded={abierta}
       aria-controls={`detalle-${servicio.clave}`}

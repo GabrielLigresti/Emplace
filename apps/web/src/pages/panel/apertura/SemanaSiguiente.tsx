@@ -5,23 +5,36 @@ import { Aviso, Boton, Vacio } from '../../../components/ui';
 import { sumarDias } from '../../../lib/formato';
 import { DetalleServicio } from './DetalleServicio';
 import { GrillaServicios, useSeleccion } from './GrillaServicios';
-import { serviciosDeSiguiente } from './servicios';
+import { useAsignacion } from './ModalAsignar';
+import { Pendientes, StockVerificado } from './Pendientes';
+import {
+  lineaPersonalCompleto,
+  pendientesDeSiguiente,
+  serviciosDeSiguiente,
+  tituloDePendientes,
+} from './servicios';
 
 // La semana que viene: lo que se planifica y se confirma.
 export function SemanaSiguiente({
   asistente,
   puedeRegenerar,
   onRegenerar,
+  onRecargar,
 }: {
   asistente: AsistenteApertura;
   // Con la semana editable, el aviso de reservas nuevas ofrece regenerar.
   puedeRegenerar: boolean;
   onRegenerar(): void;
+  // Vuelve a pedir la semana sin mostrar «cargando».
+  onRecargar(): Promise<void>;
 }) {
   const { semanaDesde, franjas, diasCierre, pronosticos, planificacion, reservasNuevas } =
     asistente;
   const servicios = useMemo(() => serviciosDeSiguiente(asistente), [asistente]);
   const sel = useSeleccion(servicios, 'siguiente');
+  const confirmada = planificacion.estado === 'CONFIRMADA';
+  const asignar = useAsignacion({ sel, publicado: confirmada, onRecargar });
+  const pendientes = useMemo(() => pendientesDeSiguiente(asistente), [asistente]);
   const fechas = Array.from({ length: 7 }, (_, i) => sumarDias(semanaDesde, i));
 
   if (franjas.length === 0) {
@@ -47,6 +60,21 @@ export function SemanaSiguiente({
 
   return (
     <div className="grid gap-4">
+      <Pendientes
+        titulo={tituloDePendientes('siguiente', confirmada)}
+        pendientes={pendientes}
+        linea={lineaPersonalCompleto({
+          servicios,
+          vista: 'siguiente',
+          hayPendientes: pendientes.length > 0,
+          personalConocido: true,
+        })}
+        puedeAsignar={asignar.puedeAsignar}
+        puedeVerStock={asignar.puedeVerStock}
+        onAsignar={asignar.pedir}
+        pie={<StockVerificado generadaEn={planificacion.generadaEn} />}
+      />
+
       {reservasNuevas > 0 && (
         <Aviso
           tono="ok"
@@ -62,7 +90,7 @@ export function SemanaSiguiente({
           {reservasNuevas === 1
             ? 'Entró 1 reserva desde que se generó.'
             : `Entraron ${reservasNuevas} reservas desde que se generó.`}
-          {planificacion.estado === 'CONFIRMADA' && ' El personal necesario ya se recalculó.'}
+          {confirmada && ' El personal necesario ya se recalculó.'}
         </Aviso>
       )}
 
@@ -78,7 +106,9 @@ export function SemanaSiguiente({
             onElegir={sel.elegir}
             abierta={sel.abierta}
             onAbrir={sel.abrir}
-            detalleMovil={(s) => <DetalleServicio servicio={s} insertado />}
+            detalleMovil={(s) => (
+              <DetalleServicio servicio={s} insertado accionPersonal={asignar.accionPersonal} />
+            )}
             leyenda={['Ya reservados', 'Total estimado']}
             pie={
               <>
@@ -95,8 +125,11 @@ export function SemanaSiguiente({
             }
           />
         </div>
-        {sel.servicio && <DetalleServicio servicio={sel.servicio} />}
+        {sel.servicio && (
+          <DetalleServicio servicio={sel.servicio} accionPersonal={asignar.accionPersonal} />
+        )}
       </div>
+      {asignar.modal}
     </div>
   );
 }

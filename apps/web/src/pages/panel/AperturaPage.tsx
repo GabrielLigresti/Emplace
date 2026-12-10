@@ -20,7 +20,11 @@ import { BarraSemana, Cifra } from './apertura/GrillaServicios';
 import { SemanaEnCurso } from './apertura/SemanaEnCurso';
 import { SemanaSiguiente } from './apertura/SemanaSiguiente';
 import { diaMinuscula } from './apertura/semana';
-import { serviciosDeSiguiente, serviciosEnCurso } from './apertura/servicios';
+import {
+  pendientesDeSiguiente,
+  serviciosDeSiguiente,
+  serviciosEnCurso,
+} from './apertura/servicios';
 
 type Vista = 'actual' | 'siguiente';
 
@@ -42,10 +46,13 @@ export function AperturaPage() {
   const { sesion } = useSesion();
   const puedePlanificar = sesion?.permisos.includes('turno.planificar') ?? false;
   const [aviso, setAviso] = useState<string | null>(null);
+  // Lo último que se pidió a mano (confirmar, regenerar, asignar): tapa al recurso, que solo
+  // carga al abrir la vista.
   const [nuevo, setNuevo] = useState<AsistenteApertura | null>(null);
+  const [reciente, setReciente] = useState<SemanaEnCursoDatos | null>(null);
 
   const asistente = vista === 'siguiente' ? (nuevo ?? siguiente.datos) : null;
-  const semana = vista === 'actual' ? actual.datos : null;
+  const semana = vista === 'actual' ? (reciente ?? actual.datos) : null;
   const recurso = vista === 'siguiente' ? siguiente : actual;
 
   const desde = asistente?.semanaDesde ?? semana?.semanaDesde ?? null;
@@ -92,7 +99,19 @@ export function AperturaPage() {
   function cambiarVista(v: Vista) {
     setParams(v === 'actual' ? { semana: 'actual' } : {}, { replace: true });
     setNuevo(null);
+    setReciente(null);
     setAviso(null);
+  }
+
+  // Vuelve a pedir la semana de la vista sin pasar por «cargando», para que la pantalla no
+  // parpadee ni pierda el servicio elegido.
+  async function recargarSemana() {
+    try {
+      if (vista === 'siguiente') setNuevo(await api<AsistenteApertura>('/apertura/pronostico'));
+      else setReciente(await api<SemanaEnCursoDatos>('/apertura/semana-en-curso'));
+    } catch {
+      recurso.recargar();
+    }
   }
 
   // Otra sesión confirmó o regeneró la semana (409) o la planificación ya no
@@ -181,9 +200,10 @@ export function AperturaPage() {
             asistente={asistente}
             puedeRegenerar={editable}
             onRegenerar={() => setRegenerando(true)}
+            onRecargar={recargarSemana}
           />
         )}
-        {semana && <SemanaEnCurso semana={semana} />}
+        {semana && <SemanaEnCurso semana={semana} onRecargar={recargarSemana} />}
       </div>
       {editable && plan && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface p-3 md:hidden">
@@ -194,9 +214,11 @@ export function AperturaPage() {
         </div>
       )}
 
-      {confirmando && plan && (
+      {confirmando && plan && asistente && (
         <ModalConfirmar
           plan={plan}
+          servicios={serviciosDeSiguiente(asistente)}
+          pendientes={pendientesDeSiguiente(asistente)}
           onCerrar={() => setConfirmando(false)}
           onCambio={() => void alCambiarLaSemana()}
           onConfirmada={(datos) => {

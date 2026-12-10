@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import type { AsistenteApertura, PlanificacionSemana } from '@pgim/shared';
 import { Aviso, Boton, Modal } from '../../../components/ui';
 import { ApiError, api } from '../../../lib/api';
-import { cantidadFaltantes } from './GrillaTurnos';
+import { resumenDeConfirmacion, type Pendiente, type ServicioVista } from './servicios';
 
 export function ModalRegenerar({
   onCerrar,
@@ -54,18 +55,23 @@ export function ModalRegenerar({
 
 export function ModalConfirmar({
   plan,
+  servicios,
+  pendientes,
   onCerrar,
   onCambio,
   onConfirmada,
 }: {
   plan: PlanificacionSemana;
+  // Con esto se arma el resumen de lo que queda sin resolver.
+  servicios: ServicioVista[];
+  pendientes: Pendiente[];
   onCerrar(): void;
   onCambio(): void;
   onConfirmada(datos: AsistenteApertura): void;
 }) {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const faltan = cantidadFaltantes(plan);
+  const resumen = resumenDeConfirmacion(servicios, pendientes);
 
   async function confirmar() {
     setEnviando(true);
@@ -97,10 +103,26 @@ export function ModalConfirmar({
         Los empleados asignados van a ver sus turnos de la semana. Después de confirmar no se pueden
         regenerar.
       </p>
-      {faltan > 0 && (
-        <p className="mt-2 text-sm font-semibold text-warn">
-          Todavía falta cubrir {faltan} {faltan === 1 ? 'puesto' : 'puestos'}.
-        </p>
+      {(resumen.personal || resumen.faltantes.length > 0) && (
+        <ul className="mt-3 grid gap-1.5 text-sm">
+          {resumen.personal && (
+            <li className="flex items-start gap-2 text-text">
+              <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-ok" />
+              {resumen.personal}
+            </li>
+          )}
+          {resumen.faltantes.map((f, i) => (
+            <li
+              key={`${f.texto}-${i}`}
+              className={`flex items-start gap-2 font-semibold [overflow-wrap:anywhere] ${
+                f.tono === 'bad' ? 'text-bad' : 'text-warn'
+              }`}
+            >
+              <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+              {f.texto}
+            </li>
+          ))}
+        </ul>
       )}
       <div className="mt-3">
         <Aviso>{error}</Aviso>
