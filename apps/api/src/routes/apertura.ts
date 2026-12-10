@@ -1,5 +1,10 @@
 import { Router } from 'express';
-import { configuracionAperturaSchema, consultaLibresSchema, idParamSchema } from '@pgim/shared';
+import {
+  asignarTurnoSchema,
+  configuracionAperturaSchema,
+  consultaLibresSchema,
+  idParamSchema,
+} from '@pgim/shared';
 import {
   autenticar,
   requierePermiso,
@@ -36,6 +41,16 @@ aperturaRouter.get(
   async (req, res) => {
     const consulta = consultaLibresSchema.parse(req.query);
     res.json(await aperturaService.empleadosLibres(deTrabajo(req), consulta, new Date()));
+  },
+);
+
+aperturaRouter.post(
+  '/turnos',
+  requierePermiso('turno.planificar'),
+  validar(asignarTurnoSchema),
+  async (req, res) => {
+    await aperturaService.asignarTurno(deTrabajo(req), req.body, new Date());
+    res.status(204).end();
   },
 );
 

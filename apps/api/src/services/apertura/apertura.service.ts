@@ -1,5 +1,6 @@
 import {
   abreEl,
+  type AsignarTurno,
   type AsistenteApertura,
   type CandidatosTurno,
   type ConfiguracionApertura,
@@ -66,6 +67,18 @@ function dotacionDe(
   const horasPorFranja = new Map<string, number>(ctx.horarios.map((h) => [h.id, horasDeFranja(h)]));
   const aVerificar = filas.map((f) => ({ ...f, id: `${f.fecha}|${f.franja.id}` }));
   return calcularDotacion(aVerificar, config, horasPorFranja, ctx.conReceta);
+}
+
+// Pronóstico y dotación recalculados con las reservas de hoy, sin guardar nada.
+function recalcular(
+  contexto: ContextoPronostico,
+  ctx: ContextoPlanificacion,
+  config: ConfiguracionApertura,
+  fechas: string[],
+  ahora: Date,
+) {
+  const filas = pronosticarPorReservas(contexto, fechas, ahora);
+  return { filas, dotacion: dotacionDe(filas, config, ctx) };
 }
 
 // Los platos de una fila pronosticada, con nombre y si los hace la cocina.
@@ -206,8 +219,9 @@ export function createAperturaService(
       const config = await configuracionDe(t);
       const ctx = await plan.contexto(t, semanaDesde);
       const { fechas } = semanaSiguiente(ahora, diasCierre);
-      const filas = pronosticarPorReservas(contexto, fechas, ahora);
-      dotacion = dotacionDe(filas, config, ctx);
+      const recalculado = recalcular(contexto, ctx, config, fechas, ahora);
+      const filas = recalculado.filas;
+      dotacion = recalculado.dotacion;
       const error = errorSemanal(contexto, ahora);
       pronosticos = filas.map((f) => ({
         fecha: f.fecha,
@@ -419,8 +433,57 @@ export function createAperturaService(
     });
   }
 
+  // Suma un turno a mano en un servicio por venir de la semana en curso o de la
+  // siguiente. El evento sale después del commit y solo si los turnos ya están
+  // publicados (planificación confirmada).
+  async function asignarTurnoDe(t: TenantSucursal, pedido: AsignarTurno, ahora: Date) {
+    // Mediodía de Argentina: cae en la fecha pedida sea cual sea el huso del servidor.
+    const semanaDesde = lunesDeSemana(new Date(`${pedido.fecha}T12:00:00-03:00`));
+    const enCurso = semanaDesde === lunesDeSemana(ahora);
+    if (!enCurso && semanaDesde !== semanaSiguiente(ahora).desde) {
+      throw new AppError(404, 'El servicio no existe en esa fecha');
+    }
+    const ctx = await plan.contexto(t, semanaDesde);
+    const horario = ctx.horarios.find((h) => h.id === pedido.franjaId);
+    if (!horario || !abreEl(ctx.diasCierre, pedido.fecha)) {
+      throw new AppError(404, 'El servicio no existe en esa fecha');
+    }
+    if (estadoServicio(pedido.fecha, horario, ahora) !== 'POR_VENIR') {
+      throw new AppError(409, 'El servicio ya empezó.');
+    }
+    const guardada = await plan.deSemana(t, semanaDesde);
+    if (enCurso) {
+      if (!guardada) throw new AppError(404, 'La semana no tiene planificación');
+      if (guardada.estado !== 'CONFIRMADA') {
+        throw new AppError(409, 'Los turnos de esta semana no están confirmados.');
+      }
+    }
+    // Con la semana confirmada el personal se recalcula con las reservas de hoy;
+    // en borrador manda la dotación guardada (null: la lee el repositorio dentro del lock).
+    let necesarios: number | null = null;
+    if (guardada?.estado === 'CONFIRMADA') {
+      const config = await configuracionDe(t);
+      const contexto = await repo.contextoPronostico(t.restauranteId, t.sucursalId, ahora);
+      const { dotacion } = recalcular(contexto, ctx, config, [pedido.fecha], ahora);
+      necesarios =
+        dotacion.find((d) => d.franja.id === pedido.franjaId && d.arquetipo === pedido.arquetipo)
+          ?.cantidad ?? 0;
+    }
+    const { planificacionId, publica } = await plan.asignarTurno(t, {
+      semanaDesde,
+      empleadoId: pedido.empleadoId,
+      fecha: pedido.fecha,
+      franjaId: pedido.franjaId,
+      arquetipo: pedido.arquetipo,
+      necesarios,
+    });
+    if (publica)
+      bus.publicar({ tipo: 'TURNO_ASIGNADO', sucursalId: t.sucursalId, planificacionId });
+  }
+
   return {
     semanaEnCurso,
+    asignarTurno: asignarTurnoDe,
     empleadosLibres: (t: TenantSucursal, consulta: ConsultaLibres, _ahora: Date) =>
       empleadosLibresDe(t, consulta),
 

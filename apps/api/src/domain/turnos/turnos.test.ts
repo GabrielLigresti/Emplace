@@ -2,6 +2,7 @@ import type { FranjaRef } from '@pgim/shared';
 import {
   asignacionGolosaBalanceada,
   calcularDotacion,
+  descripcionFaltante,
   faltantes,
   type DotacionRequerida,
   type EmpleadoAsignable,
@@ -211,5 +212,18 @@ describe('faltantes', () => {
   it('sin diferencia no hay alertas', () => {
     const turnos = [{ empleadoId: 'a', fecha: '2026-11-06', franja: CENA }];
     expect(faltantes([pide('2026-11-06', CENA, 1)], turnos, [emp('a')])).toEqual([]);
+  });
+});
+
+describe('descripcionFaltante', () => {
+  it('es el mismo texto que la alerta, con los cubiertos que se le pasen', () => {
+    const d = pide('2026-11-10', MERIENDA, 3);
+    expect(descripcionFaltante(d, 0)).toBe(
+      'En la merienda del martes 10 se necesitan 3 mozos y solo se pudo cubrir 0: faltan 3.',
+    );
+    expect(descripcionFaltante(d, 2)).toBe(
+      'En la merienda del martes 10 se necesitan 3 mozos y solo se pudo cubrir 2: falta 1.',
+    );
+    expect(faltantes([d], [], [emp('a')])[0]!.descripcion).toBe(descripcionFaltante(d, 0));
   });
 });

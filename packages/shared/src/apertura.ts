@@ -207,9 +207,23 @@ export interface CandidatosTurno {
   sinHoras: number; // no entran en su tope semanal
 }
 
+// AAAA-MM-DD que además existe en el calendario: «2026-13-45» no pasa.
+const fechaRealSchema = fechaSchema.refine((f) => {
+  const d = new Date(`${f}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f;
+}, 'Esa fecha no existe');
+
 export const consultaLibresSchema = z.object({
-  fecha: fechaSchema,
+  fecha: fechaRealSchema,
   franjaId: z.uuid(),
   arquetipo: z.enum(['MOZO', 'COCINERO']),
 });
 export type ConsultaLibres = z.infer<typeof consultaLibresSchema>;
+
+export const asignarTurnoSchema = z.object({
+  empleadoId: z.uuid(),
+  fecha: fechaRealSchema,
+  franjaId: z.uuid(),
+  arquetipo: z.enum(['MOZO', 'COCINERO']),
+});
+export type AsignarTurno = z.infer<typeof asignarTurnoSchema>;

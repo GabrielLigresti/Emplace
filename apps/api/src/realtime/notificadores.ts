@@ -143,6 +143,7 @@ export function registrarNotificadores(io: Pick<Server, 'to' | 'in'>, bus: BusEv
       }
       // Aviso a toda la sucursal, sin datos: cada empleado consulta sus turnos.
       case 'PLANIFICACION_CONFIRMADA':
+      case 'TURNO_ASIGNADO':
         io.to(salaSucursal(evento.sucursalId)).emit(EVENTOS_SOCKET.turnosPublicados);
         break;
     }

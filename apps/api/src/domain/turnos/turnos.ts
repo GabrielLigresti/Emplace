@@ -123,6 +123,13 @@ const NOMBRE_ARQUETIPO: Record<ArquetipoTurno, [string, string]> = {
   COCINERO: ['cocinero', 'cocineros'],
 };
 
+// El texto de la alerta de un puesto con `cubiertos` turnos de los que pide `d`.
+export function descripcionFaltante(d: DotacionRequerida, cubiertos: number): string {
+  const [singular, plural] = NOMBRE_ARQUETIPO[d.arquetipo];
+  const diferencia = d.cantidad - cubiertos;
+  return `${conMayuscula(momentoLegible(d.fecha, d.franja))} se necesitan ${d.cantidad} ${d.cantidad === 1 ? singular : plural} y solo se pudo cubrir ${cubiertos}: ${diferencia === 1 ? 'falta 1' : `faltan ${diferencia}`}.`;
+}
+
 export function faltantes(
   dotacion: DotacionRequerida[],
   turnos: TurnoAsignado[],
@@ -139,11 +146,10 @@ export function faltantes(
     ).length;
     const diferencia = d.cantidad - cubiertos;
     if (diferencia <= 0) continue;
-    const [singular, plural] = NOMBRE_ARQUETIPO[d.arquetipo];
     alertas.push({
       tipo: 'FALTANTE_PERSONAL',
       severidad: 'CRITICA',
-      descripcion: `${conMayuscula(momentoLegible(d.fecha, d.franja))} se necesitan ${d.cantidad} ${d.cantidad === 1 ? singular : plural} y solo se pudo cubrir ${cubiertos}: ${diferencia === 1 ? 'falta 1' : `faltan ${diferencia}`}.`,
+      descripcion: descripcionFaltante(d, cubiertos),
       pronosticoId: null,
       existenciaId: null,
       fecha: d.fecha,

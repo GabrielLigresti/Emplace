@@ -28,6 +28,7 @@ jest.mock('../repositories/planificacion.repository', () => ({
     confirmarSemana: jest.fn(),
     deSemana: jest.fn(),
     contexto: jest.fn(),
+    asignarTurno: jest.fn(),
   },
 }));
 
@@ -295,5 +296,100 @@ describe('GET /api/apertura/turnos/libres', () => {
       )
       .set('Cookie', cookie())
       .expect(404);
+  });
+});
+
+describe('POST /api/apertura/turnos', () => {
+  const app = createApp();
+  const FRANJA = '0190b4b0-0000-7000-8000-0000000000f1';
+  const EMPLEADO = '0190b4b0-0000-7000-8000-0000000000e1';
+  const cuerpo = { empleadoId: EMPLEADO, fecha: '2026-11-05', franjaId: FRANJA, arquetipo: 'MOZO' };
+  const cookie = () => cookieConPermisos(['turno.planificar']);
+
+  // La ruta usa el reloj real: se fija solo Date (un miércoles) y el resto sigue andando.
+  beforeAll(() => {
+    jest.useFakeTimers({
+      now: new Date('2026-11-04T15:00:00Z'),
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+  });
+  afterAll(() => jest.useRealTimers());
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    planRepo.asignarTurno.mockResolvedValue({ planificacionId: 'pl1', publica: true });
+    planRepo.deSemana.mockResolvedValue({
+      ...PLAN,
+      estado: 'CONFIRMADA',
+      semanaDesde: '2026-11-02',
+    });
+    repo.obtenerConfiguracion.mockResolvedValue(CONFIG);
+    repo.contextoPronostico.mockResolvedValue({
+      reservas: [],
+      reservasRestaurante: [],
+      horarios: [],
+      diasCierre: [],
+      items: [],
+      capacidadMesas: [],
+      hermana: null,
+    });
+    planRepo.contexto.mockResolvedValue({
+      horarios: [{ id: FRANJA, nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' }],
+      diasCierre: [],
+      recetas: new Map(),
+      existencias: new Map(),
+      conReceta: new Set(),
+      capacidadMesas: [],
+      reservas: [],
+      empleados: [],
+    });
+  });
+
+  it('asigna y responde 204', async () => {
+    await request(app)
+      .post('/api/apertura/turnos')
+      .set('Cookie', cookie())
+      .send(cuerpo)
+      .expect(204);
+    expect(planRepo.asignarTurno).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin turno.planificar responde 403', async () => {
+    await request(app)
+      .post('/api/apertura/turnos')
+      .set('Cookie', cookieConPermisos(['apertura.consultar']))
+      .send(cuerpo)
+      .expect(403);
+  });
+
+  it('sin franjaId responde 400', async () => {
+    await request(app)
+      .post('/api/apertura/turnos')
+      .set('Cookie', cookie())
+      .send({ ...cuerpo, franjaId: undefined })
+      .expect(400);
+  });
+
+  it('una fecha que no existe responde 400', async () => {
+    await request(app)
+      .post('/api/apertura/turnos')
+      .set('Cookie', cookie())
+      .send({ ...cuerpo, fecha: '2026-13-45' })
+      .expect(400);
+    await request(app)
+      .get(`/api/apertura/turnos/libres?fecha=2026-13-45&franjaId=${FRANJA}&arquetipo=MOZO`)
+      .set('Cookie', cookie())
+      .expect(400);
   });
 });
