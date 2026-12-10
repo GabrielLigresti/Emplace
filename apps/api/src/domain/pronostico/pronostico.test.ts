@@ -1,4 +1,4 @@
-import type { FranjaRef, MetodoPronostico } from '@pgim/shared';
+import type { FranjaRef } from '@pgim/shared';
 import { crearPrng } from '../../lib/prng';
 import { sumarDias } from '../franjas/franjas';
 import {
@@ -17,6 +17,7 @@ import {
   type EstrategiaPronostico,
   type HistorialVentas,
   type HorarioServicioDatos,
+  type MetodoAnterior,
   type Observacion,
 } from './pronostico';
 
@@ -184,7 +185,7 @@ describe('backtest y selección', () => {
     pmp: EstrategiaPronostico,
     naive: EstrategiaPronostico,
     reg: EstrategiaPronostico,
-  ): Record<MetodoPronostico, EstrategiaPronostico> => ({
+  ): Record<MetodoAnterior, EstrategiaPronostico> => ({
     PROMEDIO_MOVIL_PONDERADO: pmp,
     NAIVE_ESTACIONAL: naive,
     REGRESION_ESTACIONAL: reg,

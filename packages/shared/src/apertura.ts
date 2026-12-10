@@ -10,6 +10,7 @@ export const METODOS_PRONOSTICO = [
   'PROMEDIO_MOVIL_PONDERADO',
   'NAIVE_ESTACIONAL',
   'REGRESION_ESTACIONAL',
+  'RESERVAS_Y_PATRON',
 ] as const;
 export type MetodoPronostico = (typeof METODOS_PRONOSTICO)[number];
 
@@ -17,6 +18,7 @@ export const ETIQUETA_METODO_PRONOSTICO: Record<MetodoPronostico, string> = {
   PROMEDIO_MOVIL_PONDERADO: 'Promedio de semanas recientes',
   NAIVE_ESTACIONAL: 'Repetición de la misma semana anterior',
   REGRESION_ESTACIONAL: 'Tendencia con patrón semanal',
+  RESERVAS_Y_PATRON: 'Reservas e historial',
 };
 
 export const CONFIGURACION_APERTURA_POR_DEFECTO = {

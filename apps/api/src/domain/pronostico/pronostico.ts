@@ -214,14 +214,17 @@ export const regresionEstacional: EstrategiaPronostico = {
   },
 };
 
-export const ESTRATEGIAS: Record<MetodoPronostico, EstrategiaPronostico> = {
+// Los que este módulo calcula: RESERVAS_Y_PATRON tiene su propio archivo.
+export type MetodoAnterior = Exclude<MetodoPronostico, 'RESERVAS_Y_PATRON'>;
+
+export const ESTRATEGIAS: Record<MetodoAnterior, EstrategiaPronostico> = {
   PROMEDIO_MOVIL_PONDERADO: promedioMovilPonderado,
   NAIVE_ESTACIONAL: naiveEstacional,
   REGRESION_ESTACIONAL: regresionEstacional,
 };
 
 // Orden de desempate.
-const ORDEN_METODOS: MetodoPronostico[] = [
+const ORDEN_METODOS: MetodoAnterior[] = [
   'PROMEDIO_MOVIL_PONDERADO',
   'NAIVE_ESTACIONAL',
   'REGRESION_ESTACIONAL',
@@ -249,9 +252,9 @@ export function backtestMape(
 
 export function elegirMetodo(
   serie: Observacion[],
-  estrategias: Record<MetodoPronostico, EstrategiaPronostico> = ESTRATEGIAS,
-): { metodo: MetodoPronostico; errorMape: number } {
-  let mejor: { metodo: MetodoPronostico; mape: number } | null = null;
+  estrategias: Record<MetodoAnterior, EstrategiaPronostico> = ESTRATEGIAS,
+): { metodo: MetodoAnterior; errorMape: number } {
+  let mejor: { metodo: MetodoAnterior; mape: number } | null = null;
   for (const metodo of ORDEN_METODOS) {
     const mape = backtestMape(serie, estrategias[metodo]);
     if (mape === null) return { metodo: 'NAIVE_ESTACIONAL', errorMape: 0 };

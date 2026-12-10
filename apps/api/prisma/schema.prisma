@@ -230,6 +230,7 @@ enum MetodoPronostico {
   PROMEDIO_MOVIL_PONDERADO
   NAIVE_ESTACIONAL
   REGRESION_ESTACIONAL
+  RESERVAS_Y_PATRON
 
   @@map("metodo_pronostico")
 }
@@ -492,6 +493,10 @@ model Reserva {
   estado            EstadoReserva  @default(PENDIENTE)
   // Solo CANCELADA y con motivo (por ejemplo, el local cierra ese día).
   motivoCancelacion String?        @map("motivo_cancelacion")
+  // Null en las reservas anteriores al pronóstico por reservas.
+  creadaEn          DateTime?      @default(now()) @map("creada_en") @db.Timestamptz(6)
+  // Solo CANCELADA.
+  canceladaEn       DateTime?      @map("cancelada_en") @db.Timestamptz(6)
 
   sucursal   Sucursal    @relation(fields: [sucursalId], references: [id])
   mesa       Mesa        @relation(fields: [mesaId], references: [id])
@@ -990,17 +995,24 @@ model PlanificacionTurnos {
 }
 
 model Pronostico {
-  id                 String           @id @default(uuid(7)) @db.Uuid
-  sucursalId         String           @map("sucursal_id") @db.Uuid
-  fechaServicio      DateTime         @map("fecha_servicio") @db.Date
-  franjaId           String           @map("franja_id") @db.Uuid
-  cubiertosEstimados Int              @map("cubiertos_estimados")
-  limiteInferior     Int              @map("limite_inferior")
-  limiteSuperior     Int              @map("limite_superior")
-  ingresoEstimado    Decimal          @map("ingreso_estimado") @db.Decimal(12, 2)
-  errorMape          Decimal          @map("error_mape") @db.Decimal(5, 2)
-  metodo             MetodoPronostico
-  generadoEn         DateTime         @default(now()) @map("generado_en") @db.Timestamptz(6)
+  id                  String           @id @default(uuid(7)) @db.Uuid
+  sucursalId          String           @map("sucursal_id") @db.Uuid
+  fechaServicio       DateTime         @map("fecha_servicio") @db.Date
+  franjaId            String           @map("franja_id") @db.Uuid
+  cubiertosReservados Int              @default(0) @map("cubiertos_reservados")
+  cubiertosEstimados  Int              @map("cubiertos_estimados")
+  limiteInferior      Int              @map("limite_inferior")
+  limiteSuperior      Int              @map("limite_superior")
+  // Percentil 70: con esto se calcula la dotación.
+  cubiertosPersonal   Int              @default(0) @map("cubiertos_personal")
+  // Desvío estándar de los cubiertos, para el margen de stock.
+  desvio              Decimal          @default(0) @db.Decimal(10, 4)
+  ingresoEstimado     Decimal          @map("ingreso_estimado") @db.Decimal(12, 2)
+  errorMape           Decimal?         @map("error_mape") @db.Decimal(5, 2)
+  // Null si el historial no alcanza para medirlo.
+  errorSemanal        Decimal?         @map("error_semanal") @db.Decimal(5, 2)
+  metodo              MetodoPronostico
+  generadoEn          DateTime         @default(now()) @map("generado_en") @db.Timestamptz(6)
 
   sucursal     Sucursal       @relation(fields: [sucursalId], references: [id])
   franja       FranjaServicio @relation(fields: [franjaId], references: [id])
