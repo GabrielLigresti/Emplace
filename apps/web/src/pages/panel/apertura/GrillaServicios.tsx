@@ -69,7 +69,7 @@ export function faltantesDe(s: ServicioVista): Faltante[] {
   for (const p of s.personal.filter((x) => x.falta > 0)) {
     filas.push({ tono: 'bad', texto: textoFaltante(p.arquetipo, p.falta) });
   }
-  if (s.faltaStock) filas.push({ tono: 'warn', texto: 'Revisar stock' });
+  if (s.faltaStock) filas.push({ tono: 'warn', texto: 'Ver stock' });
   if (s.faltanMesas) filas.push({ tono: 'warn', texto: 'Faltan mesas' });
   return filas;
 }
@@ -80,7 +80,7 @@ function Faltantes({ servicio, abajo }: { servicio: ServicioVista; abajo?: boole
       {faltantesDe(servicio).map((f) => (
         <span
           key={f.texto}
-          className={`flex items-start gap-1 text-xs leading-4 font-semibold ${
+          className={`flex items-start gap-0.5 text-xs leading-4 font-semibold ${
             f.tono === 'bad' ? 'text-bad' : 'text-warn'
           } ${abajo ? 'mt-auto pt-1' : 'pt-0.5'}`}
         >
@@ -180,7 +180,7 @@ function Celda({
       tabIndex={elegida ? 0 : -1}
       onClick={onElegir}
       onKeyDown={onTecla}
-      className={`flex h-full min-h-[124px] w-full min-w-0 flex-col rounded-control border p-2 text-left ${estado}`}
+      className={`flex h-full min-h-[124px] w-full min-w-0 flex-col rounded-control border px-1.5 py-2 text-left ${estado}`}
     >
       <span className="sr-only">
         {diaLargo(servicio.fecha)}, {servicio.franja.nombre}:{' '}
