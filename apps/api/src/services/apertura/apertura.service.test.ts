@@ -58,6 +58,8 @@ const PLAN: PlanificacionSemana = {
   dotacion: [],
 };
 
+const { dotacion: _dotacion, ...SIN_DOTACION } = PLAN;
+
 function repoFalso(contexto: ContextoPronostico, config: ConfiguracionApertura | null = CONFIG) {
   return {
     obtenerConfiguracion: jest.fn().mockResolvedValue(config),
@@ -77,7 +79,17 @@ function planFalso() {
     deSemana: jest.fn().mockResolvedValue(null),
     turnosDe: jest.fn(),
     turnosPropios: jest.fn().mockResolvedValue([]),
-    contexto: jest.fn(),
+    contexto: jest.fn().mockResolvedValue({
+      horarios,
+      diasCierre: [],
+      recetas: new Map(),
+      existencias: new Map(),
+      conReceta: new Set<string>(),
+      capacidadMesas: [4],
+      reservas: [],
+      empleados: [],
+    }),
+    pronosticosGuardados: jest.fn().mockResolvedValue([]),
     asignarTurno: jest.fn().mockResolvedValue({ planificacionId: 'pl1', publica: true }),
   } satisfies Record<keyof PlanificacionRepository, jest.Mock>;
 }
@@ -120,7 +132,7 @@ describe('aperturaService', () => {
       semanaDesde: SEMANA,
       semanasHistorial: 0,
       pronosticos: [{ fecha: SEMANA }],
-      planificacion: PLAN,
+      planificacion: { id: 'pl1', estado: 'BORRADOR' },
     });
   });
 
@@ -190,12 +202,11 @@ describe('aperturaService', () => {
     expect(resultado.alertas.some((a) => a.fecha === '2026-11-10')).toBe(true);
   });
 
-  it('no devuelve pronósticos, alertas, turnos ni dotación de un día que se cerró después de planificar', async () => {
+  it('no devuelve pronósticos, turnos ni personal de un día que se cerró después de planificar', async () => {
     const repo = repoFalso(contextoCon({ diasCierre: ['MARTES'] }));
     const martes = '2026-11-10';
     repo.pronosticosDeSemana.mockResolvedValue([{ fecha: SEMANA }, { fecha: martes }]);
     const { servicio, plan } = armar(repo);
-    const alerta = (fecha: string | null) => ({ id: `a-${fecha}`, fecha });
     const turno = (fecha: string) => ({
       fecha,
       franja: ALMUERZO,
@@ -203,27 +214,17 @@ describe('aperturaService', () => {
       nombre: 'Ana',
       arquetipo: 'MOZO' as const,
     });
-    const dotacion = (fecha: string) => ({
-      fecha,
-      franja: ALMUERZO,
-      arquetipo: 'MOZO' as const,
-      cantidad: 1,
-    });
     plan.deSemana.mockResolvedValue({
       ...PLAN,
-      alertas: [alerta(SEMANA), alerta(martes), alerta(null)],
       turnos: [turno(SEMANA), turno(martes)],
-      dotacion: [dotacion(SEMANA), dotacion(martes)],
     });
     const res = await servicio.obtenerAsistente(T, AHORA);
     expect(res.pronosticos).toEqual([{ fecha: SEMANA }]);
-    expect(res.planificacion.alertas).toEqual([alerta(SEMANA), alerta(null)]);
     expect(res.planificacion.turnos).toEqual([turno(SEMANA)]);
-    expect(res.planificacion.dotacion).toEqual([dotacion(SEMANA)]);
     expect(res.personal.map((p) => p.fecha)).toEqual([SEMANA]);
   });
 
-  it('con una planificación existente la devuelve sin recalcular', async () => {
+  it('con una planificación existente conserva los turnos y no vuelve a planificar', async () => {
     const repo = repoFalso(CON_HISTORIAL);
     repo.pronosticosDeSemana.mockResolvedValue([{ fecha: SEMANA }]);
     const { servicio, plan } = armar(repo);
@@ -232,7 +233,7 @@ describe('aperturaService', () => {
     expect(plan.planificar).not.toHaveBeenCalled();
     expect(plan.reemplazarYPlanificar).not.toHaveBeenCalled();
     expect(res.pronosticos).toEqual([{ fecha: SEMANA }]);
-    expect(res.planificacion).toEqual(PLAN);
+    expect(res.planificacion).toEqual(SIN_DOTACION);
   });
 
   it('si la planificación no aparece después de generarla, responde 500', async () => {
@@ -440,7 +441,7 @@ describe('aperturaService', () => {
     const res = await servicio.regenerar(T, AHORA);
     expect(plan.reemplazarYPlanificar).toHaveBeenCalledWith(T, SEMANA, expect.any(Object));
     expect(res.semanaDesde).toBe(SEMANA);
-    expect(res.planificacion).toEqual(PLAN);
+    expect(res.planificacion).toEqual(SIN_DOTACION);
   });
 
   it('regenerar sobre una semana confirmada responde 409 y no escribe', async () => {
@@ -793,6 +794,16 @@ describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana
   const puesto = (r: AsistenteApertura) =>
     r.personal.find((p) => p.fecha === SEMANA && p.franja.id === CENA.id && p.arquetipo === 'MOZO');
 
+  const previsto = (franja: typeof CENA, cubiertos: number, demanda = 0) => ({
+    id: `pr-${franja.id}`,
+    fecha: SEMANA,
+    franja,
+    cubiertosEstimados: cubiertos,
+    cubiertosPersonal: cubiertos,
+    desvio: 0,
+    demanda: demanda > 0 ? [{ itemMenuId: 'pizza', cantidad: demanda }] : [],
+  });
+
   function armarSemana(reservas: ReturnType<typeof reservaLunes>[], plan: PlanificacionSemana) {
     const repo = repoFalso(contextoCon({ horarios: horariosDos, items: [pizza], reservas }));
     const planes = planFalso();
@@ -838,24 +849,91 @@ describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana
     expect(puesto(r)!.necesarios).toBeLessThan(3);
   });
 
-  it('borrador: el personal sale de la dotación guardada y de los turnos', async () => {
-    const { servicio } = armarSemana([], {
+  it('borrador: el personal sale del pronóstico guardado y la configuración de hoy, no de la dotación guardada', async () => {
+    const { servicio, plan } = armarSemana([], {
       ...PLAN,
-      dotacion: [
-        { fecha: SEMANA, franja: CENA, arquetipo: 'MOZO', cantidad: 3 },
-        { fecha: SEMANA, franja: CENA, arquetipo: 'COCINERO', cantidad: 0 },
-      ],
+      dotacion: [{ fecha: SEMANA, franja: CENA, arquetipo: 'MOZO', cantidad: 5 }],
       turnos: [turnoMozo('e1')],
     });
+    plan.pronosticosGuardados.mockResolvedValue([previsto(CENA, 60)]);
     const r = await servicio.obtenerAsistente(T, AHORA);
     expect(r.personal).toEqual([
       { fecha: SEMANA, franja: CENA, arquetipo: 'MOZO', necesarios: 3, asignados: 1 },
     ]);
   });
 
+  describe('lo que falta se actualiza sin regenerar', () => {
+    const queso = {
+      id: 'queso',
+      nombre: 'Queso',
+      tipo: 'INSUMO' as const,
+      unidadBase: 'GRAMO' as const,
+      activo: true,
+      costoCompraVigente: 1,
+      llevaStock: false,
+      receta: null,
+    };
+    const contextoDeHoy = (gramos: number, mesas: number[] = Array(40).fill(4)) => ({
+      horarios: horariosDos,
+      diasCierre: [],
+      recetas: new Map([
+        [
+          'pizza',
+          {
+            rendimiento: 1,
+            instrucciones: null,
+            lineas: [{ componente: queso, cantidad: 100, unidad: 'GRAMO', porcentajeMerma: 0 }],
+          },
+        ],
+      ]),
+      existencias: new Map([
+        ['queso', { existenciaId: 'ex1', nombre: 'Queso', unidad: 'g', cantidad: gramos }],
+      ]),
+      conReceta: new Set<string>(['pizza']),
+      capacidadMesas: mesas,
+      reservas: [],
+      empleados: [],
+    });
+    // Alertas viejas, guardadas al planificar.
+    const guardadas = (['FALTANTE_STOCK_PREVISTO', 'CAPACIDAD_MESAS'] as const).map((tipo) => ({
+      tipo,
+      severidad: 'CRITICA' as const,
+      descripcion: 'vieja',
+      fecha: SEMANA,
+      franja: CENA,
+      arquetipo: null,
+      cantidad: 1,
+    }));
+
+    it.each(['BORRADOR', 'CONFIRMADA'] as const)('%s: stock y mesas', async (estado) => {
+      const { servicio, plan } = armarSemana(diezReservas, {
+        ...PLAN,
+        estado,
+        alertas: guardadas,
+      });
+      plan.pronosticosGuardados.mockResolvedValue([previsto(CENA, 40, 10)]);
+      const tipos = async () =>
+        (await servicio.obtenerAsistente(T, AHORA)).planificacion.alertas.map((a) => a.tipo);
+
+      plan.contexto.mockResolvedValue(contextoDeHoy(0, [1]));
+      expect([...new Set(await tipos())]).toEqual(['FALTANTE_STOCK_PREVISTO', 'CAPACIDAD_MESAS']);
+      plan.contexto.mockResolvedValue(contextoDeHoy(10_000_000));
+      expect(await tipos()).toEqual([]);
+      expect(plan.reemplazarYPlanificar).not.toHaveBeenCalled();
+    });
+
+    it('borrador: el personal necesario sigue a la configuración', async () => {
+      const { servicio, plan, repo } = armarSemana([], { ...PLAN, turnos: [turnoMozo('e1')] });
+      plan.pronosticosGuardados.mockResolvedValue([previsto(CENA, 60)]);
+      expect(puesto(await servicio.obtenerAsistente(T, AHORA))!.necesarios).toBe(3);
+      repo.obtenerConfiguracion.mockResolvedValue({ ...CONFIG, cubiertosPorMozo: 60 });
+      expect(puesto(await servicio.obtenerAsistente(T, AHORA))!.necesarios).toBe(1);
+    });
+  });
+
   it('borrador: un servicio dado de baja no figura en el personal, los turnos, las alertas ni los pronósticos', async () => {
     const BAJA = { id: 'f-baja', nombre: 'Noche', orden: 2 };
-    const { servicio, repo } = armarSemana([], {
+    const { servicio, repo, plan } = armarSemana([], {
       ...PLAN,
       dotacion: [
         { fecha: SEMANA, franja: CENA, arquetipo: 'MOZO', cantidad: 3 },
@@ -864,7 +942,6 @@ describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana
       turnos: [turnoMozo('e1'), { ...turnoMozo('e2'), franja: BAJA }],
       alertas: [
         {
-          id: 'a1',
           tipo: 'FALTANTE_PERSONAL',
           severidad: 'CRITICA',
           descripcion: 'Faltan mozos',
@@ -874,10 +951,9 @@ describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana
           cantidad: 2,
         },
         {
-          id: 'a2',
-          tipo: 'CAPACIDAD_MESAS',
+          tipo: 'FALTANTE_PERSONAL',
           severidad: 'ADVERTENCIA',
-          descripcion: 'Falta harina',
+          descripcion: 'Sin fecha',
           fecha: null,
           franja: null,
           arquetipo: null,
@@ -889,11 +965,12 @@ describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana
       { fecha: SEMANA, franja: CENA, cubiertosEstimados: 1 },
       { fecha: SEMANA, franja: BAJA, cubiertosEstimados: 1 },
     ]);
+    plan.pronosticosGuardados.mockResolvedValue([previsto(CENA, 10), previsto(BAJA, 500)]);
     const r = await servicio.obtenerAsistente(T, AHORA);
     expect(r.personal.map((p) => p.franja.id)).toEqual([CENA.id]);
     expect(r.planificacion.turnos.map((t) => t.franja.id)).toEqual([CENA.id]);
-    expect(r.planificacion.dotacion.map((d) => d.franja.id)).toEqual([CENA.id]);
-    expect(r.planificacion.alertas.map((a) => a.id)).toEqual(['a2']);
+    // Las de personal guardadas no se devuelven: lo que falta va en `personal`.
+    expect(r.planificacion.alertas.some((a) => a.tipo === 'FALTANTE_PERSONAL')).toBe(false);
     expect(r.pronosticos.map((p) => p.franja.id)).toEqual([CENA.id]);
   });
 });
@@ -1018,9 +1095,20 @@ describe('aperturaService.asignarTurno', () => {
     return armar(repo, plan);
   }
 
-  it('semana que viene en borrador: usa la dotación guardada (necesarios nulo) y no publica', async () => {
+  it('semana que viene en borrador: usa el personal del pronóstico guardado y no publica', async () => {
     const { servicio, plan, bus } = armarAsignar({ estado: 'BORRADOR' });
     plan.asignarTurno.mockResolvedValue({ planificacionId: 'pl1', publica: false });
+    plan.pronosticosGuardados.mockResolvedValue([
+      {
+        id: 'pr1',
+        fecha: '2026-11-09',
+        franja: CENA,
+        cubiertosEstimados: 60,
+        cubiertosPersonal: 60,
+        desvio: 0,
+        demanda: [],
+      },
+    ]);
     await servicio.asignarTurno(T, pedido('2026-11-09'), AHORA);
     expect(plan.asignarTurno).toHaveBeenCalledWith(T, {
       semanaDesde: SEMANA,
@@ -1028,7 +1116,8 @@ describe('aperturaService.asignarTurno', () => {
       fecha: '2026-11-09',
       franjaId: CENA.id,
       arquetipo: 'MOZO',
-      necesarios: null,
+      necesarios: 3,
+      esperada: { id: 'pl1', estado: 'BORRADOR' },
     });
     expect(bus.publicar).not.toHaveBeenCalled();
   });

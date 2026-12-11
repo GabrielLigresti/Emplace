@@ -99,6 +99,11 @@ export interface PlanificacionRepository {
     semanaDesde: string,
     db?: Prisma.TransactionClient,
   ): Promise<PlanificacionSemana | null>;
+  // Los pronósticos guardados de la semana, como los leen los verificadores.
+  pronosticosGuardados(
+    tenant: TenantSucursal,
+    semanaDesde: string,
+  ): Promise<PronosticoAVerificar[]>;
   // Suma un turno a la planificación de la semana, en borrador o confirmada, con
   // el lock de la sucursal: 404 si no hay planificación o el servicio no existe,
   // 409 si el puesto ya está cubierto o el empleado ya no está libre. Baja en 1
@@ -113,6 +118,9 @@ export interface PlanificacionRepository {
       franjaId: string;
       arquetipo: ArquetipoTurno;
       necesarios: number | null;
+      // La planificación con la que se calcularon los necesarios: si dentro del lock
+      // ya es otra (se regeneró o se confirmó), responde 409.
+      esperada?: { id: string; estado: EstadoPlanificacion } | null;
     },
   ): Promise<{ planificacionId: string; publica: boolean }>;
   contexto(
@@ -181,11 +189,15 @@ export async function guardarPronosticos(
 
 async function leerPronosticos(
   tx: Prisma.TransactionClient,
-  { sucursalId }: TenantSucursal,
+  { restauranteId, sucursalId }: TenantSucursal,
   semanaDesde: string,
 ): Promise<PronosticoAVerificar[]> {
   const filas = await tx.pronostico.findMany({
-    where: { sucursalId, fechaServicio: rangoSemana(semanaDesde) },
+    where: {
+      sucursalId,
+      sucursal: { restauranteId },
+      fechaServicio: rangoSemana(semanaDesde),
+    },
     select: {
       id: true,
       fechaServicio: true,
@@ -309,6 +321,8 @@ export const planificacionRepository: PlanificacionRepository = {
   reemplazarYPlanificar: (tenant, semanaDesde, fases) =>
     ejecutar(tenant, semanaDesde, fases, 'reemplazar'),
 
+  pronosticosGuardados: (tenant, semanaDesde) => leerPronosticos(prisma, tenant, semanaDesde),
+
   async confirmar(tenant, id, ahora) {
     const semanaDesde = await planificacionRepository.confirmarSemana(tenant, id, ahora);
     return (await planificacionRepository.deSemana(tenant, semanaDesde))!;
@@ -344,9 +358,15 @@ export const planificacionRepository: PlanificacionRepository = {
     return prisma.$transaction(
       async (tx) => {
         await bloquearSucursal(tx, 'apertura', sucursalId);
-        // Todo se lee con el lock tomado y con la transacción.
+        // Todo se lee con el lock tomado y con la transacción, salvo `necesarios`.
         const guardada = await planificacionRepository.deSemana(tenant, e.semanaDesde, tx);
         if (!guardada) throw new AppError(404, 'La planificación no existe');
+        if (
+          e.esperada &&
+          (e.esperada.id !== guardada.id || e.esperada.estado !== guardada.estado)
+        ) {
+          throw new AppError(409, 'La semana cambió. Revisala y volvé a intentar.');
+        }
         const { publica } = estadoDePlanificacion(guardada.estado).asignarTurno();
 
         const ctx = await planificacionRepository.contexto(tenant, e.semanaDesde, tx);
@@ -471,7 +491,6 @@ export const planificacionRepository: PlanificacionRepository = {
       arquetipo: t.empleado.rol.arquetipo as Arquetipo,
     }));
     const alertas: AlertaSimulador[] = p.alertas.map((a) => ({
-      id: a.id,
       tipo: a.tipo as AlertaSimulador['tipo'],
       severidad: a.severidad,
       descripcion: a.descripcion,

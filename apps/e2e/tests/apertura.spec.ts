@@ -6,8 +6,9 @@ import { ejecutarSql, ingresarEmpleado } from '../lib/base';
 // con un mozo un faltante de personal.
 //
 // El faltante se prepara por SQL sobre la planificación de la semana que viene (la que la
-// pantalla genera al abrirse): se borra un turno de mozo y se guarda la alerta
-// FALTANTE_PERSONAL, que es lo que la API suma a los turnos para calcular los necesarios.
+// pantalla genera al abrirse): se borra un turno de mozo. Los necesarios salen del
+// pronóstico guardado, así que el puesto queda sin cubrir; además se guarda la alerta
+// FALTANTE_PERSONAL, como la dejaría la planificación.
 // Antes de tocar nada se guarda una copia de los turnos y de las alertas de esa
 // planificación, y al final (aunque la prueba falle) se restauran. La prueba no confirma la
 // semana. No depende del día ni de la hora: la semana es la última planificación en borrador de Centro.

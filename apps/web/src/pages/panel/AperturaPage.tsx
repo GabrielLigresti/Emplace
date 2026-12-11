@@ -61,9 +61,12 @@ export function AperturaPage() {
 
   const desde = asistente?.semanaDesde ?? semana?.semanaDesde ?? null;
   const plan = asistente?.planificacion ?? null;
+
+  // Con la pestaña abierta de domingo a lunes, el aviso era de la semana anterior.
+  useEffect(() => setAviso(null), [desde]);
+
   // Con la semana confirmada la pantalla queda en modo lectura.
   const editable = puedePlanificar && plan?.estado !== 'CONFIRMADA';
-  const confirmada = plan?.estado === 'CONFIRMADA';
   // Con reservas nuevas, Regenerar se muestra en el aviso y no en el encabezado.
   const nuevas = (asistente?.reservasNuevas ?? 0) > 0;
 
@@ -247,8 +250,6 @@ export function AperturaPage() {
       )}
       {configurando && (
         <ModalConfiguracion
-          vista={vista}
-          confirmada={confirmada}
           onCerrar={() => setConfigurando(false)}
           onGuardado={() => {
             setConfigurando(false);

@@ -85,7 +85,6 @@ export type TipoAlertaSimulador =
 export type EstadoPlanificacion = 'BORRADOR' | 'CONFIRMADA';
 
 export interface AlertaSimulador {
-  id: string;
   tipo: TipoAlertaSimulador;
   severidad: Severidad;
   descripcion: string;
@@ -140,9 +139,12 @@ export interface AsistenteApertura {
   // Servicios activos por orden, y días sin servicio: la grilla los muestra como "Cerrado".
   franjas: FranjaRef[];
   diasCierre: DiaSemana[];
-  planificacion: PlanificacionSemana;
-  // Un puesto por servicio con necesarios o asignados mayores que 0. Con la
-  // semana confirmada, los necesarios se recalculan con las reservas de hoy.
+  // Las alertas son las de stock y mesas de hoy, no las guardadas al planificar; lo
+  // que falta de personal va en `personal`.
+  planificacion: Omit<PlanificacionSemana, 'dotacion'>;
+  // Un puesto por servicio con necesarios o asignados mayores que 0. Los
+  // necesarios se recalculan en cada consulta: en borrador, con el pronóstico
+  // guardado y la configuración de hoy; confirmada, también con las reservas de hoy.
   personal: PersonalServicio[];
 }
 

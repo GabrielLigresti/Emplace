@@ -6,7 +6,7 @@ import { sumarDias } from '../../../lib/formato';
 import { DetalleServicio } from './DetalleServicio';
 import { GrillaServicios, useSeleccion } from './GrillaServicios';
 import { useAsignacion } from './ModalAsignar';
-import { Pendientes, StockVerificado } from './Pendientes';
+import { Pendientes } from './Pendientes';
 import {
   lineaPersonalCompleto,
   pendientesDeSiguiente,
@@ -72,7 +72,6 @@ export function SemanaSiguiente({
         puedeAsignar={asignar.puedeAsignar}
         puedeVerStock={asignar.puedeVerStock}
         onAsignar={asignar.pedir}
-        pie={<StockVerificado generadaEn={planificacion.generadaEn} />}
       />
 
       {reservasNuevas > 0 && (

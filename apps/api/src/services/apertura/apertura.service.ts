@@ -1,5 +1,6 @@
 import {
   abreEl,
+  type AlertaSimulador,
   type AsignarTurno,
   type AsistenteApertura,
   type CandidatosTurno,
@@ -41,6 +42,8 @@ import {
 import {
   crearVerificadorMesas,
   crearVerificadorStock,
+  type AlertaNueva,
+  type PronosticoAVerificar,
   type Verificador,
 } from '../../domain/verificadores/verificadores';
 import type { Prisma } from '../../generated/prisma/client';
@@ -60,13 +63,48 @@ import {
 // Dotación de las filas pronosticadas, con las horas de cada servicio y los
 // platos de cocina de la planificación.
 function dotacionDe(
-  filas: FilaPronosticada[],
+  filas: Omit<PronosticoAVerificar, 'id'>[],
   config: ConfiguracionApertura,
   ctx: ContextoPlanificacion,
 ): DotacionRequerida[] {
   const horasPorFranja = new Map<string, number>(ctx.horarios.map((h) => [h.id, horasDeFranja(h)]));
   const aVerificar = filas.map((f) => ({ ...f, id: `${f.fecha}|${f.franja.id}` }));
   return calcularDotacion(aVerificar, config, horasPorFranja, ctx.conReceta);
+}
+
+// Faltantes de stock y de mesas de la semana con las existencias, las mesas y las
+// reservas del contexto. Los usan la planificación y cada consulta del asistente.
+function alertasDeStockYMesas(
+  pronosticos: PronosticoAVerificar[],
+  ctx: ContextoPlanificacion,
+  semanaDesde: string,
+): AlertaNueva[] {
+  const reservados = new Map<string, number>();
+  for (const r of ctx.reservas) {
+    const servicio = servicioDeReserva(r.inicio, ctx.horarios);
+    if (!servicio) continue;
+    const clave = `${servicio.fecha}|${servicio.franja.id}`;
+    reservados.set(clave, (reservados.get(clave) ?? 0) + r.cantidadPersonas);
+  }
+  const verificadores: Verificador[] = [
+    crearVerificadorStock({ semanaDesde, recetas: ctx.recetas, existencias: ctx.existencias }),
+    crearVerificadorMesas({
+      capacidadMesas: ctx.capacidadMesas,
+      horasPorFranja: new Map(ctx.horarios.map((h) => [h.id, horasDeFranja(h)])),
+      reservados,
+    }),
+  ];
+  return verificadores.flatMap((v) => v.verificar(pronosticos));
+}
+
+// Pronósticos guardados que siguen valiendo: un servicio que la sucursal ya no
+// atiende o un día en que ya no abre no se verifica ni pide personal.
+function vigentes(
+  pronosticos: PronosticoAVerificar[],
+  ctx: ContextoPlanificacion,
+): PronosticoAVerificar[] {
+  const activas = new Set(ctx.horarios.map((h) => h.id));
+  return pronosticos.filter((p) => activas.has(p.franja.id) && abreEl(ctx.diasCierre, p.fecha));
 }
 
 // Pronóstico, estados y dotación de una semana recalculados con las reservas de
@@ -166,38 +204,12 @@ export function createAperturaService(
       async planificar(tx, todos) {
         const config = await configuracionDe(t, tx);
         const ctx = await plan.contexto(t, semanaDesde, tx);
-        // Un servicio que la sucursal ya no atiende (se dio de baja) o un día en
-        // que ya no abre no se verifica ni pide personal, aunque haya quedado un
-        // pronóstico viejo.
-        const franjasActivas = new Set(ctx.horarios.map((h) => h.id));
-        const pronosticos = todos.filter(
-          (p) => franjasActivas.has(p.franja.id) && abreEl(ctx.diasCierre, p.fecha),
-        );
+        const pronosticos = vigentes(todos, ctx);
         const horasPorFranja = new Map<string, number>(
           ctx.horarios.map((h) => [h.id, horasDeFranja(h)]),
         );
 
-        const reservados = new Map<string, number>();
-        for (const r of ctx.reservas) {
-          const servicio = servicioDeReserva(r.inicio, ctx.horarios);
-          if (!servicio) continue;
-          const clave = `${servicio.fecha}|${servicio.franja.id}`;
-          reservados.set(clave, (reservados.get(clave) ?? 0) + r.cantidadPersonas);
-        }
-
-        const verificadores: Verificador[] = [
-          crearVerificadorStock({
-            semanaDesde,
-            recetas: ctx.recetas,
-            existencias: ctx.existencias,
-          }),
-          crearVerificadorMesas({
-            capacidadMesas: ctx.capacidadMesas,
-            horasPorFranja,
-            reservados,
-          }),
-        ];
-        const alertas = verificadores.flatMap((v) => v.verificar(pronosticos));
+        const alertas = alertasDeStockYMesas(pronosticos, ctx, semanaDesde);
 
         const dotacion = calcularDotacion(pronosticos, config, horasPorFranja, ctx.conReceta);
         const turnos = asignacionGolosaBalanceada.asignar(dotacion, ctx.empleados, horasPorFranja);
@@ -230,12 +242,8 @@ export function createAperturaService(
       (!x.fecha || abreEl(diasCierre, x.fecha)) && (!x.franja || franjasActivas.has(x.franja.id));
     const guardada = existente ?? (await plan.deSemana(t, semanaDesde));
     if (!guardada) throw new AppError(500, 'No se pudo generar la planificación de la semana');
-    const planificacion = {
-      ...guardada,
-      alertas: guardada.alertas.filter(abre),
-      turnos: guardada.turnos.filter(abre),
-      dotacion: guardada.dotacion.filter(abre),
-    };
+    const { dotacion: _dotacionGuardada, ...datos } = guardada;
+    const planificacion = { ...datos, turnos: guardada.turnos.filter(abre) };
     const asignadosDe = (fecha: string, franjaId: string, arquetipo: string) =>
       planificacion.turnos.filter(
         (x) => x.fecha === fecha && x.franja.id === franjaId && x.arquetipo === arquetipo,
@@ -243,14 +251,16 @@ export function createAperturaService(
 
     let pronosticos: PronosticoFranja[];
     let dotacion: DotacionRequerida[];
+    let aVerificar: PronosticoAVerificar[];
+    const config = await configuracionDe(t);
+    const ctx = await plan.contexto(t, semanaDesde);
     if (guardada.estado === 'CONFIRMADA') {
       // La semana ya está confirmada: nada se guarda, pero el personal y los
       // cubiertos se recalculan con las reservas de hoy.
-      const config = await configuracionDe(t);
-      const ctx = await plan.contexto(t, semanaDesde);
       const recalculado = pronosticarSemana(contexto, ctx, config, semanaDesde, ahora);
       const filas = recalculado.filas;
       dotacion = recalculado.dotacion;
+      aVerificar = filas.map((f) => ({ ...f, id: `${f.fecha}|${f.franja.id}` }));
       const error = errorSemanal(contexto, ahora);
       pronosticos = filas.map((f) => ({
         fecha: f.fecha,
@@ -265,11 +275,28 @@ export function createAperturaService(
         demanda: platosDe(f.demanda, contexto.items),
       }));
     } else {
-      dotacion = planificacion.dotacion;
+      // En borrador el pronóstico es el guardado (se actualiza al regenerar), pero lo
+      // que falta se calcula con la configuración, el stock y las mesas de hoy.
+      aVerificar = vigentes(await plan.pronosticosGuardados(t, semanaDesde), ctx);
+      dotacion = dotacionDe(aVerificar, config, ctx);
       pronosticos = (
         await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde)
       ).filter(abre);
     }
+
+    // El stock y las mesas se verifican en cada consulta: las alertas guardadas no
+    // se devuelven, porque pueden haber quedado viejas.
+    const alertas: AlertaSimulador[] = alertasDeStockYMesas(aVerificar, ctx, semanaDesde).map(
+      ({ tipo, severidad, descripcion, fecha, franja, arquetipo, cantidad }) => ({
+        tipo,
+        severidad,
+        descripcion,
+        fecha,
+        franja,
+        arquetipo,
+        cantidad,
+      }),
+    );
 
     // Un puesto por servicio, con lo que hace falta o lo ya asignado.
     const puestos = new Map<string, PersonalServicio>();
@@ -310,7 +337,7 @@ export function createAperturaService(
       semanasHistorial: semanasHistorial(contexto, ahora),
       reservasNuevas,
       pronosticos,
-      planificacion,
+      planificacion: { ...planificacion, alertas },
       personal,
       franjas,
       diasCierre,
@@ -480,13 +507,19 @@ export function createAperturaService(
         throw new AppError(409, 'Los turnos de esta semana no están confirmados.');
       }
     }
-    // Con la semana confirmada el personal se recalcula con las reservas de hoy;
-    // en borrador manda la dotación guardada (null: la lee el repositorio dentro del lock).
+    // El mismo personal que muestra el asistente: confirmada, con las reservas de
+    // hoy; en borrador, con el pronóstico guardado.
     let necesarios: number | null = null;
-    if (guardada?.estado === 'CONFIRMADA') {
+    if (guardada) {
       const config = await configuracionDe(t);
-      const contexto = await repo.contextoPronostico(t.restauranteId, t.sucursalId, ahora);
-      const { dotacion } = pronosticarSemana(contexto, ctx, config, semanaDesde, ahora);
+      let dotacion: DotacionRequerida[];
+      if (guardada.estado === 'CONFIRMADA') {
+        const contexto = await repo.contextoPronostico(t.restauranteId, t.sucursalId, ahora);
+        dotacion = pronosticarSemana(contexto, ctx, config, semanaDesde, ahora).dotacion;
+      } else {
+        const guardados = await plan.pronosticosGuardados(t, semanaDesde);
+        dotacion = dotacionDe(vigentes(guardados, ctx), config, ctx);
+      }
       necesarios =
         dotacion.find(
           (d) =>
@@ -502,6 +535,7 @@ export function createAperturaService(
       franjaId: pedido.franjaId,
       arquetipo: pedido.arquetipo,
       necesarios,
+      esperada: guardada && { id: guardada.id, estado: guardada.estado },
     });
     if (publica)
       bus.publicar({ tipo: 'TURNO_ASIGNADO', sucursalId: t.sucursalId, planificacionId });
@@ -513,8 +547,8 @@ export function createAperturaService(
     empleadosLibres: (t: TenantSucursal, consulta: ConsultaLibres, _ahora: Date) =>
       empleadosLibresDe(t, consulta),
 
-    // Si la semana ya tiene planificación la devuelve sin recalcular; si no, la
-    // crea. Una sucursal sin servicios o sin reservas también responde.
+    // Si la semana ya tiene planificación conserva sus turnos y recalcula lo que
+    // falta con los datos de hoy; si no, la crea. Una sucursal sin servicios o sin reservas también responde.
     async obtenerAsistente(t: TenantSucursal, ahora: Date): Promise<AsistenteApertura> {
       await configuracionDe(t);
       const { desde: semanaDesde } = semanaSiguiente(ahora);
