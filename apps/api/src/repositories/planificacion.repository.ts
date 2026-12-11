@@ -118,6 +118,9 @@ export interface PlanificacionRepository {
       franjaId: string;
       arquetipo: ArquetipoTurno;
       necesarios: number | null;
+      // La planificación con la que se calcularon los necesarios: si dentro del lock
+      // ya es otra (se regeneró o se confirmó), responde 409.
+      esperada?: { id: string; estado: EstadoPlanificacion } | null;
     },
   ): Promise<{ planificacionId: string; publica: boolean }>;
   contexto(
@@ -355,9 +358,15 @@ export const planificacionRepository: PlanificacionRepository = {
     return prisma.$transaction(
       async (tx) => {
         await bloquearSucursal(tx, 'apertura', sucursalId);
-        // Todo se lee con el lock tomado y con la transacción.
+        // Todo se lee con el lock tomado y con la transacción, salvo `necesarios`.
         const guardada = await planificacionRepository.deSemana(tenant, e.semanaDesde, tx);
         if (!guardada) throw new AppError(404, 'La planificación no existe');
+        if (
+          e.esperada &&
+          (e.esperada.id !== guardada.id || e.esperada.estado !== guardada.estado)
+        ) {
+          throw new AppError(409, 'La semana cambió. Revisala y volvé a intentar.');
+        }
         const { publica } = estadoDePlanificacion(guardada.estado).asignarTurno();
 
         const ctx = await planificacionRepository.contexto(tenant, e.semanaDesde, tx);

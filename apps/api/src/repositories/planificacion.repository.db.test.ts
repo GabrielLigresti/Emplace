@@ -810,7 +810,7 @@ describe('planificación de turnos', () => {
         expect(p.limiteSuperior).toBeGreaterThanOrEqual(p.cubiertosEstimados);
       }
       // Sin empleados, la dotación que pide el pronóstico queda como faltante.
-      expect(res.planificacion.alertas.some((a) => a.tipo === 'FALTANTE_PERSONAL')).toBe(true);
+      expect(res.personal.some((p) => p.necesarios > p.asignados)).toBe(true);
       const guardado = await prisma.pronostico.findFirstOrThrow({
         where: { sucursalId: e.sucursalId },
       });
@@ -1061,6 +1061,33 @@ describe('planificación de turnos', () => {
         message: 'Ese puesto ya está cubierto.',
       });
       await expect(asignar(beto, null)).rejects.toMatchObject({ status: 409 });
+      expect(await contar.turnos()).toBe(1);
+    });
+
+    it('si la semana se regeneró o se confirmó desde que se calcularon los necesarios, 409', async () => {
+      const ana = await empleado(e.restauranteId, [e.sucursalId], 'Ana');
+      const plan = await planificacionCon('CONFIRMADA', [], null);
+      const pedir = (esperada: { id: string; estado: 'BORRADOR' | 'CONFIRMADA' }) =>
+        planificacionRepository.asignarTurno(tenant, {
+          semanaDesde: SEMANA,
+          empleadoId: ana,
+          fecha: CENA_LUNES,
+          franjaId: ref('CENA').id,
+          arquetipo: 'MOZO',
+          necesarios: 3,
+          esperada,
+        });
+      for (const vieja of [
+        { id: plan.id, estado: 'BORRADOR' as const },
+        { id: crypto.randomUUID(), estado: 'CONFIRMADA' as const },
+      ]) {
+        await expect(pedir(vieja)).rejects.toMatchObject({
+          status: 409,
+          message: 'La semana cambió. Revisala y volvé a intentar.',
+        });
+      }
+      expect(await contar.turnos()).toBe(0);
+      await pedir({ id: plan.id, estado: 'CONFIRMADA' });
       expect(await contar.turnos()).toBe(1);
     });
 

@@ -19,7 +19,6 @@ import {
   serviciosDeSiguiente,
   serviciosEnCurso,
   servicioInicial,
-  textoConfiguracion,
   textoFaltante,
   textoHay,
   textoReservados,
@@ -74,7 +73,6 @@ function siguiente(over: Partial<AsistenteApertura> = {}): AsistenteApertura {
         { fecha: VIERNES, franja: CENA, empleadoId: 'e1', nombre: 'Ana', arquetipo: 'MOZO' },
       ],
       alertas: [],
-      dotacion: [],
     },
     personal: [personal({})],
     ...over,
@@ -590,20 +588,5 @@ describe('textos de los pendientes y de asignar', () => {
     expect(avisoDeAsignacion('Ana Pérez', VIERNES, CENA)).toBe(
       'Ana Pérez quedó en la cena del viernes 11',
     );
-  });
-});
-
-describe('textoConfiguracion', () => {
-  it('en la semana que viene sin confirmar, pide regenerar', () => {
-    expect(textoConfiguracion('siguiente', false)).toBe(
-      'Para aplicar los cambios a la semana que viene, regenerala.',
-    );
-  });
-
-  it('confirmada o en la semana en curso, avisa que se recalcula el personal', () => {
-    const t =
-      'El personal necesario se vuelve a calcular con estos valores. Los turnos ya asignados no cambian.';
-    expect(textoConfiguracion('siguiente', true)).toBe(t);
-    expect(textoConfiguracion('actual', false)).toBe(t);
   });
 });

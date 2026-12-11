@@ -242,11 +242,8 @@ export function createAperturaService(
       (!x.fecha || abreEl(diasCierre, x.fecha)) && (!x.franja || franjasActivas.has(x.franja.id));
     const guardada = existente ?? (await plan.deSemana(t, semanaDesde));
     if (!guardada) throw new AppError(500, 'No se pudo generar la planificación de la semana');
-    const planificacion = {
-      ...guardada,
-      turnos: guardada.turnos.filter(abre),
-      dotacion: guardada.dotacion.filter(abre),
-    };
+    const { dotacion: _dotacionGuardada, ...datos } = guardada;
+    const planificacion = { ...datos, turnos: guardada.turnos.filter(abre) };
     const asignadosDe = (fecha: string, franjaId: string, arquetipo: string) =>
       planificacion.turnos.filter(
         (x) => x.fecha === fecha && x.franja.id === franjaId && x.arquetipo === arquetipo,
@@ -287,22 +284,19 @@ export function createAperturaService(
       ).filter(abre);
     }
 
-    // El stock y las mesas se verifican en cada consulta; de las alertas guardadas
-    // solo quedan las de personal.
-    const alertas: AlertaSimulador[] = [
-      ...guardada.alertas.filter((a) => a.tipo === 'FALTANTE_PERSONAL' && abre(a)),
-      ...alertasDeStockYMesas(aVerificar, ctx, semanaDesde).map(
-        ({ tipo, severidad, descripcion, fecha, franja, arquetipo, cantidad }) => ({
-          tipo,
-          severidad,
-          descripcion,
-          fecha,
-          franja,
-          arquetipo,
-          cantidad,
-        }),
-      ),
-    ];
+    // El stock y las mesas se verifican en cada consulta: las alertas guardadas no
+    // se devuelven, porque pueden haber quedado viejas.
+    const alertas: AlertaSimulador[] = alertasDeStockYMesas(aVerificar, ctx, semanaDesde).map(
+      ({ tipo, severidad, descripcion, fecha, franja, arquetipo, cantidad }) => ({
+        tipo,
+        severidad,
+        descripcion,
+        fecha,
+        franja,
+        arquetipo,
+        cantidad,
+      }),
+    );
 
     // Un puesto por servicio, con lo que hace falta o lo ya asignado.
     const puestos = new Map<string, PersonalServicio>();
@@ -541,6 +535,7 @@ export function createAperturaService(
       franjaId: pedido.franjaId,
       arquetipo: pedido.arquetipo,
       necesarios,
+      esperada: guardada && { id: guardada.id, estado: guardada.estado },
     });
     if (publica)
       bus.publicar({ tipo: 'TURNO_ASIGNADO', sucursalId: t.sucursalId, planificacionId });

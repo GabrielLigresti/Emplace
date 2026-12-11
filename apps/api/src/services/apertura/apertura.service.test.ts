@@ -58,6 +58,8 @@ const PLAN: PlanificacionSemana = {
   dotacion: [],
 };
 
+const { dotacion: _dotacion, ...SIN_DOTACION } = PLAN;
+
 function repoFalso(contexto: ContextoPronostico, config: ConfiguracionApertura | null = CONFIG) {
   return {
     obtenerConfiguracion: jest.fn().mockResolvedValue(config),
@@ -130,7 +132,7 @@ describe('aperturaService', () => {
       semanaDesde: SEMANA,
       semanasHistorial: 0,
       pronosticos: [{ fecha: SEMANA }],
-      planificacion: PLAN,
+      planificacion: { id: 'pl1', estado: 'BORRADOR' },
     });
   });
 
@@ -200,12 +202,11 @@ describe('aperturaService', () => {
     expect(resultado.alertas.some((a) => a.fecha === '2026-11-10')).toBe(true);
   });
 
-  it('no devuelve pronósticos, alertas, turnos ni dotación de un día que se cerró después de planificar', async () => {
+  it('no devuelve pronósticos, turnos ni personal de un día que se cerró después de planificar', async () => {
     const repo = repoFalso(contextoCon({ diasCierre: ['MARTES'] }));
     const martes = '2026-11-10';
     repo.pronosticosDeSemana.mockResolvedValue([{ fecha: SEMANA }, { fecha: martes }]);
     const { servicio, plan } = armar(repo);
-    const alerta = (fecha: string | null) => ({ tipo: 'FALTANTE_PERSONAL' as const, fecha });
     const turno = (fecha: string) => ({
       fecha,
       franja: ALMUERZO,
@@ -213,23 +214,13 @@ describe('aperturaService', () => {
       nombre: 'Ana',
       arquetipo: 'MOZO' as const,
     });
-    const dotacion = (fecha: string) => ({
-      fecha,
-      franja: ALMUERZO,
-      arquetipo: 'MOZO' as const,
-      cantidad: 1,
-    });
     plan.deSemana.mockResolvedValue({
       ...PLAN,
-      alertas: [alerta(SEMANA), alerta(martes), alerta(null)],
       turnos: [turno(SEMANA), turno(martes)],
-      dotacion: [dotacion(SEMANA), dotacion(martes)],
     });
     const res = await servicio.obtenerAsistente(T, AHORA);
     expect(res.pronosticos).toEqual([{ fecha: SEMANA }]);
-    expect(res.planificacion.alertas).toEqual([alerta(SEMANA), alerta(null)]);
     expect(res.planificacion.turnos).toEqual([turno(SEMANA)]);
-    expect(res.planificacion.dotacion).toEqual([dotacion(SEMANA)]);
     expect(res.personal.map((p) => p.fecha)).toEqual([SEMANA]);
   });
 
@@ -242,7 +233,7 @@ describe('aperturaService', () => {
     expect(plan.planificar).not.toHaveBeenCalled();
     expect(plan.reemplazarYPlanificar).not.toHaveBeenCalled();
     expect(res.pronosticos).toEqual([{ fecha: SEMANA }]);
-    expect(res.planificacion).toEqual(PLAN);
+    expect(res.planificacion).toEqual(SIN_DOTACION);
   });
 
   it('si la planificación no aparece después de generarla, responde 500', async () => {
@@ -450,7 +441,7 @@ describe('aperturaService', () => {
     const res = await servicio.regenerar(T, AHORA);
     expect(plan.reemplazarYPlanificar).toHaveBeenCalledWith(T, SEMANA, expect.any(Object));
     expect(res.semanaDesde).toBe(SEMANA);
-    expect(res.planificacion).toEqual(PLAN);
+    expect(res.planificacion).toEqual(SIN_DOTACION);
   });
 
   it('regenerar sobre una semana confirmada responde 409 y no escribe', async () => {
@@ -978,8 +969,8 @@ describe('aperturaService.obtenerAsistente: personal y pronósticos de la semana
     const r = await servicio.obtenerAsistente(T, AHORA);
     expect(r.personal.map((p) => p.franja.id)).toEqual([CENA.id]);
     expect(r.planificacion.turnos.map((t) => t.franja.id)).toEqual([CENA.id]);
-    expect(r.planificacion.dotacion.map((d) => d.franja.id)).toEqual([CENA.id]);
-    expect(r.planificacion.alertas.map((a) => a.descripcion)).toEqual(['Sin fecha']);
+    // Las de personal guardadas no se devuelven: lo que falta va en `personal`.
+    expect(r.planificacion.alertas.some((a) => a.tipo === 'FALTANTE_PERSONAL')).toBe(false);
     expect(r.pronosticos.map((p) => p.franja.id)).toEqual([CENA.id]);
   });
 });
@@ -1126,6 +1117,7 @@ describe('aperturaService.asignarTurno', () => {
       franjaId: CENA.id,
       arquetipo: 'MOZO',
       necesarios: 3,
+      esperada: { id: 'pl1', estado: 'BORRADOR' },
     });
     expect(bus.publicar).not.toHaveBeenCalled();
   });

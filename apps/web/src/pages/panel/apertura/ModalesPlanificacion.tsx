@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
-import type { AsistenteApertura, PlanificacionSemana } from '@pgim/shared';
+import type { AsistenteApertura } from '@pgim/shared';
 import { Aviso, Boton, Modal } from '../../../components/ui';
 import { ApiError, api } from '../../../lib/api';
 import {
@@ -86,7 +86,7 @@ export function ModalConfirmar({
   onCambio,
   onConfirmada,
 }: {
-  plan: PlanificacionSemana;
+  plan: AsistenteApertura['planificacion'];
   // Con esto se arma el resumen de lo que queda sin resolver.
   servicios: ServicioVista[];
   pendientes: Pendiente[];

@@ -116,7 +116,6 @@ export interface PlanificacionSemana {
   generadaEn: string;
   confirmadaEn: string | null;
   turnos: TurnoPlanificado[];
-  // Las del asistente traen el stock y las mesas de hoy, no los guardados al planificar.
   alertas: AlertaSimulador[];
   dotacion: DotacionFranja[];
 }
@@ -140,7 +139,9 @@ export interface AsistenteApertura {
   // Servicios activos por orden, y días sin servicio: la grilla los muestra como "Cerrado".
   franjas: FranjaRef[];
   diasCierre: DiaSemana[];
-  planificacion: PlanificacionSemana;
+  // Las alertas son las de stock y mesas de hoy, no las guardadas al planificar; lo
+  // que falta de personal va en `personal`.
+  planificacion: Omit<PlanificacionSemana, 'dotacion'>;
   // Un puesto por servicio con necesarios o asignados mayores que 0. Los
   // necesarios se recalculan en cada consulta: en borrador, con el pronóstico
   // guardado y la configuración de hoy; confirmada, también con las reservas de hoy.
