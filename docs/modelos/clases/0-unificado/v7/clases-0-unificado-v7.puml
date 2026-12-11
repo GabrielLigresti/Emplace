@@ -28,6 +28,7 @@
 ' Menor (04/11, Hito 8): Sucursal.barrio con el enum Barrio (48 barrios de CABA) para el filtro del buscador.
 ' Menor (24/11): Sucursal.fotoUrl opcional, para la foto de los resultados del buscador.
 ' Menor (30/11): TareaProcesarEscaneos publica ESCANEO_EN_REVISION (TipoEvento) al dejar un escaneo listo para revisar; NotificadorStaff avisa solo al empleado que escaneó.
+' Menor (10/12): asignar turnos para cubrir faltantes de personal, también con la planificación confirmada: AsistenteApertura.empleadosLibres() y asignarTurno(), PlanificacionTurnos.asignarTurno() y TURNO_ASIGNADO (TipoEvento).
 ' PNG a 88 dpi (antes 96, 103, 104, 105, 110 y 125) para no superar 25 MP (límite de imágenes de Google Docs). Para imprimir o hacer zoom, usar el PDF/SVG vectorial.
 top to bottom direction
 skinparam dpi 88
@@ -580,6 +581,8 @@ package "5. Simulador de apertura y planificación de turnos" as P5 {
     +generarPronostico(sucursal, semanaDesde) : List<Pronostico>
     +consultarSemanaEnCurso(sucursal) : List<Pronostico>
     +planificarSemana(sucursal, semanaDesde) : PlanificacionTurnos
+    +empleadosLibres(planificacion, fecha, franja, arquetipo) : List<Empleado>
+    +asignarTurno(planificacion, empleado, fecha, franja) : Turno
   }
   class ConfiguracionApertura {
     -cubiertosPorMozo : Decimal
@@ -617,6 +620,7 @@ package "5. Simulador de apertura y planificación de turnos" as P5 {
     -confirmadaEn : DateTime
     +confirmar() : void
     +regenerar() : void
+    +asignarTurno(empleado, fecha, franja) : Turno
   }
   class Pronostico {
     -fechaServicio : Date
@@ -768,6 +772,7 @@ package "Enumeraciones" as PEN {
     STOCK_INSUFICIENTE
     ALERTA_CREADA
     PLANIFICACION_CONFIRMADA
+    TURNO_ASIGNADO
     ESCANEO_EN_REVISION
     VISITA_REGISTRADA
     PUNTOS_ACREDITADOS

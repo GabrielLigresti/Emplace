@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  abreEl,
   ETIQUETA_UNIDAD,
   minutosFin,
   minutosInicio,
@@ -14,20 +15,26 @@ import {
   type TurnoPlanificado,
   type UnidadMedida,
 } from '@pgim/shared';
-import { horasDeFranja } from '../domain/capacidad/capacidad';
+import { franjasQueOcupa, horasDeFranja } from '../domain/capacidad/capacidad';
 import { sumarDias } from '../domain/franjas/franjas';
 import { estadoDePlanificacion } from '../domain/planificacion/planificacion';
 import type { FilaPronosticada } from '../domain/pronostico/por-reservas';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
 import type { Receta } from '../domain/receta/receta';
-import type { ArquetipoTurno, EmpleadoAsignable, TurnoAsignado } from '../domain/turnos/turnos';
+import { empleadosLibres, type TurnoPropio } from '../domain/turnos/libres';
+import {
+  descripcionFaltante,
+  type ArquetipoTurno,
+  type EmpleadoAsignable,
+  type TurnoAsignado,
+} from '../domain/turnos/turnos';
 import type {
   AlertaNueva,
   ContextoStock,
   PronosticoAVerificar,
 } from '../domain/verificadores/verificadores';
 import type { Prisma } from '../generated/prisma/client';
-import { AppError } from '../lib/errors';
+import { AppError, esClaveDuplicada } from '../lib/errors';
 import { aHora } from '../lib/hora';
 import { prisma } from '../lib/prisma';
 import { aFecha, deFecha, rangoSemana, type TenantSucursal } from './apertura.repository';
@@ -87,12 +94,39 @@ export interface PlanificacionRepository {
   // Solo el commit de la confirmación: devuelve la semana confirmada, sin releerla.
   // Permite avisar apenas se confirma, aunque después falle la lectura.
   confirmarSemana(tenant: TenantSucursal, id: string, ahora: Date): Promise<string>;
-  deSemana(tenant: TenantSucursal, semanaDesde: string): Promise<PlanificacionSemana | null>;
+  deSemana(
+    tenant: TenantSucursal,
+    semanaDesde: string,
+    db?: Prisma.TransactionClient,
+  ): Promise<PlanificacionSemana | null>;
+  // Suma un turno a la planificación de la semana, en borrador o confirmada, con
+  // el lock de la sucursal: 404 si no hay planificación o el servicio no existe,
+  // 409 si el puesto ya está cubierto o el empleado ya no está libre. Baja en 1
+  // la alerta de faltante de ese puesto (o la borra al llegar a 0); si no hay,
+  // no toca alertas. `necesarios` null usa la dotación guardada.
+  asignarTurno(
+    tenant: TenantSucursal,
+    entrada: {
+      semanaDesde: string;
+      empleadoId: string;
+      fecha: string;
+      franjaId: string;
+      arquetipo: ArquetipoTurno;
+      necesarios: number | null;
+    },
+  ): Promise<{ planificacionId: string; publica: boolean }>;
   contexto(
     tenant: TenantSucursal,
     semanaDesde: string,
     db?: Prisma.TransactionClient,
   ): Promise<ContextoPlanificacion>;
+  // Turnos de esta sucursal en esa semana con el horario de su franja, activa o
+  // no: un servicio dado de baja sigue ocupando las horas de quien lo tenía.
+  turnosPropios(
+    tenant: TenantSucursal,
+    semanaDesde: string,
+    db?: Prisma.TransactionClient,
+  ): Promise<TurnoPropio[]>;
   // Turnos del empleado de hoy en adelante (`desde`, AAAA-MM-DD), solo de
   // planificaciones confirmadas, con el horario de su franja.
   turnosDe(restauranteId: string, empleadoId: string, desde: string): Promise<MiTurno[]>;
@@ -110,7 +144,7 @@ async function asegurarSucursal(tx: Prisma.TransactionClient, t: TenantSucursal)
   if (!sucursal) throw new Error('Sucursal fuera del restaurante');
 }
 
-async function guardarPronosticos(
+export async function guardarPronosticos(
   tx: Prisma.TransactionClient,
   sucursalId: string,
   filas: FilaPronosticada[],
@@ -305,8 +339,107 @@ export const planificacionRepository: PlanificacionRepository = {
     );
   },
 
-  async deSemana({ restauranteId, sucursalId }, semanaDesde) {
-    const p = await prisma.planificacionTurnos.findFirst({
+  async asignarTurno(tenant, e) {
+    const { sucursalId } = tenant;
+    return prisma.$transaction(
+      async (tx) => {
+        await bloquearSucursal(tx, 'apertura', sucursalId);
+        // Todo se lee con el lock tomado y con la transacción.
+        const guardada = await planificacionRepository.deSemana(tenant, e.semanaDesde, tx);
+        if (!guardada) throw new AppError(404, 'La planificación no existe');
+        const { publica } = estadoDePlanificacion(guardada.estado).asignarTurno();
+
+        const ctx = await planificacionRepository.contexto(tenant, e.semanaDesde, tx);
+        const franja = ctx.horarios.find((h) => h.id === e.franjaId);
+        if (!franja || !abreEl(ctx.diasCierre, e.fecha)) {
+          throw new AppError(404, 'El servicio no existe en esa fecha');
+        }
+
+        const delPuesto =
+          (fecha: string, franjaId: string, arquetipo: string) =>
+          (t: { fecha: string; franja: FranjaRef; arquetipo: string }) =>
+            t.fecha === fecha && t.franja.id === franjaId && t.arquetipo === arquetipo;
+        const asignados = guardada.turnos.filter(
+          delPuesto(e.fecha, e.franjaId, e.arquetipo),
+        ).length;
+        const necesarios =
+          e.necesarios ??
+          guardada.dotacion.find(delPuesto(e.fecha, e.franjaId, e.arquetipo))?.cantidad ??
+          0;
+        if (asignados >= necesarios) throw new AppError(409, 'Ese puesto ya está cubierto.');
+
+        const { libres } = empleadosLibres({
+          empleados: ctx.empleados,
+          turnos: await planificacionRepository.turnosPropios(tenant, e.semanaDesde, tx),
+          servicio: { fecha: e.fecha, franjaId: e.franjaId },
+          arquetipo: e.arquetipo,
+          horarios: ctx.horarios,
+        });
+        if (!libres.some((l) => l.empleadoId === e.empleadoId)) {
+          throw new AppError(409, 'Ese empleado ya no está libre.');
+        }
+
+        try {
+          await tx.turno.create({
+            data: {
+              planificacionId: guardada.id,
+              empleadoId: e.empleadoId,
+              sucursalId,
+              fecha: aFecha(e.fecha),
+              franjaId: e.franjaId,
+            },
+          });
+        } catch (err) {
+          // El mismo empleado, fecha y franja ya existe (el lock es por sucursal).
+          if (esClaveDuplicada(err)) {
+            throw new AppError(409, 'Ese empleado ya no está libre.');
+          }
+          throw err;
+        }
+
+        // `deSemana` calcula la dotación como turnos más faltantes: la alerta baja
+        // lo mismo que sube el turno, y sin alerta guardada no hay nada que tocar.
+        const alerta = await tx.alerta.findFirst({
+          where: {
+            sucursalId,
+            planificacionId: guardada.id,
+            tipo: 'FALTANTE_PERSONAL',
+            fechaServicio: aFecha(e.fecha),
+            franjaId: e.franjaId,
+            arquetipo: e.arquetipo,
+          },
+          select: { id: true, cantidad: true },
+        });
+        if (alerta) {
+          const faltan = (alerta.cantidad ?? 0) - 1;
+          if (faltan <= 0) {
+            await tx.alerta.deleteMany({ where: { id: alerta.id, sucursalId } });
+          } else {
+            await tx.alerta.updateMany({
+              where: { id: alerta.id, sucursalId },
+              data: {
+                cantidad: faltan,
+                descripcion: descripcionFaltante(
+                  {
+                    fecha: e.fecha,
+                    franja: { id: franja.id, nombre: franja.nombre, orden: franja.orden },
+                    arquetipo: e.arquetipo,
+                    cantidad: asignados + (alerta.cantidad ?? 0),
+                  },
+                  asignados + 1,
+                ),
+              },
+            });
+          }
+        }
+        return { planificacionId: guardada.id, publica };
+      },
+      { timeout: TIMEOUT_TX_MS },
+    );
+  },
+
+  async deSemana({ restauranteId, sucursalId }, semanaDesde, db = prisma) {
+    const p = await db.planificacionTurnos.findFirst({
       where: { sucursalId, sucursal: { restauranteId }, semanaDesde: aFecha(semanaDesde) },
       include: {
         turnos: {
@@ -382,6 +515,28 @@ export const planificacionRepository: PlanificacionRepository = {
       alertas,
       dotacion: [...dotacion.values()].sort((a, b) => (orden(a) < orden(b) ? -1 : 1)),
     };
+  },
+
+  async turnosPropios({ restauranteId, sucursalId }, semanaDesde, db = prisma) {
+    const turnos = await db.turno.findMany({
+      where: {
+        sucursalId,
+        sucursal: { restauranteId },
+        planificacion: { sucursalId, semanaDesde: aFecha(semanaDesde) },
+      },
+      select: {
+        empleadoId: true,
+        fecha: true,
+        franja: { select: { ...FRANJA_REF, horaInicio: true, horaFin: true } },
+      },
+    });
+    return turnos.map((t) => ({
+      empleadoId: t.empleadoId,
+      fecha: deFecha(t.fecha),
+      franja: { id: t.franja.id, nombre: t.franja.nombre, orden: t.franja.orden },
+      horaInicio: aHora(t.franja.horaInicio),
+      horaFin: aHora(t.franja.horaFin),
+    }));
   },
 
   async turnosDe(restauranteId, empleadoId, desde) {
@@ -531,17 +686,10 @@ export const planificacionRepository: PlanificacionRepository = {
       const ocupado = new Set<string>();
       let horasYaAsignadas = 0;
       for (const t of suyos) {
-        const inicio = aHora(t.franja.horaInicio);
-        const fin = aHora(t.franja.horaFin);
-        horasYaAsignadas += horasDeFranja({ horaInicio: inicio, horaFin: fin });
-        for (const h of horarios) {
-          if (
-            minutosInicio(h.horaInicio) < minutosFin(fin) &&
-            minutosInicio(inicio) < minutosFin(h.horaFin)
-          ) {
-            ocupado.add(`${deFecha(t.fecha)}|${h.id}`);
-          }
-        }
+        const franja = { horaInicio: aHora(t.franja.horaInicio), horaFin: aHora(t.franja.horaFin) };
+        horasYaAsignadas += horasDeFranja(franja);
+        for (const id of franjasQueOcupa(franja, horarios))
+          ocupado.add(`${deFecha(t.fecha)}|${id}`);
       }
       return {
         id: e.usuarioId,

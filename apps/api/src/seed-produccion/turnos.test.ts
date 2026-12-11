@@ -122,6 +122,46 @@ describe('generarTurnos', () => {
     for (const h of uso.horas.values()) expect(h).toBeLessThanOrEqual(HORAS_SEMANALES_MAX);
   });
 
+  it('con ids de franja distintos por sucursal, nadie repite fecha con horarios superpuestos', () => {
+    const azar = crearAzar(6);
+    // Un solo mozo compartido y cenas de 20:00 a 00:00 en las dos sucursales.
+    const compartido = plantel(azar, 1, 0);
+    const otros = [
+      { id: 'g-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '16:00' },
+      { id: 'g-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
+    ] as const;
+    const cubiertosOtra = new Map<string, number>();
+    for (const [k, v] of cubiertos(azar)) {
+      const [fecha, franja] = k.split('|') as [string, string];
+      cubiertosOtra.set(claveDiaFranja(fecha, franja === 'f-cena' ? 'g-cena' : 'g-almuerzo'), v);
+    }
+    const uso = crearUsoEmpleados();
+    const a = generarTurnos(azar, entrada(azar, { empleados: compartido, uso }));
+    const b = generarTurnos(
+      azar,
+      entrada(azar, {
+        empleados: compartido,
+        uso,
+        horarios: [...otros],
+        cubiertosPorDiaFranja: cubiertosOtra,
+      }),
+    );
+    expect(a.turnos.length).toBeGreaterThan(0);
+    expect(b.turnos.length).toBeGreaterThan(0);
+    const franjas = new Map<string, string>([
+      ['f-almuerzo', 'almuerzo'],
+      ['f-cena', 'cena'],
+      ['g-almuerzo', 'almuerzo'],
+      ['g-cena', 'cena'],
+    ]);
+    const vistos = new Set<string>();
+    for (const t of [...a.turnos, ...b.turnos]) {
+      const clave = `${t.empleadoId}|${(t.fecha as Date).toISOString()}|${franjas.get(t.franjaId as string)}`;
+      expect(vistos.has(clave)).toBe(false);
+      vistos.add(clave);
+    }
+  });
+
   it('pone más mozos donde hay más cubiertos', () => {
     const azar = crearAzar(5);
     const e = entrada(azar, { empleados: plantel(azar, 12, 6) });

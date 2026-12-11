@@ -1,6 +1,18 @@
 import { Router } from 'express';
-import { configuracionAperturaSchema, idParamSchema } from '@pgim/shared';
-import { autenticar, requierePermiso, tenant, validar, validarParams } from '../middleware/auth';
+import {
+  asignarTurnoSchema,
+  configuracionAperturaSchema,
+  consultaLibresSchema,
+  idParamSchema,
+} from '@pgim/shared';
+import {
+  autenticar,
+  requierePermiso,
+  tenant,
+  validar,
+  validarConsulta,
+  validarParams,
+} from '../middleware/auth';
 import { aperturaService } from '../services/apertura/apertura.service';
 import { sucursalDeTrabajo } from './reservas';
 
@@ -21,6 +33,26 @@ aperturaRouter.get('/pronostico', requierePermiso('apertura.consultar'), async (
 aperturaRouter.get('/semana-en-curso', requierePermiso('apertura.consultar'), async (req, res) => {
   res.json(await aperturaService.semanaEnCurso(deTrabajo(req), new Date()));
 });
+
+aperturaRouter.get(
+  '/turnos/libres',
+  requierePermiso('turno.planificar'),
+  validarConsulta(consultaLibresSchema),
+  async (req, res) => {
+    const consulta = consultaLibresSchema.parse(req.query);
+    res.json(await aperturaService.empleadosLibres(deTrabajo(req), consulta, new Date()));
+  },
+);
+
+aperturaRouter.post(
+  '/turnos',
+  requierePermiso('turno.planificar'),
+  validar(asignarTurnoSchema),
+  async (req, res) => {
+    await aperturaService.asignarTurno(deTrabajo(req), req.body, new Date());
+    res.status(204).end();
+  },
+);
 
 aperturaRouter.post(
   '/pronostico/regenerar',

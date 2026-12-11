@@ -9,6 +9,23 @@ export function horasDeFranja(horario: { horaInicio: string; horaFin: string }):
   return (fin - inicio) / 60;
 }
 
+// Ids de los servicios (activos) que se superponen con un turno por horario. Un
+// turno ocupa por sus horas, no por el id de su franja: la franja pudo darse de
+// baja y reemplazarse por otra en el mismo horario. La usan el contexto de
+// planificación (turnos de otras sucursales) y `empleadosLibres` (los propios).
+export function franjasQueOcupa(
+  turno: { horaInicio: string; horaFin: string },
+  horarios: { id: string; horaInicio: string; horaFin: string }[],
+): string[] {
+  return horarios
+    .filter(
+      (h) =>
+        minutosInicio(h.horaInicio) < minutosFin(turno.horaFin) &&
+        minutosInicio(turno.horaInicio) < minutosFin(h.horaFin),
+    )
+    .map((h) => h.id);
+}
+
 // Cubiertos que entran en una franja: suma de capacidades de las mesas activas
 // por los bloques de 1 h enteros. La comparten el verificador y CU-19.
 export function capacidadDeFranja(capacidadMesas: number[], horas: number): number {

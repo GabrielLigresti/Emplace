@@ -18,6 +18,11 @@ import {
   type RectanguloMesa,
 } from '@pgim/shared';
 import { prisma } from '../src/lib/prisma';
+import { aperturaRepository } from '../src/repositories/apertura.repository';
+import { guardarPronosticos } from '../src/repositories/planificacion.repository';
+import { fotoA } from '../src/domain/pronostico/error-semanal';
+import { pronosticarPorReservas } from '../src/domain/pronostico/por-reservas';
+import { lunesDeSemana } from '../src/domain/pronostico/pronostico';
 import { aperturaService } from '../src/services/apertura/apertura.service';
 import { hashPassword } from '../src/lib/password';
 import type { Prisma } from '../src/generated/prisma/client';
@@ -1061,6 +1066,31 @@ async function resumen(): Promise<[string, number][]> {
 
 const segundos = (desde: number): string => `${((Date.now() - desde) / 1000).toFixed(1)} s`;
 
+// Pronóstico de la semana en curso con lo que se sabía el domingo anterior a las 12:00, sin error
+// semanal: es lo que la pantalla compara después con lo atendido («se preveían»). Va aparte de la
+// planificación, que ya está confirmada con los turnos generados.
+async function pronosticarSemanaEnCurso(
+  restauranteId: string,
+  sucursalId: string,
+  ahora: Date,
+): Promise<void> {
+  const lunes = lunesDeSemana(ahora);
+  const corte = instanteBA(sumarDias(lunes, -1), '12:00');
+  const c = await aperturaRepository.contextoPronostico(restauranteId, sucursalId, ahora);
+  const fechas = Array.from({ length: 7 }, (_, i) => sumarDias(lunes, i));
+  const filas = pronosticarPorReservas(
+    {
+      ...c,
+      reservas: fotoA(c.reservas, corte),
+      reservasRestaurante: fotoA(c.reservasRestaurante, corte),
+      hermana: c.hermana ? { ...c.hermana, reservas: fotoA(c.hermana.reservas, corte) } : null,
+    },
+    fechas,
+    corte,
+  );
+  await prisma.$transaction((tx) => guardarPronosticos(tx, sucursalId, filas, null));
+}
+
 async function main(): Promise<void> {
   const { hoy, semilla, anticipacion, vaciar, confirmar } = leerArgumentos();
   const hayDatos = (await prisma.usuario.count()) > 0 || (await prisma.restaurante.count()) > 0;
@@ -1142,6 +1172,7 @@ async function main(): Promise<void> {
         ahora,
       );
       if (asistente.pronosticos.length === 0 || !asistente.planificacion) sinPronostico++;
+      await pronosticarSemanaEnCurso(r.id, s.id, ahora);
     }
   }
   if (sinPronostico > 0) {

@@ -77,7 +77,7 @@ deactivate AA
 AC --> V : pronósticos, alertas y grilla de turnos
 deactivate AC
 V --> G : Muestra el pronóstico (reservados, estimados,\nrango, error e ingreso estimado), las alertas y la grilla
-note right of V : A. Regenerar: el gerente ajusta un parámetro\n(ej. cubiertos por mozo); PlanificacionTurnos.regenerar()\nreemplaza turnos y alertas del borrador.\nB. Semana ya confirmada: se muestra en modo lectura.\nC. Semana en curso: consultarSemanaEnCurso(sucursal) muestra\nlo atendido y lo esperado, sin guardar nada
+note right of V : A. Regenerar: el gerente ajusta un parámetro\n(ej. cubiertos por mozo); PlanificacionTurnos.regenerar()\nreemplaza turnos y alertas del borrador.\nB. Semana ya confirmada: modo lectura, salvo el flujo D.\nC. Semana en curso: consultarSemanaEnCurso(sucursal) muestra\nlo atendido y lo esperado, sin guardar nada.\nD. Cubrir un faltante de personal: el gerente elige un empleado de\nempleadosLibres(); asignarTurno() suma el turno y actualiza el faltante.\nCon la semana confirmada, además publica TURNO_ASIGNADO.\nSi nadie está libre, lo informa
 
 G -> V : Revisa y confirma la planificación
 V -> AC : confirmar(planificacionId)

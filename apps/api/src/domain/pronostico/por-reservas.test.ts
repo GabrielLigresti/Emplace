@@ -42,8 +42,8 @@ const contexto = (extra: Partial<ContextoPronostico> = {}): ContextoPronostico =
   horarios: [ALMUERZO],
   diasCierre: [],
   items: [
-    { id: 'a', nombre: 'Milanesa', precio: 100 },
-    { id: 'b', nombre: 'Ensalada', precio: 50 },
+    { id: 'a', nombre: 'Milanesa', precio: 100, deCocina: true },
+    { id: 'b', nombre: 'Ensalada', precio: 50, deCocina: true },
   ],
   capacidadMesas: Array(10).fill(4), // 40 lugares
   hermana: null,

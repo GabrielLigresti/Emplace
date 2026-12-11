@@ -476,11 +476,11 @@ export async function verificar(db: PrismaClient, hoy: string): Promise<string[]
       where: { id: { notIn: idsBorradores } },
       select: { id: true, generadaEn: true, confirmadaEn: true },
     }),
-    // Los pronósticos solo pueden ser de la semana siguiente.
+    // Los pronósticos solo pueden ser de la semana en curso y de la siguiente.
     db.pronostico.count({
       where: {
         OR: [
-          { fechaServicio: { lt: proximaSemana } },
+          { fechaServicio: { lt: new Date(proximaSemana.getTime() - 7 * 86_400_000) } },
           { fechaServicio: { gte: new Date(proximaSemana.getTime() + 7 * 86_400_000) } },
         ],
       },
@@ -513,7 +513,9 @@ export async function verificar(db: PrismaClient, hoy: string): Promise<string[]
   return [
     ...errores,
     ...(pronosticosFuera > 0
-      ? [`Hay ${pronosticosFuera} pronósticos fuera de la semana siguiente (${lunesProximo})`]
+      ? [
+          `Hay ${pronosticosFuera} pronósticos fuera de la semana en curso y la siguiente (${lunesProximo})`,
+        ]
       : []),
   ];
 }

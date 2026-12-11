@@ -143,6 +143,7 @@ export function Casilla({
 const CLASES_AVISO = {
   ok: { clase: 'border-ok/30 bg-ok-soft text-ok', icono: CircleCheck },
   bad: { clase: 'border-bad/30 bg-bad-soft text-bad', icono: TriangleAlert },
+  warn: { clase: 'border-warn/30 bg-warn-soft text-warn', icono: TriangleAlert },
   // Nota informativa: no es un error ni una confirmación.
   info: { clase: 'border-line-strong bg-panel text-meta', icono: Info },
 };
@@ -155,7 +156,7 @@ export function Aviso({
   accion,
 }: {
   children: ReactNode;
-  tono?: 'ok' | 'bad' | 'info';
+  tono?: 'ok' | 'bad' | 'warn' | 'info';
   accion?: ReactNode;
 }) {
   if (!children) return null;
@@ -163,9 +164,11 @@ export function Aviso({
   return (
     <div
       role={tono === 'bad' ? 'alert' : 'status'}
-      className={`flex items-start gap-2 rounded-panel border px-3 py-2 text-sm ${accion ? 'flex-wrap' : ''} ${clase}`}
+      className={`flex gap-2 rounded-panel border px-3 py-2 text-sm ${
+        accion ? 'flex-wrap items-center' : 'items-start'
+      } ${clase}`}
     >
-      <Icono aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <Icono aria-hidden className={`size-4 shrink-0 ${accion ? '' : 'mt-0.5'}`} />
       <span className={accion ? 'min-w-0 flex-1 basis-48' : ''}>{children}</span>
       {accion && <span className="ml-auto">{accion}</span>}
     </div>

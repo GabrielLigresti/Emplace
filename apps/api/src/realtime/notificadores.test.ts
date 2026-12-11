@@ -183,6 +183,17 @@ describe('notificadores', () => {
     expect(emit).toHaveBeenCalledWith('turnos:publicados');
   });
 
+  it('asignar un turno a una semana confirmada emite el mismo aviso', () => {
+    const { io, emit } = ioFalso();
+    const bus = crearBusEventos();
+    registrarNotificadores(io as never, bus);
+
+    bus.publicar({ tipo: 'TURNO_ASIGNADO', sucursalId: 'S', planificacionId: 'PL' });
+
+    expect(io.to).toHaveBeenCalledWith('sucursal:S');
+    expect(emit).toHaveBeenCalledWith('turnos:publicados');
+  });
+
   it('el cierre de la mesa avisa al titular', () => {
     const { io, emit } = ioFalso();
     const bus = crearBusEventos();

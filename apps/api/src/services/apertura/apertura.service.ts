@@ -1,8 +1,15 @@
 import {
   abreEl,
+  type AsignarTurno,
   type AsistenteApertura,
+  type CandidatosTurno,
   type ConfiguracionApertura,
+  type ConsultaLibres,
+  type DemandaPlato,
+  type FranjaRef,
+  type PersonalServicio,
   type PlanificacionSemana,
+  type PronosticoFranja,
   type SemanaEnCurso,
   type ServicioEnCurso,
 } from '@pgim/shared';
@@ -13,19 +20,23 @@ import {
   pronosticarPorReservas,
   semanasHistorial,
   type ContextoPronostico,
+  type FilaPronosticada,
 } from '../../domain/pronostico/por-reservas';
 import {
   lunesDeSemana,
   semanaSiguiente,
+  type ItemPronostico,
   servicioDeReserva,
 } from '../../domain/pronostico/pronostico';
 import { fechaDe, sumarDias } from '../../domain/franjas/franjas';
 import { estadoServicio } from '../../domain/semana-en-curso/semana-en-curso';
 import { estadoDePlanificacion } from '../../domain/planificacion/planificacion';
+import { empleadosLibres } from '../../domain/turnos/libres';
 import {
   asignacionGolosaBalanceada,
   calcularDotacion,
   faltantes,
+  type DotacionRequerida,
 } from '../../domain/turnos/turnos';
 import {
   crearVerificadorMesas,
@@ -41,9 +52,82 @@ import {
 } from '../../repositories/apertura.repository';
 import {
   planificacionRepository,
+  type ContextoPlanificacion,
   type FasesPlanificacion,
   type PlanificacionRepository,
 } from '../../repositories/planificacion.repository';
+
+// Dotación de las filas pronosticadas, con las horas de cada servicio y los
+// platos de cocina de la planificación.
+function dotacionDe(
+  filas: FilaPronosticada[],
+  config: ConfiguracionApertura,
+  ctx: ContextoPlanificacion,
+): DotacionRequerida[] {
+  const horasPorFranja = new Map<string, number>(ctx.horarios.map((h) => [h.id, horasDeFranja(h)]));
+  const aVerificar = filas.map((f) => ({ ...f, id: `${f.fecha}|${f.franja.id}` }));
+  return calcularDotacion(aVerificar, config, horasPorFranja, ctx.conReceta);
+}
+
+// Pronóstico, estados y dotación de una semana recalculados con las reservas de
+// hoy, sin guardar nada. Es la única fuente del personal necesario: el pronóstico
+// reparte los platos entre todas las fechas que recibe, así que la pantalla y la
+// asignación de un turno tienen que pasarle siempre las mismas. La semana siguiente
+// va entera; en la semana en curso solo cuentan los servicios por venir.
+function pronosticarSemana(
+  contexto: ContextoPronostico,
+  ctx: ContextoPlanificacion,
+  config: ConfiguracionApertura,
+  semanaDesde: string,
+  ahora: Date,
+) {
+  const enCurso = semanaDesde === lunesDeSemana(ahora);
+  if (!enCurso) {
+    const { fechas } = semanaSiguiente(ahora, contexto.diasCierre);
+    const filas = pronosticarPorReservas(contexto, fechas, ahora);
+    return {
+      filas,
+      dotacion: dotacionDe(filas, config, ctx),
+      fechasAbiertas: fechas,
+      estados: null,
+    };
+  }
+  const horarios = [...contexto.horarios].sort((a, b) => a.orden - b.orden);
+  const fechasAbiertas = Array.from({ length: 7 }, (_, i) => sumarDias(semanaDesde, i)).filter(
+    (f) => abreEl(contexto.diasCierre, f),
+  );
+  const estados = new Map<string, ReturnType<typeof estadoServicio>>();
+  for (const fecha of fechasAbiertas)
+    for (const h of horarios) estados.set(`${fecha}|${h.id}`, estadoServicio(fecha, h, ahora));
+  // Solo los servicios por venir piden stock y personal.
+  const fechasPorVenir = fechasAbiertas.filter((f) =>
+    horarios.some((h) => estados.get(`${f}|${h.id}`) === 'POR_VENIR'),
+  );
+  const filas = pronosticarPorReservas(contexto, fechasPorVenir, ahora).filter(
+    (f) => estados.get(`${f.fecha}|${f.franja.id}`) === 'POR_VENIR',
+  );
+  return { filas, dotacion: dotacionDe(filas, config, ctx), fechasAbiertas, estados };
+}
+
+// Los platos de una fila pronosticada, con nombre y si los hace la cocina.
+function platosDe(demanda: FilaPronosticada['demanda'], items: ItemPronostico[]): DemandaPlato[] {
+  const porId = new Map(items.map((i) => [i.id, i]));
+  return demanda
+    .flatMap((d) => {
+      const item = porId.get(d.itemMenuId);
+      return item
+        ? [
+            {
+              itemMenuId: d.itemMenuId,
+              nombre: item.nombre,
+              cantidad: d.cantidad,
+              deCocina: item.deCocina,
+            },
+          ]
+        : [];
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre) || (a.itemMenuId < b.itemMenuId ? -1 : 1));
+}
 
 // Asistente de apertura (CU-09), fachada AsistenteApertura: pronostica la semana
 // siguiente de la sucursal de trabajo, corre los verificadores, calcula la
@@ -139,12 +223,11 @@ export function createAperturaService(
       .sort((a, b) => a.orden - b.orden)
       .map(({ id, nombre, orden }) => ({ id, nombre, orden }));
     const diasCierre = contexto.diasCierre;
-    // Si se cerró un día después de generar la semana, lo guardado de ese día no cuenta.
-    const abre = <X extends { fecha: string | null }>(x: X) =>
-      !x.fecha || abreEl(diasCierre, x.fecha);
-    const pronosticos = (
-      await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde)
-    ).filter(abre);
+    // Si se cerró un día o se dio de baja un servicio después de generar la semana,
+    // lo guardado de ese día o servicio no cuenta. Lo sin fecha o sin franja se conserva.
+    const franjasActivas = new Set(contexto.horarios.map((h) => h.id));
+    const abre = <X extends { fecha: string | null; franja?: { id: string } | null }>(x: X) =>
+      (!x.fecha || abreEl(diasCierre, x.fecha)) && (!x.franja || franjasActivas.has(x.franja.id));
     const guardada = existente ?? (await plan.deSemana(t, semanaDesde));
     if (!guardada) throw new AppError(500, 'No se pudo generar la planificación de la semana');
     const planificacion = {
@@ -153,6 +236,70 @@ export function createAperturaService(
       turnos: guardada.turnos.filter(abre),
       dotacion: guardada.dotacion.filter(abre),
     };
+    const asignadosDe = (fecha: string, franjaId: string, arquetipo: string) =>
+      planificacion.turnos.filter(
+        (x) => x.fecha === fecha && x.franja.id === franjaId && x.arquetipo === arquetipo,
+      ).length;
+
+    let pronosticos: PronosticoFranja[];
+    let dotacion: DotacionRequerida[];
+    if (guardada.estado === 'CONFIRMADA') {
+      // La semana ya está confirmada: nada se guarda, pero el personal y los
+      // cubiertos se recalculan con las reservas de hoy.
+      const config = await configuracionDe(t);
+      const ctx = await plan.contexto(t, semanaDesde);
+      const recalculado = pronosticarSemana(contexto, ctx, config, semanaDesde, ahora);
+      const filas = recalculado.filas;
+      dotacion = recalculado.dotacion;
+      const error = errorSemanal(contexto, ahora);
+      pronosticos = filas.map((f) => ({
+        fecha: f.fecha,
+        franja: f.franja,
+        cubiertosReservados: f.cubiertosReservados,
+        cubiertosEstimados: f.cubiertosEstimados,
+        limiteInferior: f.limiteInferior,
+        limiteSuperior: f.limiteSuperior,
+        ingresoEstimado: f.ingresoEstimado,
+        metodo: f.metodo,
+        errorSemanal: error,
+        demanda: platosDe(f.demanda, contexto.items),
+      }));
+    } else {
+      dotacion = planificacion.dotacion;
+      pronosticos = (
+        await repo.pronosticosDeSemana(t.restauranteId, t.sucursalId, semanaDesde)
+      ).filter(abre);
+    }
+
+    // Un puesto por servicio, con lo que hace falta o lo ya asignado.
+    const puestos = new Map<string, PersonalServicio>();
+    const puesto = (fecha: string, franja: FranjaRef, arquetipo: 'MOZO' | 'COCINERO') => {
+      const k = `${fecha}|${franja.id}|${arquetipo}`;
+      let p = puestos.get(k);
+      if (!p) {
+        p = {
+          fecha,
+          franja,
+          arquetipo,
+          necesarios: 0,
+          asignados: asignadosDe(fecha, franja.id, arquetipo),
+        };
+        puestos.set(k, p);
+      }
+      return p;
+    };
+    for (const d of dotacion) puesto(d.fecha, d.franja, d.arquetipo).necesarios = d.cantidad;
+    for (const x of planificacion.turnos)
+      if (x.arquetipo === 'MOZO' || x.arquetipo === 'COCINERO')
+        puesto(x.fecha, x.franja, x.arquetipo);
+    const personal = [...puestos.values()]
+      .filter((p) => p.necesarios > 0 || p.asignados > 0)
+      .sort(
+        (a, b) =>
+          a.fecha.localeCompare(b.fecha) ||
+          a.franja.orden - b.franja.orden ||
+          a.arquetipo.localeCompare(b.arquetipo),
+      );
     const reservasNuevas = await repo.contarReservasNuevas(
       t,
       semanaDesde,
@@ -164,6 +311,7 @@ export function createAperturaService(
       reservasNuevas,
       pronosticos,
       planificacion,
+      personal,
       franjas,
       diasCierre,
     };
@@ -183,9 +331,6 @@ export function createAperturaService(
       .sort((a, b) => a.orden - b.orden)
       .map(({ id, nombre, orden }) => ({ id, nombre, orden }));
     const horarios = [...contexto.horarios].sort((a, b) => a.orden - b.orden);
-    const fechasAbiertas = Array.from({ length: 7 }, (_, i) => sumarDias(semanaDesde, i)).filter(
-      (f) => abreEl(contexto.diasCierre, f),
-    );
     const clave = (fecha: string, franjaId: string) => `${fecha}|${franjaId}`;
 
     // Cubiertos por servicio. Una reserva de un servicio dado de baja o de un
@@ -205,21 +350,16 @@ export function createAperturaService(
       destino.set(k, (destino.get(k) ?? 0) + r.cantidadPersonas);
     }
 
-    const estados = new Map<string, ReturnType<typeof estadoServicio>>();
-    for (const fecha of fechasAbiertas)
-      for (const h of horarios) estados.set(clave(fecha, h.id), estadoServicio(fecha, h, ahora));
+    const { filas, dotacion, fechasAbiertas, estados } = pronosticarSemana(
+      contexto,
+      ctx,
+      config,
+      semanaDesde,
+      ahora,
+    );
+    if (!estados) throw new Error('La semana en curso siempre tiene estados');
 
-    // Solo los servicios por venir piden stock y personal.
-    const fechasPorVenir = fechasAbiertas.filter((f) =>
-      horarios.some((h) => estados.get(clave(f, h.id)) === 'POR_VENIR'),
-    );
-    const filas = pronosticarPorReservas(contexto, fechasPorVenir, ahora).filter(
-      (f) => estados.get(clave(f.fecha, f.franja.id)) === 'POR_VENIR',
-    );
     const aVerificar = filas.map((f) => ({ ...f, id: clave(f.fecha, f.franja.id) }));
-    const horasPorFranja = new Map<string, number>(
-      ctx.horarios.map((h) => [h.id, horasDeFranja(h)]),
-    );
     // `semanaDesde` es hoy: con eso el verificador decide la severidad.
     const faltantesStock = crearVerificadorStock({
       semanaDesde: fechaDe(ahora),
@@ -233,8 +373,6 @@ export function createAperturaService(
         fecha,
         franja,
       }));
-    const dotacion = calcularDotacion(aVerificar, config, horasPorFranja, ctx.conReceta);
-
     // Los turnos en borrador no le llegan al personal: solo cuenta lo confirmado.
     const turnos = guardada?.estado === 'CONFIRMADA' ? guardada.turnos : [];
     const asignadosDe = (fecha: string, franjaId: string, arquetipo: string) =>
@@ -259,6 +397,15 @@ export function createAperturaService(
           limiteInferior: fila?.limiteInferior ?? null,
           limiteSuperior: fila?.limiteSuperior ?? null,
           previsto: previstoDe.get(k)?.cubiertosEstimados ?? null,
+          ingresoEstimado: fila?.ingresoEstimado ?? null,
+          demanda: fila ? platosDe(fila.demanda, contexto.items) : [],
+          turnos: turnos
+            .filter((x) => x.fecha === fecha && x.franja.id === h.id)
+            .flatMap((x) =>
+              x.arquetipo === 'MOZO' || x.arquetipo === 'COCINERO'
+                ? [{ empleadoId: x.empleadoId, nombre: x.nombre, arquetipo: x.arquetipo }]
+                : [],
+            ),
           personal:
             estado === 'POR_VENIR'
               ? (['MOZO', 'COCINERO'] as const).map((arquetipo) => ({
@@ -273,11 +420,98 @@ export function createAperturaService(
         };
       }),
     );
-    return { semanaDesde, franjas, diasCierre: contexto.diasCierre, servicios, faltantesStock };
+    return {
+      semanaDesde,
+      franjas,
+      diasCierre: contexto.diasCierre,
+      servicios,
+      planificacion: guardada ? { id: guardada.id, estado: guardada.estado } : null,
+      faltantesStock,
+    };
+  }
+
+  // Quién puede tomar un puesto de un servicio de esa semana. Solo lee: el
+  // dominio recibe los turnos propios (de la planificación guardada, en
+  // borrador o confirmada, con el horario de su franja aunque esté dada de baja)
+  // porque el contexto solo trae los de otras sucursales.
+  async function empleadosLibresDe(
+    t: TenantSucursal,
+    consulta: ConsultaLibres,
+  ): Promise<CandidatosTurno> {
+    // Mediodía de Argentina: cae en la fecha pedida sea cual sea el huso del servidor.
+    const semanaDesde = lunesDeSemana(new Date(`${consulta.fecha}T12:00:00-03:00`));
+    const ctx = await plan.contexto(t, semanaDesde);
+    if (
+      !ctx.horarios.some((h) => h.id === consulta.franjaId) ||
+      !abreEl(ctx.diasCierre, consulta.fecha)
+    )
+      throw new AppError(404, 'El servicio no existe en esa fecha');
+    return empleadosLibres({
+      empleados: ctx.empleados,
+      turnos: await plan.turnosPropios(t, semanaDesde),
+      servicio: { fecha: consulta.fecha, franjaId: consulta.franjaId },
+      arquetipo: consulta.arquetipo,
+      horarios: ctx.horarios,
+    });
+  }
+
+  // Suma un turno a mano en un servicio por venir de la semana en curso o de la
+  // siguiente. El evento sale después del commit y solo si los turnos ya están
+  // publicados (planificación confirmada).
+  async function asignarTurnoDe(t: TenantSucursal, pedido: AsignarTurno, ahora: Date) {
+    // Mediodía de Argentina: cae en la fecha pedida sea cual sea el huso del servidor.
+    const semanaDesde = lunesDeSemana(new Date(`${pedido.fecha}T12:00:00-03:00`));
+    const enCurso = semanaDesde === lunesDeSemana(ahora);
+    if (!enCurso && semanaDesde !== semanaSiguiente(ahora).desde) {
+      throw new AppError(404, 'El servicio no existe en esa fecha');
+    }
+    const ctx = await plan.contexto(t, semanaDesde);
+    const horario = ctx.horarios.find((h) => h.id === pedido.franjaId);
+    if (!horario || !abreEl(ctx.diasCierre, pedido.fecha)) {
+      throw new AppError(404, 'El servicio no existe en esa fecha');
+    }
+    if (estadoServicio(pedido.fecha, horario, ahora) !== 'POR_VENIR') {
+      throw new AppError(409, 'El servicio ya empezó.');
+    }
+    const guardada = await plan.deSemana(t, semanaDesde);
+    if (enCurso) {
+      if (!guardada) throw new AppError(404, 'La semana no tiene planificación');
+      if (guardada.estado !== 'CONFIRMADA') {
+        throw new AppError(409, 'Los turnos de esta semana no están confirmados.');
+      }
+    }
+    // Con la semana confirmada el personal se recalcula con las reservas de hoy;
+    // en borrador manda la dotación guardada (null: la lee el repositorio dentro del lock).
+    let necesarios: number | null = null;
+    if (guardada?.estado === 'CONFIRMADA') {
+      const config = await configuracionDe(t);
+      const contexto = await repo.contextoPronostico(t.restauranteId, t.sucursalId, ahora);
+      const { dotacion } = pronosticarSemana(contexto, ctx, config, semanaDesde, ahora);
+      necesarios =
+        dotacion.find(
+          (d) =>
+            d.fecha === pedido.fecha &&
+            d.franja.id === pedido.franjaId &&
+            d.arquetipo === pedido.arquetipo,
+        )?.cantidad ?? 0;
+    }
+    const { planificacionId, publica } = await plan.asignarTurno(t, {
+      semanaDesde,
+      empleadoId: pedido.empleadoId,
+      fecha: pedido.fecha,
+      franjaId: pedido.franjaId,
+      arquetipo: pedido.arquetipo,
+      necesarios,
+    });
+    if (publica)
+      bus.publicar({ tipo: 'TURNO_ASIGNADO', sucursalId: t.sucursalId, planificacionId });
   }
 
   return {
     semanaEnCurso,
+    asignarTurno: asignarTurnoDe,
+    empleadosLibres: (t: TenantSucursal, consulta: ConsultaLibres, _ahora: Date) =>
+      empleadosLibresDe(t, consulta),
 
     // Si la semana ya tiene planificación la devuelve sin recalcular; si no, la
     // crea. Una sucursal sin servicios o sin reservas también responde.

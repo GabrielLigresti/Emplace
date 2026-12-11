@@ -75,6 +75,8 @@ export type EventoDominio =
   | { tipo: 'ALERTA_CREADA'; sucursalId: string; alerta: AlertaPanel }
   // CU-09: el gerente confirmó los turnos de la semana.
   | { tipo: 'PLANIFICACION_CONFIRMADA'; sucursalId: string; planificacionId: string }
+  // CU-09: el gerente sumó un turno a una planificación ya confirmada.
+  | { tipo: 'TURNO_ASIGNADO'; sucursalId: string; planificacionId: string }
   // CU-14: el gerente creó, movió o dio de baja una mesa.
   | { tipo: 'MAPA_EDITADO'; sucursalId: string }
   // El escaneo pasó a EN_REVISION: se avisa solo al empleado que lo hizo.
