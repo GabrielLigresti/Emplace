@@ -126,10 +126,9 @@ describe('registrarRestaurante', () => {
       nombre: 'Casa central',
       direccion: 'Calle Falsa 123',
       barrio: 'SAN_NICOLAS' as const,
-      horarioApertura: '12:00',
-      horarioCierre: '23:30',
       toleranciaNoShowMin: 15,
-      horariosServicio: [],
+      franjas: [{ nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '23:30' }],
+      diasCierre: [],
     },
     administrador: { nombreCompleto: 'Ana Pérez', email: 'ana@demo.test', password: 'clave1234' },
   };

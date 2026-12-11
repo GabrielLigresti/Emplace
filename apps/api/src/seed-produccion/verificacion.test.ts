@@ -2,6 +2,7 @@ import {
   pagosCubrenCuentas,
   perfilesFueraDeRango,
   puntosCoinciden,
+  reservasConCreacionCoherente,
   saldosCoinciden,
   saldosNuncaNegativos,
   sinFechasFuturas,
@@ -207,19 +208,67 @@ describe('sinFechasFuturas', () => {
     expect(errores[0]).toContain('pago p1');
   });
 
-  it('deja pasar solo las reservas PENDIENTES, entre mañana y dentro de una semana', () => {
+  it('deja pasar solo las reservas PENDIENTES, entre mañana y dentro de 30 días', () => {
     const errores = sinFechasFuturas(
       [
         { tabla: 'reserva', id: 'r1', estado: 'PENDIENTE', instante: t('2026-11-28', '12:00') },
-        { tabla: 'reserva', id: 'r2', estado: 'PENDIENTE', instante: t('2026-12-04', '23:00') },
-        { tabla: 'reserva', id: 'r3', estado: 'PENDIENTE', instante: t('2026-12-05', '12:00') },
+        { tabla: 'reserva', id: 'r2', estado: 'PENDIENTE', instante: t('2026-12-26', '23:00') },
+        { tabla: 'reserva', id: 'r3', estado: 'PENDIENTE', instante: t('2026-12-28', '12:00') },
         { tabla: 'reserva', id: 'r4', estado: 'FINALIZADA', instante: t('2026-11-28', '12:00') },
+        { tabla: 'reserva', id: 'r5', estado: 'PENDIENTE', instante: t('2026-11-27', '23:00') },
       ],
       HOY,
     );
-    expect(errores).toHaveLength(2);
-    expect(errores.some((e) => e.includes('r3'))).toBe(true);
+    expect(errores).toHaveLength(3);
+    expect(errores.some((e) => e.includes('r3') && e.includes('hoy + 30'))).toBe(true);
     expect(errores.some((e) => e.includes('r4'))).toBe(true);
+    expect(errores.some((e) => e.includes('r5'))).toBe(true);
+  });
+});
+
+describe('reservasConCreacionCoherente', () => {
+  const reserva = (id: string, estado: string, inicio: Date, creadaEn?: Date | null) => ({
+    id,
+    mesaId: 'm',
+    comensalId: 'c',
+    inicio,
+    estado,
+    creadaEn,
+  });
+
+  it('acepta las tomadas antes del turno y las pendientes tomadas antes de hoy', () => {
+    expect(
+      reservasConCreacionCoherente(
+        [
+          reserva('a', 'FINALIZADA', t('2026-11-20', '21:00'), t('2026-11-19', '10:00')),
+          reserva('b', 'PENDIENTE', t('2026-12-03', '21:00'), t('2026-11-26', '23:59')),
+        ],
+        HOY,
+      ),
+    ).toEqual([]);
+  });
+
+  it('informa las que se tomaron en o después de su inicio', () => {
+    const errores = reservasConCreacionCoherente(
+      [reserva('a', 'FINALIZADA', t('2026-11-20', '21:00'), t('2026-11-20', '21:00'))],
+      HOY,
+    );
+    expect(errores).toHaveLength(1);
+    expect(errores[0]).toContain('reserva a');
+  });
+
+  it('informa las pendientes tomadas en hoy o después', () => {
+    const errores = reservasConCreacionCoherente(
+      [reserva('b', 'PENDIENTE', t('2026-12-03', '21:00'), t('2026-11-27', '09:00'))],
+      HOY,
+    );
+    expect(errores).toHaveLength(1);
+  });
+
+  it('informa las que no traen creadaEn', () => {
+    expect(
+      reservasConCreacionCoherente([reserva('a', 'FINALIZADA', t('2026-11-20', '21:00'))], HOY),
+    ).toHaveLength(1);
   });
 });
 

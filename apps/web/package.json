@@ -2,13 +2,14 @@
   "name": "@pgim/web",
   "version": "0.1.0",
   "private": true,
-  "description": "Frontend web responsive de PGIM",
+  "description": "Frontend web responsive de Emplace",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/urbanist": "^5.3.0",
@@ -31,6 +32,7 @@
     "@types/three": "0.183.1",
     "@vitejs/plugin-react": "^6.1.2",
     "tailwindcss": "^4.3.3",
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "vitest": "5.1.1"
   }
 }

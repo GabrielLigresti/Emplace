@@ -1,342 +1,393 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
+import { ChevronDown, TriangleAlert } from 'lucide-react';
+import { errorDePeriodo, hoyArgentina, resolverPeriodo, type Metricas } from '@pgim/shared';
+import { useSesion } from '../../auth/SesionProvider';
 import {
-  ETIQUETA_MOTIVO_MERMA,
-  errorDePeriodo,
-  hoyArgentina,
-  resolverPeriodo,
-  type Metricas,
-} from '@pgim/shared';
-import { Campo, EncabezadoPagina, EstadoCarga, Kpi, Panel, claseInput } from '../../components/ui';
-import { formatoFecha, formatoLista, formatoPesos, formatoPesosEnteros } from '../../lib/formato';
-import { useRecurso } from '../../lib/useRecurso';
-import { NOMBRE_FRANJA } from './apertura/semana';
-import { BarrasHorizontales } from './metricas/BarrasHorizontales';
-import { completarDias } from './metricas/diasPeriodo';
-import { GraficoVentas } from './metricas/GraficoVentas';
-import { VerComoTabla, useVerComoTabla } from './metricas/VerComoTabla';
+  Campo,
+  EncabezadoPagina,
+  EstadoCarga,
+  Panel,
+  Segmentado,
+  claseInput,
+} from '../../components/ui';
+import { formatoFecha, formatoPesosEnteros, sumarDias } from '../../lib/formato';
+import { CuandoSeVende } from './metricas/CuandoSeVende';
+import { cantidadDias, fechaConDia } from './metricas/diasPeriodo';
+import { GraficoVentas, TablaVentas } from './metricas/GraficoVentas';
+import { veredicto } from './metricas/lectura';
+import { ParteDelPeriodo } from './metricas/ParteDelPeriodo';
+import { PlatosPanel } from './metricas/PlatosPanel';
+import { SemanaQueViene } from './metricas/SemanaQueViene';
+import {
+  construirSeries,
+  hayDiasCerrados,
+  hayDiasSinVentas,
+  mejorPunto,
+  type Serie,
+} from './metricas/seriesVentas';
+import { useMetricas } from './metricas/useMetricas';
+import { useVerComoTabla } from './metricas/VerComoTabla';
 
-const SIN_DATO = 'Sin dato';
-const celda = 'px-2 py-2 text-right tabular-nums';
-const encabezado = 'px-2 py-2 text-right text-xs font-semibold text-meta';
+type ModoPeriodo = '7' | '30' | '90' | 'fechas';
+type Vista = 'sucursal' | 'todas';
 
-const porcentaje = (valor: number | null) =>
-  valor === null ? SIN_DATO : `${valor.toLocaleString('es-AR', { maximumFractionDigits: 1 })} %`;
-const unidades = (n: number) => n.toLocaleString('es-AR');
+const MODOS: ModoPeriodo[] = ['7', '30', '90', 'fechas'];
+const MODO_INICIAL: ModoPeriodo = '30';
+
+const OPCIONES_PERIODO: { valor: ModoPeriodo; texto: string }[] = [
+  { valor: '7', texto: '7 días' },
+  { valor: '30', texto: '30 días' },
+  { valor: '90', texto: '90 días' },
+  { valor: 'fechas', texto: 'Fechas' },
+];
+
+const FORMATO_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+// Fecha de la URL: ausente o inválida vuelve a la predeterminada; vacía se respeta, para que
+// el campo vacío muestre su validación ("Elegí las dos fechas") en lugar de reaparecer llena.
+// Se valida con ida y vuelta para rechazar fechas que no existen ("2026-02-31").
+const esFechaReal = (valor: string) =>
+  FORMATO_FECHA.test(valor) &&
+  !Number.isNaN(Date.parse(`${valor}T00:00:00Z`)) &&
+  new Date(`${valor}T00:00:00Z`).toISOString().slice(0, 10) === valor;
+
+function fechaDeUrl(valor: string | null, predeterminada: string): string {
+  if (valor === null) return predeterminada;
+  if (valor === '') return '';
+  return esFechaReal(valor) ? valor : predeterminada;
+}
 
 function VacioMetrica({ texto }: { texto: string }) {
   return <p className="py-6 text-center text-sm text-meta">{texto}</p>;
 }
 
-// Métricas por sucursal y período: ventas, platos, margen, merma, ocupación y proyección.
+// Métricas por sucursal y período: parte comparativo contra el período anterior, ventas,
+// platos y proyección. Arranca en la sucursal de trabajo; la vista "Todas" y el período viven
+// en la URL (?periodo=7|30|90|fechas&desde=&hasta=&vista=todas). Cambiar la sucursal de trabajo
+// en el encabezado remonta la pantalla (ver PanelLayout).
 export function MetricasPage() {
-  const inicial = resolverPeriodo({}, hoyArgentina(new Date()));
-  const [desde, setDesde] = useState(inicial.desde);
-  const [hasta, setHasta] = useState(inicial.hasta);
-  const [sucursalId, setSucursalId] = useState('');
+  const { sesion } = useSesion();
+  const [params, setParams] = useSearchParams();
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
   // El período por defecto termina ayer, y la ocupación solo cuenta días ya cerrados.
-  const ayer = inicial.hasta;
+  const ayer = resolverPeriodo({}, hoyArgentina(new Date())).hasta;
+
+  const modoUrl = params.get('periodo') as ModoPeriodo | null;
+  const modo = modoUrl && MODOS.includes(modoUrl) ? modoUrl : MODO_INICIAL;
+  const rango = (dias: number) => ({ desde: sumarDias(ayer, -(dias - 1)), hasta: ayer });
+  const { desde, hasta } =
+    modo === 'fechas'
+      ? (() => {
+          const base = rango(Number(MODO_INICIAL));
+          return {
+            desde: fechaDeUrl(params.get('desde'), base.desde),
+            // Hoy no tiene el día cerrado: desde la URL, `hasta` no pasa de ayer.
+            hasta: (() => {
+              const h = fechaDeUrl(params.get('hasta'), base.hasta);
+              return h > ayer ? ayer : h;
+            })(),
+          };
+        })()
+      : rango(Number(modo));
+  const vista: Vista = params.get('vista') === 'todas' ? 'todas' : 'sucursal';
+  const activa = sesion?.sucursalActiva ?? null;
+  const sucursalId = vista === 'todas' ? '' : (activa?.id ?? '');
 
   const errorPeriodo = !desde || !hasta ? 'Elegí las dos fechas' : errorDePeriodo(desde, hasta);
   const q = new URLSearchParams({ desde, hasta });
   if (sucursalId) q.set('sucursalId', sucursalId);
-  const recurso = useRecurso<Metricas>(errorPeriodo ? null : `/metricas?${q}`);
-  const m = recurso.datos;
-  const { etiquetaTotal, sucursales } = m?.alcance ?? { etiquetaTotal: null, sucursales: [] };
+  const { mostrado, actualizando, error, reintentar } = useMetricas(
+    errorPeriodo ? null : `/metricas?${q}`,
+    { vista },
+    `${vista}|${q}`,
+  );
+  const m = mostrado?.datos ?? null;
+  const etiquetaTotal = m?.alcance.etiquetaTotal ?? null;
+
+  const cambiarUrl = (cambios: Record<string, string | null>) =>
+    setParams(
+      (previos) => {
+        const nuevos = new URLSearchParams(previos);
+        for (const [clave, valor] of Object.entries(cambios)) {
+          if (valor === null) nuevos.delete(clave);
+          else nuevos.set(clave, valor);
+        }
+        return nuevos;
+      },
+      { replace: true },
+    );
+
+  const elegirModo = (nuevo: ModoPeriodo) => {
+    if (nuevo === 'fechas') {
+      cambiarUrl({ periodo: 'fechas', desde, hasta });
+      return;
+    }
+    cambiarUrl({
+      periodo: nuevo === MODO_INICIAL ? null : nuevo,
+      desde: null,
+      hasta: null,
+    });
+    setFiltrosAbiertos(false);
+  };
+  const elegirVista = (nueva: Vista) => {
+    cambiarUrl({ vista: nueva === 'todas' ? 'todas' : null });
+    setFiltrosAbiertos(false);
+  };
+
+  // Título y subtítulo salen de la consulta que produjo lo que se muestra, no de la pedida:
+  // mientras llega la respuesta nueva no cambian, y si falla no queda nada viejo debajo.
+  const vistaTitulo = mostrado ? mostrado.consulta.vista : vista;
+  const nombreSucursal =
+    vistaTitulo === 'todas' && (!m || etiquetaTotal)
+      ? null
+      : (activa?.nombre ?? m?.alcance.sucursales[0]?.nombre ?? 'la sucursal');
+  const nombreTotal = (etiquetaTotal ?? 'Todas las sucursales').toLowerCase();
+  const periodoSubtitulo = m ? m.periodo : errorPeriodo ? null : { desde, hasta };
+  const subtitulo = periodoSubtitulo
+    ? `Del ${formatoFecha(periodoSubtitulo.desde)} al ${formatoFecha(periodoSubtitulo.hasta)}, comparado con los ${cantidadDias(periodoSubtitulo.desde, periodoSubtitulo.hasta)} días anteriores`
+    : undefined;
+  const resumenFiltros = `${
+    modo === 'fechas'
+      ? `Del ${formatoFecha(desde)} al ${formatoFecha(hasta)}`
+      : `Últimos ${modo} días`
+  }${vista === 'todas' ? ` · ${etiquetaTotal === 'Mis sucursales' ? 'Mis sucursales' : 'Todas'}` : ''}`;
+
+  const filtros: ReactNode = (
+    <div className="w-full sm:w-auto">
+      <button
+        type="button"
+        aria-expanded={filtrosAbiertos}
+        aria-controls="filtros-metricas"
+        onClick={() => setFiltrosAbiertos((a) => !a)}
+        className="flex min-h-11 w-full items-center justify-between rounded-control border border-control bg-surface px-3 text-base font-semibold text-ink sm:hidden"
+      >
+        {resumenFiltros}
+        <ChevronDown
+          aria-hidden
+          className={`size-[18px] text-meta transition-transform ${filtrosAbiertos ? 'rotate-180' : ''}`}
+        />
+      </button>
+      <div
+        id="filtros-metricas"
+        className={`mt-2 gap-2 sm:mt-0 sm:flex sm:items-center ${filtrosAbiertos ? 'grid' : 'hidden'}`}
+      >
+        <Segmentado
+          etiqueta="Período"
+          opciones={OPCIONES_PERIODO}
+          valor={modo}
+          onCambiar={elegirModo}
+          completo
+          alta
+        />
+        {etiquetaTotal && (
+          <Segmentado
+            etiqueta="Sucursales"
+            opciones={[
+              { valor: 'sucursal', texto: activa?.nombre ?? 'Mi sucursal' },
+              { valor: 'todas', texto: etiquetaTotal },
+            ]}
+            valor={vista}
+            onCambiar={elegirVista}
+            completo
+            alta
+          />
+        )}
+      </div>
+    </div>
+  );
+
+  // Las fechas se abren debajo del encabezado, no dentro de los filtros: así el título no salta.
+  const fechas: ReactNode = modo === 'fechas' && (
+    <div
+      className={`mb-4 grid max-w-md grid-cols-2 items-start gap-2 ${filtrosAbiertos ? '' : 'max-sm:hidden'}`}
+    >
+      <Campo etiqueta="Desde">
+        <input
+          type="date"
+          className={claseInput}
+          value={desde}
+          max={hasta || undefined}
+          onChange={(e) => cambiarUrl({ desde: e.target.value })}
+        />
+      </Campo>
+      <Campo etiqueta="Hasta" error={errorPeriodo ?? undefined}>
+        <input
+          type="date"
+          className={claseInput}
+          value={hasta}
+          max={ayer}
+          onChange={(e) => cambiarUrl({ hasta: e.target.value })}
+        />
+      </Campo>
+    </div>
+  );
 
   return (
     <section>
       <EncabezadoPagina
-        titulo="Métricas"
-        descripcion="Ventas, platos, merma y ocupación de tus sucursales."
+        titulo={`Métricas de ${nombreSucursal ?? nombreTotal}`}
+        descripcion={subtitulo}
+        accion={filtros}
+        estado={m && actualizando ? 'Actualizando…' : ''}
       />
-      <div className="mb-4 flex flex-wrap items-start gap-3">
-        <Campo etiqueta="Desde" className="w-full sm:w-44">
-          <input
-            type="date"
-            className={claseInput}
-            value={desde}
-            max={hasta || undefined}
-            onChange={(e) => setDesde(e.target.value)}
-          />
-        </Campo>
-        <Campo etiqueta="Hasta" error={errorPeriodo ?? undefined} className="w-full sm:w-44">
-          <input
-            type="date"
-            className={claseInput}
-            value={hasta}
-            max={ayer}
-            onChange={(e) => setHasta(e.target.value)}
-          />
-        </Campo>
-        {etiquetaTotal && (
-          <Campo etiqueta="Sucursal" className="w-full sm:w-56">
-            <select
-              className={claseInput}
-              value={sucursalId}
-              onChange={(e) => setSucursalId(e.target.value)}
-            >
-              <option value="">{etiquetaTotal}</option>
-              {sucursales.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.nombre}
-                </option>
-              ))}
-            </select>
-          </Campo>
-        )}
-      </div>
+      {fechas}
 
-      <EstadoCarga cargando={recurso.cargando && !m} error={recurso.error} />
-      {m && <Contenido m={m} actualizando={recurso.cargando} />}
+      <EstadoCarga cargando={actualizando && !m} error={error} onReintentar={reintentar} />
+      {m && mostrado && (
+        <Contenido
+          m={m}
+          sucursalId={mostrado.consulta.vista === 'todas' ? '' : (activa?.id ?? '')}
+          actualizando={actualizando || errorPeriodo !== null}
+        />
+      )}
     </section>
   );
 }
 
-function Contenido({ m, actualizando }: { m: Metricas; actualizando: boolean }) {
-  const dias = completarDias(m.periodo.desde, m.periodo.hasta, m.ventas.porDia);
-  const hayVentas = m.ventas.total > 0;
-  const tablaVentas = useVerComoTabla();
-  const tablaPlatos = useVerComoTabla();
-  const tablaMerma = useVerComoTabla();
-  const mejorDia = dias.reduce((a, d) => (d.monto > a.monto ? d : a), dias[0]!);
-
-  const platos = [...m.platosMasPedidos].sort((a, b) => b.unidades - a.unidades);
-  const motivos = [...m.merma.porMotivo].sort((a, b) => b.valor - a.valor);
-  const ranking = [...m.margenPorPlato].sort(
-    (a, b) => (b.margenTotal ?? -Infinity) - (a.margenTotal ?? -Infinity),
+// Frase principal: cómo le fue al período; debajo, el detalle (días sin ventas y primera alerta).
+function Veredicto({ m, sucursalId }: { m: Metricas; sucursalId: string }) {
+  const { principal, detalle } = veredicto(m, { sucursalId: sucursalId || null });
+  const partes = (lista: typeof principal) =>
+    lista.map((parte, i) =>
+      parte.tono === 'warn' ? (
+        <span key={i} className="text-warn">
+          <TriangleAlert aria-hidden className="mr-1 inline size-[0.7em] align-[-0.05em]" />
+          {parte.texto}
+        </span>
+      ) : parte.enfasis ? (
+        <strong key={i} className="font-semibold">
+          {parte.texto}
+        </strong>
+      ) : (
+        <span key={i}>{parte.texto}</span>
+      ),
+    );
+  return (
+    <div aria-live="polite" className="mb-1 mt-3 max-w-[60ch] sm:mt-5">
+      <p className="text-pretty text-xl font-medium tracking-tight text-ink sm:text-2xl sm:leading-[34px]">
+        {partes(principal)}
+      </p>
+      {detalle.length > 0 && (
+        <p className="mt-2 text-pretty text-base text-meta">{partes(detalle)}</p>
+      )}
+    </div>
   );
-  const { excluidas, sinPronostico } = m.proyeccion;
+}
+
+function Contenido({
+  m,
+  sucursalId,
+  actualizando,
+}: {
+  m: Metricas;
+  sucursalId: string;
+  actualizando: boolean;
+}) {
+  const { actual } = m.resumen;
+  const hayVentas = actual.ventas > 0;
+  const tablaVentas = useVerComoTabla();
+  const series = construirSeries(m, sucursalId);
+  const mejor = mejorPunto(series);
+  const resumenVentas = `Ventas por día del ${formatoFecha(m.periodo.desde)} al ${formatoFecha(m.periodo.hasta)}: total ${formatoPesosEnteros(actual.ventas)}${
+    mejor
+      ? `, el mejor día fue el ${fechaConDia(mejor.fecha)} con ${formatoPesosEnteros(mejor.monto)}${series.filter((s) => !s.referencia).length > 1 ? ` en ${mejor.serie.nombre}` : ''}`
+      : ''
+  }.`;
 
   return (
     <div
       className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${actualizando ? 'opacity-70' : ''}`}
       aria-busy={actualizando}
     >
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi
-          etiqueta="Ventas"
-          valor={formatoPesosEnteros(m.ventas.total)}
-          detalle={`Del ${formatoFecha(m.periodo.desde)} al ${formatoFecha(m.periodo.hasta)}`}
-        />
-        <Kpi
-          etiqueta="Ocupación"
-          valor={porcentaje(m.ocupacion.porcentaje)}
-          detalle={
-            m.ocupacion.porFranja
-              .map((f) => `${NOMBRE_FRANJA[f.franja]} ${porcentaje(f.porcentaje)}`)
-              .join(' · ') || undefined
-          }
-        />
-        <Kpi
-          etiqueta="Merma"
-          valor={formatoPesosEnteros(m.merma.total)}
-          detalle="Valor de lo descartado"
-        />
-        <Kpi
-          etiqueta="Proyección de la semana"
-          valor={formatoPesosEnteros(m.proyeccion.total)}
-          detalle={`Semana del ${formatoFecha(m.proyeccion.semanaDesde)}`}
-        />
-      </div>
-      {(excluidas.length > 0 || sinPronostico.length > 0) && (
-        <p className="-mt-1 text-sm text-meta">
-          La proyección no incluye
-          {excluidas.length > 0 &&
-            ` ${formatoLista(excluidas.map((e) => e.sucursal))}: no tiene historial suficiente (${formatoLista(excluidas.map((e) => `${e.semanas} de ${e.minimo} semanas`))})`}
-          {excluidas.length > 0 && sinPronostico.length > 0 && ' ni'}
-          {sinPronostico.length > 0 &&
-            ` ${formatoLista(sinPronostico)}: todavía no tiene pronóstico`}
-          .
-        </p>
-      )}
+      <Veredicto m={m} sucursalId={sucursalId} />
 
-      <Panel
-        titulo="Ventas por día"
-        accion={hayVentas ? tablaVentas.boton : undefined}
-        className="min-w-0"
+      {/* Con una sucursal, el parte entra como tabla al lado del gráfico; con el desglose
+          (columnas por sucursal más Total) necesita la fila entera y el gráfico va debajo. */}
+      <div
+        className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${m.porSucursal ? '' : 'min-[1200px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]'}`}
       >
-        {hayVentas ? (
-          <VerComoTabla
-            tabular={tablaVentas.tabular}
-            resumen={`Ventas por día del ${formatoFecha(m.periodo.desde)} al ${formatoFecha(m.periodo.hasta)}: total ${formatoPesosEnteros(m.ventas.total)}, el mejor día fue el ${formatoFecha(mejorDia.fecha)} con ${formatoPesosEnteros(mejorDia.monto)}.`}
-            grafico={<GraficoVentas dias={dias} />}
-            tabla={
-              <div className="max-h-72 overflow-y-auto">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-surface">
-                    <tr>
-                      <th className={`${encabezado} !text-left`}>Día</th>
-                      <th className={encabezado}>Ventas</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {dias.map((d) => (
-                      <tr key={d.fecha}>
-                        <td className="px-2 py-1.5 tabular-nums">{formatoFecha(d.fecha)}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">
-                          {formatoPesosEnteros(d.monto)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            }
-          />
-        ) : (
-          <VacioMetrica texto="No hubo ventas en este período." />
-        )}
-      </Panel>
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+        <ParteDelPeriodo m={m} sucursalId={sucursalId} className="min-w-0" />
         <Panel
-          titulo="Platos más pedidos"
-          accion={platos.length > 0 ? tablaPlatos.boton : undefined}
-          className="min-w-0"
+          titulo="Ventas por día"
+          accion={hayVentas ? tablaVentas.boton : undefined}
+          className="flex min-w-0 flex-col"
         >
-          {platos.length > 0 ? (
-            <VerComoTabla
-              tabular={tablaPlatos.tabular}
-              resumen={`Platos más pedidos: ${platos.map((p) => `${p.nombre}, ${unidades(p.unidades)} unidades`).join('; ')}.`}
-              grafico={
-                <BarrasHorizontales
-                  barras={platos.map((p) => ({
-                    id: p.itemMenuId,
-                    etiqueta: p.nombre,
-                    valor: p.unidades,
-                    texto: unidades(p.unidades),
-                    aviso: `${p.nombre}: ${unidades(p.unidades)} unidades`,
-                  }))}
+          {hayVentas ? (
+            <>
+              {!tablaVentas.tabular && (
+                <Leyenda
+                  series={series}
+                  conBanda={hayDiasSinVentas(series)}
+                  conCerrado={hayDiasCerrados(series)}
                 />
-              }
-              tabla={
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr>
-                      <th className={`${encabezado} !text-left`}>Plato</th>
-                      <th className={encabezado}>Unidades</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {platos.map((p) => (
-                      <tr key={p.itemMenuId}>
-                        <td className="px-2 py-1.5">{p.nombre}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">
-                          {unidades(p.unidades)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              }
-            />
+              )}
+              {tablaVentas.tabular ? (
+                <TablaVentas series={series} />
+              ) : (
+                <GraficoVentas series={series} resumen={resumenVentas} />
+              )}
+            </>
           ) : (
-            <VacioMetrica texto="No se pidieron platos en este período." />
-          )}
-        </Panel>
-
-        <Panel
-          titulo="Merma por motivo"
-          accion={motivos.length > 0 ? tablaMerma.boton : undefined}
-          className="min-w-0"
-        >
-          {motivos.length > 0 ? (
-            <VerComoTabla
-              tabular={tablaMerma.tabular}
-              resumen={`Merma por motivo, total ${formatoPesosEnteros(m.merma.total)}: ${motivos.map((x) => `${ETIQUETA_MOTIVO_MERMA[x.motivo]}, ${formatoPesosEnteros(x.valor)}`).join('; ')}.`}
-              grafico={
-                <BarrasHorizontales
-                  barras={motivos.map((x) => ({
-                    id: x.motivo,
-                    etiqueta: ETIQUETA_MOTIVO_MERMA[x.motivo],
-                    valor: x.valor,
-                    texto: formatoPesosEnteros(x.valor),
-                    aviso: `${ETIQUETA_MOTIVO_MERMA[x.motivo]}: ${formatoPesos(x.valor)}`,
-                  }))}
-                />
-              }
-              tabla={
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr>
-                      <th className={`${encabezado} !text-left`}>Motivo</th>
-                      <th className={encabezado}>Valor</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {motivos.map((x) => (
-                      <tr key={x.motivo}>
-                        <td className="px-2 py-1.5">{ETIQUETA_MOTIVO_MERMA[x.motivo]}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">
-                          {formatoPesos(x.valor)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              }
-            />
-          ) : (
-            <VacioMetrica texto="No se registró merma en este período." />
+            <VacioMetrica texto="No hubo ventas en este período." />
           )}
         </Panel>
       </div>
 
-      <Panel titulo="Ranking por margen" className="min-w-0">
-        <p className="-mt-2 mb-3 text-sm text-meta">
-          Según el costo actual de cada receta, no el de cuando se vendió.
-        </p>
-        {ranking.length > 0 ? (
-          <>
-            <table className="hidden w-full text-sm md:table">
-              <thead>
-                <tr className="border-b border-line">
-                  <th className={`${encabezado} !text-left`}>Plato</th>
-                  <th className={encabezado}>Unidades</th>
-                  <th className={encabezado}>Precio promedio</th>
-                  <th className={encabezado}>Costo</th>
-                  <th className={encabezado}>Margen por unidad</th>
-                  <th className={encabezado}>Margen total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {ranking.map((p) => (
-                  <tr key={p.itemMenuId}>
-                    <td className="px-2 py-2 text-ink">{p.nombre}</td>
-                    <td className={celda}>{unidades(p.unidades)}</td>
-                    <td className={celda}>{formatoPesos(p.precioPromedio)}</td>
-                    <td className={celda}>{p.costo === null ? SIN_DATO : formatoPesos(p.costo)}</td>
-                    <td className={celda}>
-                      {p.margenUnitario === null ? SIN_DATO : formatoPesos(p.margenUnitario)}
-                    </td>
-                    <td className={`${celda} font-medium text-ink`}>
-                      {p.margenTotal === null ? SIN_DATO : formatoPesosEnteros(p.margenTotal)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <ul className="divide-y divide-line md:hidden">
-              {ranking.map((p) => (
-                <li key={p.itemMenuId} className="grid gap-0.5 py-2.5">
-                  <p className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 font-medium text-ink">{p.nombre}</span>
-                    <span className="shrink-0 font-semibold tabular-nums text-ink">
-                      {p.margenTotal === null ? SIN_DATO : formatoPesosEnteros(p.margenTotal)}
-                    </span>
-                  </p>
-                  <p className="text-xs tabular-nums text-meta">
-                    {unidades(p.unidades)} u. · precio {formatoPesos(p.precioPromedio)} · costo{' '}
-                    {p.costo === null ? SIN_DATO.toLowerCase() : formatoPesos(p.costo)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <VacioMetrica texto="No hay platos vendidos para calcular el margen." />
-        )}
-      </Panel>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 min-[1200px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <PlatosPanel platos={m.platos} className="min-w-0" />
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 min-[1200px]:grid-rows-[1fr_auto] md:max-[1199px]:grid-cols-2">
+          <CuandoSeVende m={m} className="min-w-0 min-[1200px]:flex min-[1200px]:flex-col" />
+          <SemanaQueViene m={m} className="min-w-0" />
+        </div>
+      </div>
     </div>
+  );
+}
+
+// Qué es cada línea del gráfico, con su muestra de trazo (sólida o punteada), y la banda de los
+// días sin ventas y la de los días cerrados, si hay alguno.
+function Leyenda({
+  series,
+  conBanda,
+  conCerrado,
+}: {
+  series: Serie[];
+  conBanda: boolean;
+  conCerrado: boolean;
+}) {
+  return (
+    <ul className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-meta">
+      {series.map((s) => (
+        <li key={s.id} className="flex items-center gap-1.5">
+          <span
+            aria-hidden
+            className="w-4 border-t-2"
+            style={{ borderColor: s.color, borderStyle: s.referencia ? 'dashed' : 'solid' }}
+          />
+          {s.nombre}
+        </li>
+      ))}
+      {conBanda && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="h-3 w-4 rounded-sm border border-line bg-panel" />
+          Sin ventas registradas
+        </li>
+      )}
+      {conCerrado && (
+        <li className="flex items-center gap-1.5">
+          {/* Misma trama que la banda del gráfico (la del SVG está a 45 grados). */}
+          <span
+            aria-hidden
+            className="h-3 w-4 rounded-sm border border-line bg-panel"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(135deg, transparent 0 3px, var(--color-line-strong) 3px 4.5px)',
+            }}
+          />
+          Cerrado
+        </li>
+      )}
+    </ul>
   );
 }

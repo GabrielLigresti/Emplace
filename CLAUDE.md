@@ -1,6 +1,6 @@
-# CLAUDE.md — TFG-PGIM
+# CLAUDE.md — Emplace
 
-Plataforma de gestión de restaurantes multi-sucursal (TFG de Ingeniería Informática, UCEMA). "PGIM" es un nombre provisorio.
+Plataforma de gestión de restaurantes multi-sucursal (TFG de Ingeniería Informática, UCEMA). El producto se llama **Emplace**. "PGIM", el nombre provisorio, sobrevive solo en identificadores técnicos (paquetes `@pgim/*`, bases de datos, emails de la demo, nombre del repo y ruta de la wiki).
 
 **Fecha límite:** app 100% funcional el 24/11/2026. Solo lo estético puede quedar pendiente.
 
@@ -37,8 +37,8 @@ docs/modelos/     ← modelos UML y DER versionados (fuente de verdad del diseñ
 
 | Modelo | Versión vigente |
 |---|---|
-| Clases unificado | `clases/0-unificado/v5` |
-| DER 1 — Organización, salón y consumo | `der/1-organizacion-salon-consumo/v3` |
+| Clases unificado | `clases/0-unificado/v7` |
+| DER 1 — Organización, salón y consumo | `der/1-organizacion-salon-consumo/v4` |
 | DER 2 — Menú, recetas e inventario | `der/2-menu-recetas-inventario/v3` |
 | DER 3 — Fidelización, simulador y alertas | `der/3-fidelizacion-simulador-alertas/v3` |
 | Estados (reserva, pedido, pago, planificación, escaneo) | `estado/*/v1` |
@@ -89,6 +89,14 @@ Si la sesión no tiene acceso al vault, trabajar con `docs/modelos/` y preguntar
 - **Commits:** pequeños y descriptivos, con el mensaje en español.
 - **Ramas y entornos:** cada rama lleva el nombre de su entorno: `staging` integra el desarrollo y se despliega en el entorno de staging de Railway; `main` es producción. Las ramas nuevas se cortan desde `origin/staging` y sus PRs van contra `staging`. A `main` solo llega `staging` por PR (o un hotfix, que después se trae a `staging`), y cada merge a `main` publica en producción. Las migraciones se prueban primero en staging.
 - **Diseño de interfaz:** el trabajo visual pasa por `/impeccable`. `PRODUCT.md` describe el producto y `DESIGN.md` el sistema visual. `DESIGN.md` manda en lo visual como `docs/modelos/` en los datos, y se mantiene sincronizado con `apps/web/src/index.css`: un cambio de tokens actualiza los dos en el mismo PR. Antes de tocar una pantalla, correr `impeccable context --target <archivo>`.
+  - **Rediseño de una pantalla existente:** se sigue este orden, sin saltear pasos.
+    1. **Rama propia** desde `origin/staging`, en un worktree, con la app local y la seed para ver datos reales.
+    2. **`/impeccable critique` de la pantalla actual**, con sus dos evaluaciones (diseño con capturas, y detector con overlay en el navegador) en sub-agentes aislados. Una crítica en un solo contexto no sirve como medición. El puntaje de base y los problemas prioritarios abren las preguntas a Gabriel sobre prioridad, alcance y decisiones de producto.
+    3. **Mockup HTML antes del código:** aplica en orden los comandos que recomienda la crítica (por ejemplo layout → clarify → harden → distill → adapt → polish), después de leer `craft-floor.md`, y usa cifras de la seed. Lo revisa `revisor-visual` a 390 y 1440 px; Opus corrige y pide una segunda mirada. Se publica como página privada y Gabriel lo aprueba antes de tocar código.
+    4. **Impacto en la API y el modelo:** qué cambia del contrato y si toca `docs/modelos/` (sección 3). Lo que queda afuera se registra como expansión futura en `PRODUCT.md`.
+    5. **Plan por tandas** en `docs/superpowers/plans/`, con las decisiones, el contrato y el mockup copiado al lado. El mockup es referencia de estructura y textos, no de CSS: el código usa tokens semánticos y las primitivas de `components/ui.tsx`.
+    6. **Cierre de cada tanda**, con tres revisiones en paralelo: `revisor-pr`, `ux-heuristics` con `revisor-visual` y una nueva `/impeccable critique` con sus dos sub-agentes. Se informa la tendencia del puntaje, y los hallazgos van a Gabriel antes de arreglarlos; los arreglos forman la tanda siguiente.
+    7. **Push de la rama al cerrar cada tanda**, con el OK de Gabriel. El PR contra `staging` se abre al cerrar el rediseño.
   - **Cierre de cada PR estético:** una evaluación con la skill `ux-heuristics` sobre las pantallas que tocó el PR, con capturas a 390 y 1440 px. Sus hallazgos llevan severidad y se le presentan a Gabriel junto con los de la revisión independiente, antes de arreglarlos.
 - **Delegación por modelo:** la sesión principal (Opus) coordina con un contexto chico, y los agentes de `.claude/agents/` hacen el trabajo voluminoso. Se delega cuando el trabajo o su salida es grande frente al brief; un arreglo de pocas líneas se hace en la sesión principal.
   - **Queda en Opus:** spec y plan de todos los módulos (con el brainstorming con Gabriel), cambios de modelo y de schema, control del diff de cada tarea, integración, dirección visual con `/impeccable`, interpretación de `ux-heuristics` y decisión sobre los hallazgos.

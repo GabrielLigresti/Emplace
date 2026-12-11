@@ -14,6 +14,7 @@ erDiagram
     BENEFICIO ||--o{ BENEFICIO_APLICADO : aplicado_en
     SUCURSAL ||--|| CONFIGURACION_APERTURA : parametriza
     SUCURSAL ||--o{ PRONOSTICO : proyecta
+    FRANJA_SERVICIO ||--o{ PRONOSTICO : proyectada_en
     PRONOSTICO ||--o{ DEMANDA_ITEM : detalla
     ITEM_MENU ||--o{ DEMANDA_ITEM : estimado_en
     SUCURSAL ||--o{ PLANIFICACION_TURNOS : planifica
@@ -23,6 +24,7 @@ erDiagram
     PRONOSTICO |o--o{ ALERTA : genera
     EXISTENCIA |o--o{ ALERTA : dispara
     ITEM_MENU |o--o{ ALERTA : dispara
+    FRANJA_SERVICIO |o--o{ ALERTA : afecta
 
     PROGRAMA_FIDELIDAD {
         uuid id PK
@@ -80,7 +82,6 @@ erDiagram
     }
     CONFIGURACION_APERTURA {
         uuid sucursal_id PK, FK
-        int semanas_historico_minimo "default 8"
         numeric cubiertos_por_mozo
         numeric platos_por_cocinero_hora
     }
@@ -96,13 +97,16 @@ erDiagram
         uuid id PK
         uuid sucursal_id FK
         date fecha_servicio
-        FranjaServicio franja "ALMUERZO | CENA"
+        uuid franja_id FK
+        int cubiertos_reservados
         int cubiertos_estimados
         int limite_inferior
         int limite_superior
+        int cubiertos_personal "percentil 70, para la dotacion"
+        numeric desvio "para el margen de stock"
         numeric ingreso_estimado
-        numeric error_mape
-        MetodoPronostico metodo "PROMEDIO_MOVIL_PONDERADO | NAIVE_ESTACIONAL | REGRESION_ESTACIONAL"
+        numeric error_semanal "null si el historial no alcanza para medirlo"
+        MetodoPronostico metodo "RESERVAS_Y_PATRON; los otros tres, solo en pronosticos anteriores"
         timestamptz generado_en
     }
     DEMANDA_ITEM {
@@ -121,7 +125,7 @@ erDiagram
         Severidad severidad "INFO | ADVERTENCIA | CRITICA"
         text descripcion
         date fecha_servicio "null si no aplica al tipo"
-        FranjaServicio franja "ALMUERZO | CENA; null si no aplica al tipo"
+        uuid franja_id FK "null si no aplica al tipo"
         Arquetipo arquetipo "solo FALTANTE_PERSONAL"
         int cantidad "null si no aplica al tipo"
         timestamptz creada_en
@@ -131,6 +135,9 @@ erDiagram
         uuid id PK
     }
     SUCURSAL {
+        uuid id PK
+    }
+    FRANJA_SERVICIO {
         uuid id PK
     }
     COMENSAL {

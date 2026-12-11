@@ -13,13 +13,15 @@ jest.mock('../repositories/metrica.repository', () => ({
     costosDePlatos: jest.fn().mockResolvedValue(new Map()),
     mermaPorMotivo: jest.fn().mockResolvedValue([]),
     datosDeOcupacion: jest.fn().mockResolvedValue([]),
+    diasCierreDe: jest.fn().mockResolvedValue([]),
   },
 }));
 jest.mock('../repositories/apertura.repository', () => ({
   aperturaRepository: {
     obtenerConfiguracion: jest.fn().mockResolvedValue(null),
     pronosticosDeSemana: jest.fn().mockResolvedValue([]),
-    historial: jest.fn(),
+    contextoPronostico: jest.fn(),
+    contarReservasNuevas: jest.fn(),
   },
 }));
 
@@ -43,7 +45,11 @@ describe('/api/metricas', () => {
       .set('Cookie', cookieConPermisos(['metrica.ver']))
       .expect(200);
     expect(res.body.alcance.sucursales).toHaveLength(1);
-    expect(res.body.ventas).toEqual({ total: 0, porDia: [] });
+    expect(res.body.ventas).toEqual({ porDia: [], porDiaAnterior: [] });
+    expect(res.body.resumen.anterior).toBeNull();
+    expect(res.body.resumen.actual.diasConVentas).toBe(0);
+    expect(res.body.porSucursal).toBeNull();
+    expect(res.body.periodoAnterior.hasta < res.body.periodo.desde).toBe(true);
   });
 
   it('un período invertido responde 400', async () => {

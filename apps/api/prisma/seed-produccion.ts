@@ -1,10 +1,14 @@
 // Seed final de producción: 6 restaurantes de 2 sucursales, su personal, 1.000 comensales y
 // 6 meses de operativa coherente (reservas, pedidos, pagos, stock, fidelización, turnos y alertas),
-// más unas pocas reservas pendientes a futuro. Todo sale de una semilla fija: con la misma `hoy`,
-// los datos generados quedan idénticos (misma huella).
+// más las reservas pendientes de los próximos 30 días. Todo sale de una semilla fija: con la misma
+// `hoy`, los datos generados quedan idénticos (misma huella).
 //
-//   npm run db:seed:produccion -w @pgim/api -- [--hoy=AAAA-MM-DD] [--vaciar --confirmar]
+//   npm run db:seed:produccion -w @pgim/api -- [--hoy=AAAA-MM-DD] [--semilla=N] [--anticipacion=F]
+//     [--vaciar --confirmar]
 //
+// --semilla cambia la semilla de los datos y --anticipacion multiplica los días de la curva con
+// que se toman las reservas (0.5 = la mitad de anticipación, 2 = el doble); sirven para medir.
+
 // Sobre una base con datos aborta sin escribir; con --vaciar --confirmar la vacía primero.
 import { createHash } from 'node:crypto';
 import {
@@ -14,6 +18,11 @@ import {
   type RectanguloMesa,
 } from '@pgim/shared';
 import { prisma } from '../src/lib/prisma';
+import { aperturaRepository } from '../src/repositories/apertura.repository';
+import { guardarPronosticos } from '../src/repositories/planificacion.repository';
+import { fotoA } from '../src/domain/pronostico/error-semanal';
+import { pronosticarPorReservas } from '../src/domain/pronostico/por-reservas';
+import { lunesDeSemana } from '../src/domain/pronostico/pronostico';
 import { aperturaService } from '../src/services/apertura/apertura.service';
 import { hashPassword } from '../src/lib/password';
 import type { Prisma } from '../src/generated/prisma/client';
@@ -37,6 +46,12 @@ import type { ComensalGenerado, EmpleadoGenerado } from '../src/seed-produccion/
 import { crearEscalonesCarta, type Escalon } from '../src/seed-produccion/precios';
 import { diasDelHistorial, fechaAMs, instanteBA, sumarDias } from '../src/seed-produccion/reloj';
 import { generarReservasFuturas } from '../src/seed-produccion/futuro';
+import {
+  escalarCurva,
+  semillasDeAnticipacion,
+  type CurvaTabulada,
+} from '../src/seed-produccion/anticipacion';
+import { CURVA_GENERICA } from '../src/domain/pronostico/parametros';
 import {
   generarStock,
   type ComponenteConCosto,
@@ -82,16 +97,16 @@ const FACTOR_COBRADO = 0.985;
 const DIAS_PESO_FINAL = 28;
 
 // Semilla fija: con la misma `hoy`, todas las corridas generan los mismos datos.
-const SEMILLA = 20261127;
+const SEMILLA_POR_DEFECTO = 20261127;
 const PASSWORD = 'demo1234';
 const COMENSALES = 1000;
 const SEMANAS_DE_TURNOS = 26;
 const TAMANO_LOTE = 2000;
 
 // Mismas franjas y carta que la seed de deploy (copiadas: ese archivo corre al importarse).
-const HORARIOS = [
-  { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-  { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
+const FRANJAS = [
+  { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+  { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
 ] as const;
 const CARTA = { nombre: 'Carta principal', descripcion: 'La carta de todo el año.' };
 
@@ -132,14 +147,37 @@ function fechaDeHoyBA(): string {
   return new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 }
 
-function leerArgumentos(): { hoy: string; vaciar: boolean; confirmar: boolean } {
+function leerArgumentos(): {
+  hoy: string;
+  semilla: number;
+  anticipacion: number;
+  vaciar: boolean;
+  confirmar: boolean;
+} {
   const args = process.argv.slice(2);
-  const hoyArg = args.find((a) => a.startsWith('--hoy='))?.slice('--hoy='.length);
+  const valorDe = (nombre: string): string | undefined =>
+    args.find((a) => a.startsWith(`--${nombre}=`))?.slice(nombre.length + 3);
+  const hoyArg = valorDe('hoy');
   if (hoyArg !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(hoyArg)) {
     throw new Error(`--hoy tiene que ser AAAA-MM-DD (llegó "${hoyArg}")`);
   }
+  const semillaArg = valorDe('semilla');
+  if (semillaArg !== undefined && !/^\d{1,10}$/.test(semillaArg)) {
+    throw new Error(`--semilla tiene que ser un entero positivo (llegó "${semillaArg}")`);
+  }
+  const anticipacionArg = valorDe('anticipacion');
+  if (
+    anticipacionArg !== undefined &&
+    !(/^\d+(\.\d+)?$/.test(anticipacionArg) && Number(anticipacionArg) > 0)
+  ) {
+    throw new Error(
+      `--anticipacion tiene que ser un número mayor que 0 (llegó "${anticipacionArg}")`,
+    );
+  }
   return {
     hoy: hoyArg ?? fechaDeHoyBA(),
+    semilla: semillaArg === undefined ? SEMILLA_POR_DEFECTO : Number(semillaArg),
+    anticipacion: anticipacionArg === undefined ? 1 : Number(anticipacionArg),
     vaciar: args.includes('--vaciar'),
     confirmar: args.includes('--confirmar'),
   };
@@ -298,7 +336,8 @@ function armarRestaurante(
         numero: i + 1,
         capacidad,
       })),
-      horarios: HORARIOS.map((h) => ({ ...h })),
+      horarios: (s.franjas ?? FRANJAS).map((h, orden) => ({ id: uuidDesde(azar), orden, ...h })),
+      diasCierre: s.diasCierre ?? [],
       platos: platos.map((p) => ({
         id: p.id,
         categoria: p.seed.categoria,
@@ -412,6 +451,8 @@ function generar(
   comensales: ComensalGenerado[],
   hoy: string,
   dias: string[],
+  semilla: number,
+  curva: CurvaTabulada,
 ): Generado {
   const sucursales = restaurantes.flatMap((r) => r.sucursales);
   const { filas, cuentasCerradas } = generarOperativa(
@@ -419,6 +460,8 @@ function generar(
     sucursales.map((s) => s.estructura),
     comensales,
     dias,
+    // Azar propio para `creadaEn` y `canceladaEn`: el resto de los datos no se mueve.
+    { curva, azarAnticipacion: crearAzar(semillasDeAnticipacion(semilla).historial) },
   );
   console.log(
     `  operativa: ${filas.reserva.length} reservas, ${filas.pedido.length} pedidos, ${filas.pago.length} pagos`,
@@ -450,8 +493,6 @@ function generar(
   const turnos: Generado['turnos'] = { planificaciones: [], turnos: [], alertas: [] };
   const semanas = lunesDeTurnos(hoy, SEMANAS_DE_TURNOS);
   const lunesActual = semanas[semanas.length - 1]!;
-  const ocupados = new Set<string>();
-  const futuras: Prisma.ReservaCreateManyInput[] = [];
 
   for (const r of restaurantes) {
     // Stock por sucursal.
@@ -497,6 +538,7 @@ function generar(
         escasos: escasos.get(s.id)!,
         mermas,
         nombresPlato,
+        diasCierre: s.estructura.diasCierre ?? [],
       });
       for (const m of salida.movimientos) stock.movimientos.push(m);
       for (const t of salida.tandas) stock.tandas.push(t);
@@ -550,8 +592,8 @@ function generar(
       // semana anterior.
       for (let f2 = hoy; f2 < sumarDias(lunesActual, 7); f2 = sumarDias(f2, 1)) {
         for (const h of s.estructura.horarios) {
-          const previo = cubiertos.get(`${sumarDias(f2, -7)}|${h.franja}`);
-          if (previo !== undefined) cubiertos.set(`${f2}|${h.franja}`, previo);
+          const previo = cubiertos.get(`${sumarDias(f2, -7)}|${h.id}`);
+          if (previo !== undefined) cubiertos.set(`${f2}|${h.id}`, previo);
         }
       }
       const t = generarTurnos(azar, {
@@ -598,10 +640,14 @@ function generar(
     }
   }
 
-  // Reservas a futuro: un único registro de ocupados para las 12 sucursales.
-  for (const s of sucursales) {
-    futuras.push(...generarReservasFuturas(azar, s.estructura, comensales, hoy, ocupados));
-  }
+  // Reservas a futuro: salen del mismo generador, con su propio azar, para los 12 salones juntos.
+  const futuras = generarReservasFuturas(
+    semilla,
+    sucursales.map((s) => s.estructura),
+    comensales,
+    hoy,
+    curva,
+  );
 
   return { filas, futuras, stock, costoVigente, fidelizacion, turnos };
 }
@@ -620,6 +666,7 @@ function filasVerificables(
     comensalId: r.comensalId,
     inicio: r.inicio as Date,
     estado: r.estado as string,
+    creadaEn: r.creadaEn as Date,
   }));
   const pedidos = filas.pedido.map((p) => ({
     id: p.id!,
@@ -802,9 +849,8 @@ async function cargar(
           direccion: sede.direccion,
           barrio: sede.barrio,
           fotoUrl: `/fotos-deploy/sucursales/${sede.foto}`,
-          horarioApertura: hora('12:00'),
-          horarioCierre: hora('00:00'),
           toleranciaNoShowMin: 15,
+          diasCierre: s.estructura.diasCierre ?? [],
           menuActivoId: r.menuId,
           activa: true,
         };
@@ -812,13 +858,15 @@ async function cargar(
     ),
   });
   const todas = restaurantes.flatMap((r) => r.sucursales);
-  await tx.horarioServicio.createMany({
+  await tx.franjaServicio.createMany({
     data: todas.flatMap((s) =>
-      HORARIOS.map((h) => ({
+      s.estructura.horarios.map((h) => ({
+        id: h.id,
         sucursalId: s.id,
-        franja: h.franja,
+        nombre: h.nombre,
         horaInicio: hora(h.horaInicio),
         horaFin: hora(h.horaFin),
+        orden: h.orden,
       })),
     ),
   });
@@ -1018,8 +1066,33 @@ async function resumen(): Promise<[string, number][]> {
 
 const segundos = (desde: number): string => `${((Date.now() - desde) / 1000).toFixed(1)} s`;
 
+// Pronóstico de la semana en curso con lo que se sabía el domingo anterior a las 12:00, sin error
+// semanal: es lo que la pantalla compara después con lo atendido («se preveían»). Va aparte de la
+// planificación, que ya está confirmada con los turnos generados.
+async function pronosticarSemanaEnCurso(
+  restauranteId: string,
+  sucursalId: string,
+  ahora: Date,
+): Promise<void> {
+  const lunes = lunesDeSemana(ahora);
+  const corte = instanteBA(sumarDias(lunes, -1), '12:00');
+  const c = await aperturaRepository.contextoPronostico(restauranteId, sucursalId, ahora);
+  const fechas = Array.from({ length: 7 }, (_, i) => sumarDias(lunes, i));
+  const filas = pronosticarPorReservas(
+    {
+      ...c,
+      reservas: fotoA(c.reservas, corte),
+      reservasRestaurante: fotoA(c.reservasRestaurante, corte),
+      hermana: c.hermana ? { ...c.hermana, reservas: fotoA(c.hermana.reservas, corte) } : null,
+    },
+    fechas,
+    corte,
+  );
+  await prisma.$transaction((tx) => guardarPronosticos(tx, sucursalId, filas, null));
+}
+
 async function main(): Promise<void> {
-  const { hoy, vaciar, confirmar } = leerArgumentos();
+  const { hoy, semilla, anticipacion, vaciar, confirmar } = leerArgumentos();
   const hayDatos = (await prisma.usuario.count()) > 0 || (await prisma.restaurante.count()) > 0;
   if (hayDatos && !(vaciar && confirmar)) {
     console.error(
@@ -1030,9 +1103,11 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log(`Seed de producción (hoy = ${hoy}, semilla ${SEMILLA})`);
+  console.log(
+    `Seed de producción (hoy = ${hoy}, semilla ${semilla}, anticipación x${anticipacion})`,
+  );
   const inicioGeneracion = Date.now();
-  const azar = crearAzar(SEMILLA);
+  const azar = crearAzar(semilla);
   const dias = diasDelHistorial(hoy);
   const passwordHash = await hashPassword(PASSWORD);
 
@@ -1050,7 +1125,8 @@ async function main(): Promise<void> {
   const comensales = armarComensales(azar, COMENSALES, NOMBRES_ARGENTINOS);
   const restaurantes = RESTAURANTES.map((r, i) => armarRestaurante(azar, r, plantel[i]!, hoy));
 
-  const g = generar(azar, restaurantes, comensales, hoy, dias);
+  const curva = escalarCurva(CURVA_GENERICA, anticipacion);
+  const g = generar(azar, restaurantes, comensales, hoy, dias, semilla, curva);
   const tiempoGeneracion = segundos(inicioGeneracion);
   console.log(
     `  stock: ${g.stock.movimientos.length} movimientos, ${g.stock.tandas.length} tandas; ` +
@@ -1096,6 +1172,7 @@ async function main(): Promise<void> {
         ahora,
       );
       if (asistente.pronosticos.length === 0 || !asistente.planificacion) sinPronostico++;
+      await pronosticarSemanaEnCurso(r.id, s.id, ahora);
     }
   }
   if (sinPronostico > 0) {

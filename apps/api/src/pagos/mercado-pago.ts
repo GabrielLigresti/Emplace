@@ -1,7 +1,7 @@
 import type { ConsultaCobro, MetodoPago, PasarelaPago } from './pasarela';
 
 // Checkout Pro de Mercado Pago por su API REST. Los datos de la tarjeta nunca
-// pasan por PGIM: el comensal paga en la página de Mercado Pago y vuelve a
+// pasan por Emplace: el comensal paga en la página de Mercado Pago y vuelve a
 // "Mi mesa" por las back_urls.
 
 const API = 'https://api.mercadopago.com';

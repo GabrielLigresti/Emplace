@@ -17,13 +17,8 @@ skinparam activity {
 
 start
 :Gerente: abre el asistente de apertura;
-if (¿Hay al menos 8 semanas de historial?) then (No)
-  :Sistema: muestra el progreso de datos;
-  stop
-else (Sí)
-endif
 :Sistema: pronostica cubiertos y platos por franja
-con 3 métodos y elige el de menor error;
+con las reservas tomadas y el historial;
 :Sistema: verifica stock y capacidad de mesas;
 if (¿Hay faltantes previstos?) then (Sí)
   :Sistema: genera alertas;
@@ -37,8 +32,17 @@ repeat
   else (No)
   endif
   :Gerente: revisa la planificación;
+  if (¿Asigna un empleado libre a un faltante?) then (Sí)
+    :Sistema: suma el turno y actualiza el faltante;
+  else (No)
+  endif
 repeat while (¿Regenera con otros parámetros?) is (Sí) not (No)
 :Gerente: confirma la planificación;
 :Sistema: publica los turnos al staff;
+if (¿Aparece un faltante después de confirmar?) then (Sí)
+  :Gerente: asigna un empleado libre;
+  :Sistema: publica el turno nuevo al staff;
+else (No)
+endif
 stop
 @enduml

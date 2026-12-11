@@ -13,9 +13,18 @@ export interface Referencia {
 
 // Horas "HH:mm". Un fin de 00:00 se lee como 24:00 (medianoche), así que
 // "12:00 a 00:00" es válido y "inicio < fin" alcanza como regla.
-export const horaSchema = z
-  .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora inválida: usá el formato HH:mm');
+const FORMATO_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// Un solo mensaje por hora: vacía o con un formato que no corresponde.
+export const horaSchema = z.string().superRefine((hora, ctx) => {
+  if (FORMATO_HORA.test(hora)) return;
+  ctx.addIssue({
+    code: 'custom',
+    message: hora === '' ? 'Ingresá la hora' : 'Ingresá una hora válida, por ejemplo 21:30',
+  });
+});
+
+export const esHoraValida = (hora: string) => horaSchema.safeParse(hora).success;
 
 export function minutosInicio(hora: string): number {
   const [h, m] = hora.split(':').map(Number) as [number, number];

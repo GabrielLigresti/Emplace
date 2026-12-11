@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fechaSchema, type Referencia } from './comun';
 import type { MotivoMerma } from './stock';
-import type { Franja } from './sucursal';
+import type { DiaSemana, FranjaRef } from './sucursal';
 
 // Consulta de métricas (CU-19). Las fechas son AAAA-MM-DD de Argentina.
 
@@ -52,33 +52,72 @@ export function resolverPeriodo(
   return { desde, hasta };
 }
 
+// Período del mismo largo inmediatamente anterior: de `desde − N` a `desde − 1`.
+export function periodoAnterior(desde: string, hasta: string): { desde: string; hasta: string } {
+  const dias = diasEntre(desde, hasta) + 1;
+  return { desde: sumarDiasFecha(desde, -dias), hasta: sumarDiasFecha(desde, -1) };
+}
+
+export interface VentaDia {
+  fecha: string;
+  monto: number;
+}
+
+export interface PlatoVendido {
+  itemMenuId: string;
+  nombre: string;
+  // Categoría del plato en la carta; null si no tiene.
+  categoria: Referencia | null;
+  unidades: number;
+  precioPromedio: number;
+  costo: number | null;
+  margenUnitario: number | null;
+  margenTotal: number | null;
+}
+
+export interface ResumenPeriodo {
+  ventas: number;
+  // Margen de los platos con costo; null si ningún plato vendido tiene costo.
+  margen: number | null;
+  platosSinCosto: number;
+  // Días distintos del período con pagos aprobados.
+  diasConVentas: number;
+  merma: number;
+  ocupacion: {
+    porcentaje: number | null;
+    porFranja: { franja: FranjaRef; porcentaje: number | null }[];
+  };
+}
+
 export interface Metricas {
   periodo: { desde: string; hasta: string };
+  periodoAnterior: { desde: string; hasta: string };
   // Sucursales que el usuario puede elegir, y cómo se llama el total (null con una sola).
   alcance: {
     sucursales: Referencia[];
     etiquetaTotal: 'Todas las sucursales' | 'Mis sucursales' | null;
   };
-  ventas: { total: number; porDia: { fecha: string; monto: number }[] };
-  platosMasPedidos: { itemMenuId: string; nombre: string; unidades: number }[];
-  margenPorPlato: {
-    itemMenuId: string;
-    nombre: string;
-    unidades: number;
-    precioPromedio: number;
-    costo: number | null;
-    margenUnitario: number | null;
-    margenTotal: number | null;
-  }[];
-  merma: { total: number; porMotivo: { motivo: MotivoMerma; valor: number }[] };
-  ocupacion: {
-    porcentaje: number | null;
-    porFranja: { franja: Franja; porcentaje: number | null }[];
-  };
+  // `anterior` es null si el período anterior no tuvo pagos aprobados.
+  resumen: { actual: ResumenPeriodo; anterior: ResumenPeriodo | null };
+  ventas: { porDia: VentaDia[]; porDiaAnterior: VentaDia[] };
+  // Días de la semana en que cierra la selección: los de la sucursal elegida, o
+  // los que cierran todas las del alcance. El período anterior usa los mismos.
+  diasCierre: DiaSemana[];
+  // Solo sin sucursalId y con 2 o más sucursales en el alcance; si no, null.
+  porSucursal:
+    | {
+        sucursal: Referencia;
+        actual: ResumenPeriodo;
+        anterior: ResumenPeriodo | null;
+        porDia: VentaDia[];
+        diasCierre: DiaSemana[];
+      }[]
+    | null;
+  platos: PlatoVendido[];
+  merma: { porMotivo: { motivo: MotivoMerma; valor: number }[] };
   proyeccion: {
     total: number;
     semanaDesde: string;
-    excluidas: { sucursal: string; semanas: number; minimo: number }[];
     sinPronostico: string[];
   };
 }

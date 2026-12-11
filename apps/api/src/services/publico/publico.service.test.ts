@@ -49,6 +49,7 @@ function sucursal(
     nombre: 'Centro',
     direccion: 'Calle 1',
     barrio: 'SAN_NICOLAS',
+    diasCierre: ['LUNES'],
     restaurante: { id: 'r', nombre: 'Demo' },
     menuActivo: {
       nombre: 'Carta',
@@ -106,6 +107,12 @@ const recetaConQueso = {
 };
 
 describe('publicoService: menú y plato', () => {
+  it('expone los días de cierre de la sucursal para que el comensal sepa cuándo no abre', async () => {
+    const { sucursal: publica } = await servicio(sucursal()).obtenerMenu('centro');
+
+    expect(publica.diasCierre).toEqual(['LUNES']);
+  });
+
   it('muestra solo los platos activos, disponibles y con receta si la categoría la exige', async () => {
     const { menu } = await servicio(sucursal()).obtenerMenu('centro');
 
@@ -232,7 +239,7 @@ function buscador(platosPorSucursal: Record<string, string[] | null>) {
     if (id === 'cerrada') throw new AppError(404, 'La sucursal no existe');
     const nombres = platosPorSucursal[id];
     return {
-      sucursal: { ...CENTRO, restaurante: { id: 'r', nombre: 'R' } },
+      sucursal: { ...CENTRO, diasCierre: [], restaurante: { id: 'r', nombre: 'R' } },
       menu: nombres ? { nombre: 'Carta', descripcion: null } : null,
       platos: (nombres ?? []).map((nombre) => ({
         plato: { id: nombre, nombre } as never,

@@ -13,8 +13,8 @@ import {
 
 const HOY = '2026-11-27';
 const HORARIOS = [
-  { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-  { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
+  { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '16:00' },
+  { id: 'f-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
 ] as const;
 
 // 26 lunes seguidos, el último dentro del historial.
@@ -40,13 +40,13 @@ function cubiertos(azar: ReturnType<typeof crearAzar>): Map<string, number> {
   for (const fecha of diasDelHistorial(HOY)) {
     const dia = new Date(fechaAMs(fecha)).getUTCDay();
     const fuerte = dia === 5 || dia === 6 ? 2 : 1;
-    mapa.set(claveDiaFranja(fecha, 'ALMUERZO'), azar.entero(6, 14) * (dia === 0 ? 2 : 1));
-    mapa.set(claveDiaFranja(fecha, 'CENA'), azar.entero(10, 24) * fuerte);
+    mapa.set(claveDiaFranja(fecha, 'f-almuerzo'), azar.entero(6, 14) * (dia === 0 ? 2 : 1));
+    mapa.set(claveDiaFranja(fecha, 'f-cena'), azar.entero(10, 24) * fuerte);
   }
   // De hoy al domingo de la semana en curso el orquestador copia los cubiertos del mismo día de
   // la semana anterior (no hay historial de esos días).
   for (let f = HOY; f < sumarDias(SEMANAS[SEMANAS.length - 1]!, 7); f = sumarDias(f, 1)) {
-    for (const franja of ['ALMUERZO', 'CENA'] as const) {
+    for (const franja of ['f-almuerzo', 'f-cena']) {
       const previo = mapa.get(claveDiaFranja(sumarDias(f, -7), franja));
       if (previo !== undefined) mapa.set(claveDiaFranja(f, franja), previo);
     }
@@ -83,7 +83,7 @@ describe('generarTurnos', () => {
     const azar = crearAzar(3);
     const e = entrada(azar);
     const { turnos, planificaciones } = generarTurnos(azar, e);
-    const horas = new Map(e.horarios.map((h) => [h.franja, horasDeFranja(h)]));
+    const horas = new Map(e.horarios.map((h) => [h.id, horasDeFranja(h)]));
     const vistos = new Set<string>();
     const porSemana = new Map<string, number>();
     const lunesDe = new Map(
@@ -91,11 +91,11 @@ describe('generarTurnos', () => {
     );
     for (const t of turnos) {
       const fecha = (t.fecha as Date).toISOString().slice(0, 10);
-      const clave = `${t.empleadoId}|${fecha}|${t.franja}`;
+      const clave = `${t.empleadoId}|${fecha}|${t.franjaId}`;
       expect(vistos.has(clave)).toBe(false);
       vistos.add(clave);
       const semana = `${t.empleadoId}|${lunesDe.get(t.planificacionId)}`;
-      porSemana.set(semana, (porSemana.get(semana) ?? 0) + horas.get(t.franja)!);
+      porSemana.set(semana, (porSemana.get(semana) ?? 0) + horas.get(t.franjaId)!);
     }
     expect(turnos.length).toBeGreaterThan(0);
     for (const h of porSemana.values()) expect(h).toBeLessThanOrEqual(HORAS_SEMANALES_MAX);
@@ -115,11 +115,51 @@ describe('generarTurnos', () => {
     );
     const vistos = new Set<string>();
     for (const t of [...a.turnos, ...b.turnos]) {
-      const clave = `${t.empleadoId}|${(t.fecha as Date).toISOString()}|${t.franja}`;
+      const clave = `${t.empleadoId}|${(t.fecha as Date).toISOString()}|${t.franjaId}`;
       expect(vistos.has(clave)).toBe(false);
       vistos.add(clave);
     }
     for (const h of uso.horas.values()) expect(h).toBeLessThanOrEqual(HORAS_SEMANALES_MAX);
+  });
+
+  it('con ids de franja distintos por sucursal, nadie repite fecha con horarios superpuestos', () => {
+    const azar = crearAzar(6);
+    // Un solo mozo compartido y cenas de 20:00 a 00:00 en las dos sucursales.
+    const compartido = plantel(azar, 1, 0);
+    const otros = [
+      { id: 'g-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '16:00' },
+      { id: 'g-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
+    ] as const;
+    const cubiertosOtra = new Map<string, number>();
+    for (const [k, v] of cubiertos(azar)) {
+      const [fecha, franja] = k.split('|') as [string, string];
+      cubiertosOtra.set(claveDiaFranja(fecha, franja === 'f-cena' ? 'g-cena' : 'g-almuerzo'), v);
+    }
+    const uso = crearUsoEmpleados();
+    const a = generarTurnos(azar, entrada(azar, { empleados: compartido, uso }));
+    const b = generarTurnos(
+      azar,
+      entrada(azar, {
+        empleados: compartido,
+        uso,
+        horarios: [...otros],
+        cubiertosPorDiaFranja: cubiertosOtra,
+      }),
+    );
+    expect(a.turnos.length).toBeGreaterThan(0);
+    expect(b.turnos.length).toBeGreaterThan(0);
+    const franjas = new Map<string, string>([
+      ['f-almuerzo', 'almuerzo'],
+      ['f-cena', 'cena'],
+      ['g-almuerzo', 'almuerzo'],
+      ['g-cena', 'cena'],
+    ]);
+    const vistos = new Set<string>();
+    for (const t of [...a.turnos, ...b.turnos]) {
+      const clave = `${t.empleadoId}|${(t.fecha as Date).toISOString()}|${franjas.get(t.franjaId as string)}`;
+      expect(vistos.has(clave)).toBe(false);
+      vistos.add(clave);
+    }
   });
 
   it('pone más mozos donde hay más cubiertos', () => {
@@ -130,7 +170,7 @@ describe('generarTurnos', () => {
     const porSlot = new Map<string, number>();
     for (const t of turnos) {
       if (!mozos.has(t.empleadoId)) continue;
-      const clave = claveDiaFranja((t.fecha as Date).toISOString().slice(0, 10), t.franja);
+      const clave = claveDiaFranja((t.fecha as Date).toISOString().slice(0, 10), t.franjaId);
       porSlot.set(clave, (porSlot.get(clave) ?? 0) + 1);
     }
     const prom = (filtro: (c: number) => boolean): number => {
@@ -237,8 +277,8 @@ describe('cubiertosPorDiaFranja', () => {
       ],
       sucursal,
     );
-    expect(mapa.get('2026-11-20|ALMUERZO')).toBe(5);
-    expect(mapa.get('2026-11-20|CENA')).toBe(6);
+    expect(mapa.get('2026-11-20|f-almuerzo')).toBe(5);
+    expect(mapa.get('2026-11-20|f-cena')).toBe(6);
     expect(mapa.size).toBe(2);
   });
 });

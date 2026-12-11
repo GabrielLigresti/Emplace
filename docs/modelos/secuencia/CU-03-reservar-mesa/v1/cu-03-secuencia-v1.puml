@@ -42,7 +42,7 @@ C -> V : Elige la sucursal, la fecha\ny la cantidad de personas
 activate V
 V -> RC : obtenerFranjasDisponibles(sucursalId, fecha, personas)
 activate RC
-note over S #D5E8D4 : por cada franja de 1 h dentro del horario de la sucursal
+note over S #D5E8D4 : si la sucursal abre ese día (abreEl), por cada franja de 1 h\ndentro del horario de sus franjas de servicio
 RC -> S : buscarMesaDisponible(inicio, personas)
 activate S
 S -> M : estaDisponible(inicio)
@@ -54,7 +54,7 @@ deactivate S
 RC --> V : franjas con mesas disponibles
 deactivate RC
 V --> C : Muestra las franjas disponibles
-note right of V : E1. Sin franjas disponibles: lo informa\ny vuelve a pedir sucursal, fecha y personas
+note right of V : E1. Sin franjas disponibles (o la sucursal cierra ese día):\nlo informa y vuelve a pedir sucursal, fecha y personas
 
 C -> V : Elige una franja
 V -> RC : obtenerMapa(sucursalId, inicio)

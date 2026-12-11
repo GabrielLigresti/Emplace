@@ -1,17 +1,24 @@
 // Operativa diaria de la seed de producción: reservas, cuentas, pedidos, pagos, comprobantes y
 // alertas de inasistencia. Es una función pura: el azar, la estructura y los días llegan por
 // parámetro y devuelve filas listas para `createMany`.
+import { abreEl, minutosFin, minutosInicio } from '@pgim/shared';
 import { formatearComprobante } from '../domain/pago/pago';
 import { DURACION_FRANJA_MIN } from '../domain/reserva/reserva';
 import type { Prisma } from '../generated/prisma/client';
 import { horaArgentina } from '../lib/hora';
-import { uuidDesde, type Azar } from './azar';
+import { ANTICIPACION_MINIMA_MS, sortearAnticipacion, type CurvaTabulada } from './anticipacion';
+import { crearAzar, uuidDesde, type Azar } from './azar';
 import type { ComensalGenerado } from './personas';
 import { precioEnFecha } from './precios';
 import { FERIADOS_2026, fechaAMs } from './reloj';
 import type { CuentaCerrada, EstructuraSucursal, Filas } from './tipos';
 
 const MIN = 60_000;
+const DIA_MS = 86_400_000;
+// Tendencia de la demanda al final del historial (la del último día de `armarTurnos`).
+export const TENDENCIA_FINAL = 1.07;
+// Semilla del azar de anticipación cuando quien llama no pasa uno.
+const SEMILLA_ANTICIPACION = 0x41c10a5e;
 const DIAS_SEMESTRE = 182;
 const TOLERANCIA_NO_SHOW_MIN = 15;
 
@@ -66,7 +73,7 @@ const OBSERVACIONES = [
 ];
 
 type Plato = EstructuraSucursal['platos'][number];
-type Franja = 'ALMUERZO' | 'CENA';
+type Franja = EstructuraSucursal['horarios'][number];
 type Par = [Plato, number];
 
 interface Turno {
@@ -119,11 +126,13 @@ function elegirAbiertas(azar: Azar, creadas: number[], fraccionResuelta: number)
   return new Set(claves.slice(0, abiertas).map((c) => c.i));
 }
 
+// Horas en punto en que empieza una reserva de 1 h dentro del servicio (como `iniciosDelDia`).
 function horasDe(horario: { horaInicio: string; horaFin: string }): number[] {
-  const ini = Number(horario.horaInicio.split(':')[0]);
-  let fin = Number(horario.horaFin.split(':')[0]);
-  if (fin <= ini) fin = 24;
-  return Array.from({ length: fin - ini }, (_, i) => ini + i);
+  const ini = Math.ceil(minutosInicio(horario.horaInicio) / 60);
+  const fin = minutosFin(horario.horaFin) / 60;
+  const horas: number[] = [];
+  for (let h = ini; h + 1 <= fin; h++) horas.push(h);
+  return horas;
 }
 
 function armarPools(platos: Plato[]): Pools {
@@ -144,19 +153,30 @@ function armarPools(platos: Plato[]): Pools {
 
 // --- Etapa 1: turnos de mesa -----------------------------------------------------------------
 
-function armarTurnos(azar: Azar, sucursales: EstructuraSucursal[], dias: string[]): Turno[] {
+function armarTurnos(
+  azar: Azar,
+  sucursales: EstructuraSucursal[],
+  dias: string[],
+  tendenciaFija?: number,
+): Turno[] {
   const turnos: Turno[] = [];
   sucursales.forEach((s, suc) => {
-    const horasPorFranja = new Map<Franja, number[]>(s.horarios.map((h) => [h.franja, horasDe(h)]));
-    const franjas = [...horasPorFranja.keys()];
+    const horasPorFranja = new Map<string, number[]>(s.horarios.map((h) => [h.id, horasDe(h)]));
+    // La demanda se reparte entre la cena y los otros servicios (almuerzo, merienda…).
+    const cena = s.horarios.find((h) => h.nombre === 'Cena') ?? s.horarios[s.horarios.length - 1]!;
+    const otros = s.horarios.filter((h) => h !== cena);
+    const almuerzo = otros[0] ?? cena;
     const capacidadMaxima = Math.max(...s.mesas.map((m) => m.capacidad));
     const base = s.grande ? BASE_GRANDE : BASE_CHICA;
     const pCenaBase = DE_MEDIODIA.has(s.restaurante) ? 0.4 : 0.62;
 
     dias.forEach((fecha, i) => {
+      // Los días de cierre de la sucursal no tienen turnos.
+      if (!abreEl(s.diasCierre ?? [], fecha)) return;
       const dia = new Date(fechaAMs(fecha)).getUTCDay();
       // Los últimos meses un poco más altos que los primeros (media 1).
-      const tendencia = 0.93 + 0.14 * (dias.length > 1 ? i / (dias.length - 1) : 0.5);
+      const tendencia =
+        tendenciaFija ?? 0.93 + 0.14 * (dias.length > 1 ? i / (dias.length - 1) : 0.5);
       const feriado = FERIADOS_2026.has(fecha) ? 1.25 : 1;
       const lluvia = azar() < 0.05 ? 0.75 : 1;
       const esperado = base * FACTOR_DIA[dia]! * tendencia * feriado * lluvia;
@@ -170,11 +190,19 @@ function armarTurnos(azar: Azar, sucursales: EstructuraSucursal[], dias: string[
       for (let k = 0; k < total; k++) {
         const personas = Math.min(azar.ponderado(PERSONAS), capacidadMaxima);
         for (let intento = 0; intento < 15; intento++) {
-          const franja: Franja =
-            franjas.length === 1 ? franjas[0]! : azar() < pCena ? 'CENA' : 'ALMUERZO';
-          const horas = horasPorFranja.get(franja);
+          let franja: Franja;
+          if (s.horarios.length === 1) franja = s.horarios[0]!;
+          else if (otros.length === 1) franja = azar() < pCena ? cena : almuerzo;
+          else {
+            // Tres o más servicios: la cena pesa pCena y el resto se reparte en partes iguales.
+            franja = azar.ponderado<Franja>([
+              [cena, pCena],
+              ...otros.map((h) => [h, (1 - pCena) / otros.length] as [Franja, number]),
+            ]);
+          }
+          const horas = horasPorFranja.get(franja.id);
           if (!horas) continue;
-          const pesos = PESO_HORA[franja];
+          const pesos = PESO_HORA[franja === cena ? 'CENA' : 'ALMUERZO'];
           const hora = azar.ponderado(horas.map((h, j) => [h, pesos[j] ?? 2] as [number, number]));
           const usadas = ocupadas.get(hora) ?? new Set<number>();
           const libres = s.mesas
@@ -273,13 +301,29 @@ interface LineaArmada {
   observaciones: string | null;
 }
 
+export interface OpcionesOperativa {
+  // Curva de anticipación de las reservas (por defecto, la genérica).
+  curva?: CurvaTabulada;
+  // Azar propio de `creadaEn` y `canceladaEn`: no corre el del resto de los datos.
+  azarAnticipacion?: Azar;
+  // Demanda fija en el nivel del final del historial, en vez de la tendencia de 0,93 a 1,07.
+  tendenciaFinal?: boolean;
+}
+
 export function generarOperativa(
   azar: Azar,
   sucursales: EstructuraSucursal[],
   comensales: ComensalGenerado[],
   dias: string[],
+  opciones: OpcionesOperativa = {},
 ): { filas: Filas; cuentasCerradas: CuentaCerrada[] } {
-  const turnos = armarTurnos(azar, sucursales, dias);
+  const azarAnticipacion = opciones.azarAnticipacion ?? crearAzar(SEMILLA_ANTICIPACION);
+  const turnos = armarTurnos(
+    azar,
+    sucursales,
+    dias,
+    opciones.tendenciaFinal ? TENDENCIA_FINAL : undefined,
+  );
   const comensalDe = asignarComensales(azar, turnos, sucursales, comensales, dias);
   const pools = sucursales.map((s) => armarPools(s.platos));
 
@@ -398,6 +442,13 @@ export function generarOperativa(
     const estado = estados[idx]!;
     const reservaId = uuidDesde(azar);
     const inicioMs = t.inicioMs;
+    // Se toma antes del turno; una cancelada se cancela entre que se tomó y el turno. Siempre
+    // se sortean los dos números, así que el azar no depende del estado.
+    const creadaMs =
+      inicioMs - Math.round(sortearAnticipacion(azarAnticipacion, opciones.curva) * DIA_MS);
+    const creadaEnMs = Math.min(creadaMs, inicioMs - ANTICIPACION_MINIMA_MS);
+    const canceladaMs =
+      creadaEnMs + Math.round((inicioMs - creadaEnMs) * (0.1 + 0.8 * azarAnticipacion()));
     filas.reserva.push({
       id: reservaId,
       sucursalId: sucursal.id,
@@ -407,6 +458,8 @@ export function generarOperativa(
       cantidadPersonas: t.personas,
       modoAsignacion: manual[idx] ? 'MANUAL' : 'AUTOMATICA',
       estado,
+      creadaEn: new Date(creadaEnMs),
+      canceladaEn: estado === 'CANCELADA' ? new Date(canceladaMs) : null,
     });
 
     if (estado === 'VENCIDA') {
@@ -418,7 +471,7 @@ export function generarOperativa(
         tipo: 'INASISTENCIA',
         severidad: 'INFO',
         fechaServicio: new Date(`${t.fecha}T00:00:00Z`),
-        franja: t.franja,
+        franjaId: t.franja.id,
         descripcion: `${comensal.nombre} no llegó a su reserva de las ${horaArgentina(new Date(inicioMs))} h, mesa ${mesa.numero}`,
         creadaEn: new Date(
           inicioMs + (TOLERANCIA_NO_SHOW_MIN + azar.entero(0, 4)) * MIN + segundos(),

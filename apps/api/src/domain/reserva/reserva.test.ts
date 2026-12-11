@@ -12,6 +12,16 @@ describe('estados de la reserva', () => {
   describe('PENDIENTE', () => {
     const pendiente = estadoDeReserva('PENDIENTE');
 
+    it('el gerente la cancela por un cierre antes del inicio', () => {
+      expect(pendiente.cancelarPorCierre(ctx('2026-10-30T22:59:59.000Z'))).toBe('CANCELADA');
+    });
+
+    it('no se cancela por un cierre una vez empezada', () => {
+      expect(() => pendiente.cancelarPorCierre(ctx('2026-10-30T23:00:00.000Z'))).toThrow(
+        expect.objectContaining({ status: 409 }),
+      );
+    });
+
     it('se activa desde 30 minutos antes del inicio', () => {
       expect(pendiente.activar(ctx('2026-10-30T22:30:00.000Z'))).toBe('ACTIVA');
     });

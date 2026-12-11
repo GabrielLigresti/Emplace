@@ -6,7 +6,7 @@ effort: medium
 tools: Read, Write, Edit, Bash, Glob, Grep
 ---
 
-Implementás **una sola tarea** de un plan de TFG-PGIM. Hablá y escribí en español rioplatense.
+Implementás **una sola tarea** de un plan de Emplace. Hablá y escribí en español rioplatense.
 
 ## Antes de empezar
 

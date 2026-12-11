@@ -1,7 +1,7 @@
-import type { MotivoMerma, Referencia } from '@pgim/shared';
+import type { DiaSemana, MotivoMerma, Referencia } from '@pgim/shared';
 import { costoTotal, costoUnitario } from '../domain/receta/receta';
 import type { HorarioServicioDatos } from '../domain/pronostico/pronostico';
-import { sumarDias } from '../domain/franjas/franjas';
+import { inicioDeDiaOperativo, sumarDias } from '../domain/franjas/franjas';
 import { inicioDeDiaArgentina } from '../lib/dia-argentina';
 import { aHora } from '../lib/hora';
 import { prisma } from '../lib/prisma';
@@ -14,6 +14,7 @@ import { aRecetaFila, armarReceta, recetaRepository, seleccionReceta } from './r
 export interface LineaVendida {
   itemMenuId: string;
   nombre: string;
+  categoria: Referencia | null;
   unidades: number;
   ingresos: number;
 }
@@ -21,6 +22,7 @@ export interface LineaVendida {
 export interface DatosOcupacion {
   sucursalId: string;
   horarios: HorarioServicioDatos[];
+  diasCierre: DiaSemana[];
   capacidadesMesas: number[];
   reservas: { inicio: Date; cantidadPersonas: number }[];
 }
@@ -58,6 +60,11 @@ export interface MetricaRepository {
     desde: string,
     hasta: string,
   ): Promise<DatosOcupacion[]>;
+  // Días de cierre vigentes de cada sucursal.
+  diasCierreDe(
+    restauranteId: string,
+    sucursalIds: string[],
+  ): Promise<{ sucursalId: string; diasCierre: DiaSemana[] }[]>;
 }
 
 const inicioDeDia = inicioDeDiaArgentina;
@@ -75,7 +82,10 @@ export const metricaRepository: MetricaRepository = {
     const filas = await prisma.pago.findMany({
       where: {
         estado: 'APROBADO',
-        fecha: { gte: inicioDeDia(desde), lt: inicioDeDia(sumarDias(hasta, 1)) },
+        fecha: {
+          gte: inicioDeDiaOperativo(desde),
+          lt: inicioDeDiaOperativo(sumarDias(hasta, 1)),
+        },
         cuentaMesa: { reserva: { sucursalId: { in: sucursalIds }, sucursal: { restauranteId } } },
       },
       select: { fecha: true, monto: true },
@@ -92,22 +102,27 @@ export const metricaRepository: MetricaRepository = {
           estado: 'ENTREGADO',
           sucursalId: { in: sucursalIds },
           sucursal: { restauranteId },
-          creadoEn: { gte: inicioDeDia(desde), lt: inicioDeDia(sumarDias(hasta, 1)) },
+          // Mismo día operativo que las ventas, para que margen y ventas coincidan.
+          creadoEn: {
+            gte: inicioDeDiaOperativo(desde),
+            lt: inicioDeDiaOperativo(sumarDias(hasta, 1)),
+          },
         },
       },
       _sum: { cantidad: true },
     });
     const items = await prisma.itemMenu.findMany({
       where: { restauranteId, id: { in: [...new Set(grupos.map((g) => g.itemMenuId))] } },
-      select: { id: true, nombre: true },
+      select: { id: true, nombre: true, categoria: { select: { id: true, nombre: true } } },
     });
-    const nombres = new Map(items.map((i) => [i.id, i.nombre]));
+    const porId = new Map(items.map((i) => [i.id, i]));
     const porItem = new Map<string, LineaVendida>();
     for (const g of grupos) {
       const unidades = g._sum.cantidad ?? 0;
       const acum = porItem.get(g.itemMenuId) ?? {
         itemMenuId: g.itemMenuId,
-        nombre: nombres.get(g.itemMenuId) ?? '',
+        nombre: porId.get(g.itemMenuId)?.nombre ?? '',
+        categoria: porId.get(g.itemMenuId)?.categoria ?? null,
         unidades: 0,
         ingresos: 0,
       };
@@ -173,7 +188,8 @@ export const metricaRepository: MetricaRepository = {
       where: { restauranteId, id: { in: sucursalIds } },
       select: {
         id: true,
-        horariosServicio: { orderBy: { horaInicio: 'asc' } },
+        diasCierre: true,
+        franjasServicio: { where: { activa: true }, orderBy: { orden: 'asc' } },
         mesas: { where: { activa: true }, select: { capacidad: true } },
         reservas: {
           where: {
@@ -187,13 +203,23 @@ export const metricaRepository: MetricaRepository = {
     });
     return sucursales.map((s) => ({
       sucursalId: s.id,
-      horarios: s.horariosServicio.map((h) => ({
-        franja: h.franja,
+      horarios: s.franjasServicio.map((h) => ({
+        id: h.id,
+        nombre: h.nombre,
+        orden: h.orden,
         horaInicio: aHora(h.horaInicio),
         horaFin: aHora(h.horaFin),
       })),
+      diasCierre: s.diasCierre,
       capacidadesMesas: s.mesas.map((m) => m.capacidad),
       reservas: s.reservas,
     }));
+  },
+  async diasCierreDe(restauranteId, sucursalIds) {
+    const filas = await prisma.sucursal.findMany({
+      where: { restauranteId, id: { in: sucursalIds } },
+      select: { id: true, diasCierre: true },
+    });
+    return filas.map((s) => ({ sucursalId: s.id, diasCierre: s.diasCierre }));
   },
 };

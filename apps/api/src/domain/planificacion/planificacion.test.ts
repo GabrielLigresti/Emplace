@@ -12,4 +12,15 @@ describe('estadoDePlanificacion', () => {
     expect(() => estado.regenerar()).toThrow(expect.objectContaining({ status: 409 }));
     expect(() => estado.confirmar()).toThrow(expect.objectContaining({ status: 409 }));
   });
+
+  it('BORRADOR admite asignar un turno y no publica; CONFIRMADA lo admite y publica', () => {
+    expect(estadoDePlanificacion('BORRADOR').asignarTurno()).toEqual({ publica: false });
+    expect(estadoDePlanificacion('CONFIRMADA').asignarTurno()).toEqual({ publica: true });
+  });
+
+  it('CONFIRMADA sigue rechazando regenerar tras admitir turnos', () => {
+    const estado = estadoDePlanificacion('CONFIRMADA');
+    estado.asignarTurno();
+    expect(() => estado.regenerar()).toThrow(expect.objectContaining({ status: 409 }));
+  });
 });

@@ -67,7 +67,7 @@ describe('webhook de Mercado Pago', () => {
     expect(deps.resolver).not.toHaveBeenCalled();
   });
 
-  it('una referencia que no es un pago de PGIM se ignora', async () => {
+  it('una referencia que no es un pago de Emplace se ignora', async () => {
     const { app, deps } = armar({ ...aprobado, pagoId: 'otra-cosa' });
     await notificar(app).expect(200);
     expect(deps.resolver).not.toHaveBeenCalled();

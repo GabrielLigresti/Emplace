@@ -1,7 +1,5 @@
-import type { Franja } from '@pgim/shared';
+import type { FranjaRef } from '@pgim/shared';
 
-export const NOMBRE_FRANJA: Record<Franja, string> = { ALMUERZO: 'Almuerzo', CENA: 'Cena' };
-export const ORDEN_FRANJA: Franja[] = ['ALMUERZO', 'CENA'];
 const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
 // "AAAA-MM-DD" → índice de día de la semana, sin zona horaria (0 = domingo).
@@ -17,4 +15,5 @@ export const diaCorto = (fecha: string) => `${nombreDia(fecha).slice(0, 3)} ${di
 export const diaMinuscula = (fecha: string) =>
   `${nombreDia(fecha).slice(0, 3).toLowerCase()} ${diaMes(fecha)}`;
 
-export const clave = (p: { fecha: string; franja: Franja }) => `${p.fecha}|${p.franja}`;
+export const clave = (p: { fecha: string; franja: Pick<FranjaRef, 'id'> }) =>
+  `${p.fecha}|${p.franja.id}`;

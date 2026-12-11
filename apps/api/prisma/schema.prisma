@@ -85,11 +85,16 @@ enum Barrio {
   @@map("barrio")
 }
 
-enum FranjaServicio {
-  ALMUERZO
-  CENA
+enum DiaSemana {
+  LUNES
+  MARTES
+  MIERCOLES
+  JUEVES
+  VIERNES
+  SABADO
+  DOMINGO
 
-  @@map("franja_servicio")
+  @@map("dia_semana")
 }
 
 enum ModoAsignacion {
@@ -225,6 +230,7 @@ enum MetodoPronostico {
   PROMEDIO_MOVIL_PONDERADO
   NAIVE_ESTACIONAL
   REGRESION_ESTACIONAL
+  RESERVAS_Y_PATRON
 
   @@map("metodo_pronostico")
 }
@@ -282,23 +288,24 @@ model Restaurante {
 }
 
 model Sucursal {
-  id                  String   @id @default(uuid(7)) @db.Uuid
-  restauranteId       String   @map("restaurante_id") @db.Uuid
+  id                  String      @id @default(uuid(7)) @db.Uuid
+  restauranteId       String      @map("restaurante_id") @db.Uuid
   nombre              String
   direccion           String
   barrio              Barrio
   // Foto del buscador; null si no tiene.
-  fotoUrl             String?  @map("foto_url")
-  horarioApertura     DateTime @map("horario_apertura") @db.Time(0)
-  horarioCierre       DateTime @map("horario_cierre") @db.Time(0)
-  toleranciaNoShowMin Int      @map("tolerancia_no_show_min")
-  menuActivoId        String?  @map("menu_activo_id") @db.Uuid
-  activa              Boolean  @default(true)
+  fotoUrl             String?     @map("foto_url")
+  // Días de la semana sin servicio; vacío si abre todos los días. El horario de
+  // apertura y cierre se deriva de las franjas de servicio.
+  diasCierre          DiaSemana[] @default([]) @map("dias_cierre")
+  toleranciaNoShowMin Int         @map("tolerancia_no_show_min")
+  menuActivoId        String?     @map("menu_activo_id") @db.Uuid
+  activa              Boolean     @default(true)
 
   restaurante           Restaurante            @relation(fields: [restauranteId], references: [id])
   menuActivo            Menu?                  @relation(fields: [menuActivoId], references: [id])
   empleados             EmpleadoSucursal[]
-  horariosServicio      HorarioServicio[]
+  franjasServicio       FranjaServicio[]
   turnos                Turno[]
   mesas                 Mesa[]
   reservas              Reserva[]
@@ -416,32 +423,40 @@ model EmpleadoSucursal {
   @@map("empleado_sucursal")
 }
 
-model HorarioServicio {
-  id         String         @id @default(uuid(7)) @db.Uuid
-  sucursalId String         @map("sucursal_id") @db.Uuid
-  franja     FranjaServicio
-  horaInicio DateTime       @map("hora_inicio") @db.Time(0)
-  horaFin    DateTime       @map("hora_fin") @db.Time(0)
+// Servicio que ofrece la sucursal (desayuno, almuerzo, merienda, cena…). Baja
+// lógica: la referencian turnos, pronósticos y alertas.
+model FranjaServicio {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  sucursalId String   @map("sucursal_id") @db.Uuid
+  nombre     String
+  horaInicio DateTime @map("hora_inicio") @db.Time(0)
+  horaFin    DateTime @map("hora_fin") @db.Time(0)
+  orden      Int
+  activa     Boolean  @default(true)
 
-  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  sucursal    Sucursal     @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  turnos      Turno[]
+  pronosticos Pronostico[]
+  alertas     Alerta[]
 
-  @@unique([sucursalId, franja])
-  @@map("horario_servicio")
+  @@unique([sucursalId, nombre])
+  @@map("franja_servicio")
 }
 
 model Turno {
-  id              String         @id @default(uuid(7)) @db.Uuid
-  planificacionId String         @map("planificacion_id") @db.Uuid
-  empleadoId      String         @map("empleado_id") @db.Uuid
-  sucursalId      String         @map("sucursal_id") @db.Uuid
-  fecha           DateTime       @db.Date
-  franja          FranjaServicio
+  id              String   @id @default(uuid(7)) @db.Uuid
+  planificacionId String   @map("planificacion_id") @db.Uuid
+  empleadoId      String   @map("empleado_id") @db.Uuid
+  sucursalId      String   @map("sucursal_id") @db.Uuid
+  fecha           DateTime @db.Date
+  franjaId        String   @map("franja_id") @db.Uuid
 
   planificacion PlanificacionTurnos @relation(fields: [planificacionId], references: [id], onDelete: Cascade)
   empleado      Empleado            @relation(fields: [empleadoId], references: [usuarioId])
   sucursal      Sucursal            @relation(fields: [sucursalId], references: [id])
+  franja        FranjaServicio      @relation(fields: [franjaId], references: [id])
 
-  @@unique([empleadoId, fecha, franja])
+  @@unique([empleadoId, fecha, franjaId])
   @@index([planificacionId])
   @@index([sucursalId, fecha])
   @@map("turno")
@@ -468,14 +483,20 @@ model Mesa {
 
 // Índice único parcial (mesa_id, inicio) para PENDIENTE o ACTIVA: en la migración.
 model Reserva {
-  id               String         @id @default(uuid(7)) @db.Uuid
-  sucursalId       String         @map("sucursal_id") @db.Uuid
-  mesaId           String         @map("mesa_id") @db.Uuid
-  comensalId       String         @map("comensal_id") @db.Uuid
-  inicio           DateTime       @db.Timestamptz(6)
-  cantidadPersonas Int            @map("cantidad_personas")
-  modoAsignacion   ModoAsignacion @map("modo_asignacion")
-  estado           EstadoReserva  @default(PENDIENTE)
+  id                String         @id @default(uuid(7)) @db.Uuid
+  sucursalId        String         @map("sucursal_id") @db.Uuid
+  mesaId            String         @map("mesa_id") @db.Uuid
+  comensalId        String         @map("comensal_id") @db.Uuid
+  inicio            DateTime       @db.Timestamptz(6)
+  cantidadPersonas  Int            @map("cantidad_personas")
+  modoAsignacion    ModoAsignacion @map("modo_asignacion")
+  estado            EstadoReserva  @default(PENDIENTE)
+  // Solo CANCELADA y con motivo (por ejemplo, el local cierra ese día).
+  motivoCancelacion String?        @map("motivo_cancelacion")
+  // Null en las reservas anteriores al pronóstico por reservas.
+  creadaEn          DateTime?      @default(now()) @map("creada_en") @db.Timestamptz(6)
+  // Solo CANCELADA.
+  canceladaEn       DateTime?      @map("cancelada_en") @db.Timestamptz(6)
 
   sucursal   Sucursal    @relation(fields: [sucursalId], references: [id])
   mesa       Mesa        @relation(fields: [mesaId], references: [id])
@@ -947,10 +968,9 @@ model BeneficioAplicado {
 // ─── DER 3: simulador de apertura y alertas ──────────────────────────────────
 
 model ConfiguracionApertura {
-  sucursalId             String  @id @map("sucursal_id") @db.Uuid
-  semanasHistoricoMinimo Int     @default(8) @map("semanas_historico_minimo")
-  cubiertosPorMozo       Decimal @map("cubiertos_por_mozo") @db.Decimal(10, 4)
-  platosPorCocineroHora  Decimal @map("platos_por_cocinero_hora") @db.Decimal(10, 4)
+  sucursalId            String  @id @map("sucursal_id") @db.Uuid
+  cubiertosPorMozo      Decimal @map("cubiertos_por_mozo") @db.Decimal(10, 4)
+  platosPorCocineroHora Decimal @map("platos_por_cocinero_hora") @db.Decimal(10, 4)
 
   sucursal Sucursal @relation(fields: [sucursalId], references: [id])
 
@@ -974,23 +994,30 @@ model PlanificacionTurnos {
 }
 
 model Pronostico {
-  id                 String           @id @default(uuid(7)) @db.Uuid
-  sucursalId         String           @map("sucursal_id") @db.Uuid
-  fechaServicio      DateTime         @map("fecha_servicio") @db.Date
-  franja             FranjaServicio
-  cubiertosEstimados Int              @map("cubiertos_estimados")
-  limiteInferior     Int              @map("limite_inferior")
-  limiteSuperior     Int              @map("limite_superior")
-  ingresoEstimado    Decimal          @map("ingreso_estimado") @db.Decimal(12, 2)
-  errorMape          Decimal          @map("error_mape") @db.Decimal(5, 2)
-  metodo             MetodoPronostico
-  generadoEn         DateTime         @default(now()) @map("generado_en") @db.Timestamptz(6)
+  id                  String           @id @default(uuid(7)) @db.Uuid
+  sucursalId          String           @map("sucursal_id") @db.Uuid
+  fechaServicio       DateTime         @map("fecha_servicio") @db.Date
+  franjaId            String           @map("franja_id") @db.Uuid
+  cubiertosReservados Int              @default(0) @map("cubiertos_reservados")
+  cubiertosEstimados  Int              @map("cubiertos_estimados")
+  limiteInferior      Int              @map("limite_inferior")
+  limiteSuperior      Int              @map("limite_superior")
+  // Percentil 70: con esto se calcula la dotación.
+  cubiertosPersonal   Int              @default(0) @map("cubiertos_personal")
+  // Desvío estándar de los cubiertos, para el margen de stock.
+  desvio              Decimal          @default(0) @db.Decimal(10, 4)
+  ingresoEstimado     Decimal          @map("ingreso_estimado") @db.Decimal(12, 2)
+  // Null si el historial no alcanza para medirlo.
+  errorSemanal        Decimal?         @map("error_semanal") @db.Decimal(5, 2)
+  metodo              MetodoPronostico
+  generadoEn          DateTime         @default(now()) @map("generado_en") @db.Timestamptz(6)
 
-  sucursal     Sucursal      @relation(fields: [sucursalId], references: [id])
+  sucursal     Sucursal       @relation(fields: [sucursalId], references: [id])
+  franja       FranjaServicio @relation(fields: [franjaId], references: [id])
   demandasItem DemandaItem[]
   alertas      Alerta[]
 
-  @@index([sucursalId, fechaServicio, franja])
+  @@index([sucursalId, fechaServicio, franjaId])
   @@map("pronostico")
 }
 
@@ -1008,27 +1035,28 @@ model DemandaItem {
 }
 
 model Alerta {
-  id              String          @id @default(uuid(7)) @db.Uuid
-  sucursalId      String          @map("sucursal_id") @db.Uuid
-  pronosticoId    String?         @map("pronostico_id") @db.Uuid
-  planificacionId String?         @map("planificacion_id") @db.Uuid
-  existenciaId    String?         @map("existencia_id") @db.Uuid
-  itemMenuId      String?         @map("item_menu_id") @db.Uuid
+  id              String     @id @default(uuid(7)) @db.Uuid
+  sucursalId      String     @map("sucursal_id") @db.Uuid
+  pronosticoId    String?    @map("pronostico_id") @db.Uuid
+  planificacionId String?    @map("planificacion_id") @db.Uuid
+  existenciaId    String?    @map("existencia_id") @db.Uuid
+  itemMenuId      String?    @map("item_menu_id") @db.Uuid
   tipo            TipoAlerta
   severidad       Severidad
-  descripcion     String          @db.Text
-  fechaServicio   DateTime?       @map("fecha_servicio") @db.Date
-  franja          FranjaServicio?
+  descripcion     String     @db.Text
+  fechaServicio   DateTime?  @map("fecha_servicio") @db.Date
+  franjaId        String?    @map("franja_id") @db.Uuid
   arquetipo       Arquetipo?
   cantidad        Int?
-  creadaEn        DateTime        @default(now()) @map("creada_en") @db.Timestamptz(6)
-  resuelta        Boolean         @default(false)
+  creadaEn        DateTime   @default(now()) @map("creada_en") @db.Timestamptz(6)
+  resuelta        Boolean    @default(false)
 
   sucursal      Sucursal             @relation(fields: [sucursalId], references: [id])
   pronostico    Pronostico?          @relation(fields: [pronosticoId], references: [id])
   planificacion PlanificacionTurnos? @relation(fields: [planificacionId], references: [id], onDelete: Cascade)
   existencia    Existencia?          @relation(fields: [existenciaId], references: [id])
   itemMenu      ItemMenu?            @relation(fields: [itemMenuId], references: [id])
+  franja        FranjaServicio?      @relation(fields: [franjaId], references: [id])
 
   @@index([sucursalId, resuelta, creadaEn])
   @@index([pronosticoId])

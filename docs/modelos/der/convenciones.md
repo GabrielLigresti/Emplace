@@ -16,7 +16,7 @@ Las columnas `varchar` del DER no fijan longitud, así que se implementan como `
 
 ## Tipos enumerados
 
-Las columnas cuyo tipo es un nombre en PascalCase (`EstadoReserva`, `FranjaServicio`, etc.) son tipos `ENUM` de PostgreSQL. El nombre y los valores coinciden con la enumeración del diagrama de clases. Los cuatro enumerados que no están en el diagrama de clases son discriminadores de herencia o de estrategia:
+Las columnas cuyo tipo es un nombre en PascalCase (`EstadoReserva`, `DiaSemana`, etc.) son tipos `ENUM` de PostgreSQL. El nombre y los valores coinciden con la enumeración del diagrama de clases. Los cuatro enumerados que no están en el diagrama de clases son discriminadores de herencia o de estrategia:
 
 | Tipo | Valores | Columna |
 |---|---|---|
@@ -34,7 +34,7 @@ Las columnas cuyo tipo es un nombre en PascalCase (`EstadoReserva`, `FranjaServi
 | Dinero | `numeric(12,2)` | `item_menu.precio`, `linea_pedido.precio_unitario`, `pago.monto`, `comprobante.total`, `beneficio_aplicado.monto_descontado`, `cuenta_fidelidad.monto_acumulado`, `pronostico.ingreso_estimado`, `beneficio.valor` (monto o porcentaje), `beneficio.criterio_valor` |
 | Costo por unidad base | `numeric(14,4)` | `componente_inventario.costo_compra_vigente`, `movimiento_stock.costo_unitario` |
 | Cantidad en unidad base | `numeric(14,3)` | `existencia.cantidad_actual`, `movimiento_stock.cantidad`, `movimiento_stock.cantidad_teorica`, `linea_receta.cantidad`, `receta.rendimiento`, `tanda_produccion.cantidad_esperada`, `tanda_produccion.cantidad_obtenida` |
-| Porcentaje | `numeric(5,2)` | `linea_receta.porcentaje_merma`, `pronostico.error_mape` |
+| Porcentaje | `numeric(5,2)` | `linea_receta.porcentaje_merma`, `pronostico.error_semanal` |
 | Coeficiente | `numeric(10,4)` | `programa_fidelidad.puntos_por_unidad`, `configuracion_apertura.cubiertos_por_mozo`, `configuracion_apertura.platos_por_cocinero_hora`, `modelo_ra.escala_real` |
 | Posición en el plano del salón | `numeric(8,2)` | `mesa.pos_x`, `mesa.pos_y` |
 

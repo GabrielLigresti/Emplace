@@ -19,6 +19,8 @@ import { Boton } from './ui';
 interface Pedido {
   mensaje: string;
   detalle?: string;
+  // Elementos afectados (por ejemplo, reservas que se cancelan), uno por línea.
+  lista?: string[];
   accion: string;
   // Una acción que no destruye nada (por ejemplo, pagar) va como botón principal.
   principal?: boolean;
@@ -123,6 +125,13 @@ function DialogoConfirmacion({
           <p id={`${id}-detalle`} className="text-sm text-text">
             {pedido.detalle}
           </p>
+        )}
+        {pedido.lista && pedido.lista.length > 0 && (
+          <ul className="max-h-48 space-y-1 overflow-y-auto rounded-control border border-line bg-panel px-3 py-2 text-sm text-text">
+            {pedido.lista.map((linea, i) => (
+              <li key={i}>{linea}</li>
+            ))}
+          </ul>
         )}
         <div className="flex flex-wrap justify-end gap-x-6 gap-y-2">
           <Boton ref={volver} variante="fantasma" onClick={() => onResponder(false)}>

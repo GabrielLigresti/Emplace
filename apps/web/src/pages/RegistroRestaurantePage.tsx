@@ -1,15 +1,21 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
-import { BARRIOS, type Barrio } from '@pgim/shared';
+import { BARRIOS, type Barrio, type DiaSemana } from '@pgim/shared';
 import { ApiError } from '../lib/api';
 import { rutaInicio, useSesion } from '../auth/SesionProvider';
 import { Cargando } from '../components/Cargando';
 import {
-  HorariosServicioEditor,
-  servicioAEnviar,
-  servicioInicial,
-} from '../components/HorariosServicioEditor';
-import { Aviso, Boton, Campo, claseInput } from '../components/ui';
+  ServiciosEditor,
+  serviciosAEnviar,
+  serviciosIniciales,
+} from '../components/ServiciosEditor';
+import { Boton, Campo, claseInput } from '../components/ui';
+import {
+  erroresDeServicios,
+  esRutaDeServicios,
+  hayErroresServicios,
+  sinErroresServicios,
+} from '../lib/erroresServicios';
 import { aNumero } from '../lib/formato';
 import { useTemaStaff } from '../lib/useTemaStaff';
 
@@ -22,10 +28,10 @@ function erroresDeValidacion(detalles: unknown): Errores {
   for (const d of detalles) {
     if (!d || typeof d !== 'object' || !('path' in d) || !('message' in d)) continue;
     if (!Array.isArray(d.path) || typeof d.message !== 'string') continue;
-    // Los horarios de servicio se muestran juntos, sin importar qué franja falló.
+    // Los servicios y los días de cierre los muestra el editor, junto a cada campo.
     const ruta = d.path.map(String);
-    const clave = ruta[1] === 'horariosServicio' ? 'sucursal.horariosServicio' : ruta.join('.');
-    errores[clave] ??= d.message;
+    if (esRutaDeServicios(ruta)) continue;
+    errores[ruta.join('.')] ??= d.message;
   }
   return errores;
 }
@@ -49,10 +55,10 @@ export function RegistroRestaurantePage() {
   const [sucursalNombre, setSucursalNombre] = useState('');
   const [direccion, setDireccion] = useState('');
   const [barrio, setBarrio] = useState<Barrio | ''>('');
-  const [apertura, setApertura] = useState('12:00');
-  const [cierre, setCierre] = useState('00:00');
   const [tolerancia, setTolerancia] = useState('15');
-  const [servicio, setServicio] = useState(() => servicioInicial());
+  const [servicios, setServicios] = useState(() => serviciosIniciales());
+  const [diasCierre, setDiasCierre] = useState<DiaSemana[]>([]);
+  const [erroresServicios, setErroresServicios] = useState(sinErroresServicios);
   const [nombreCompleto, setNombreCompleto] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -78,6 +84,7 @@ export function RegistroRestaurantePage() {
   async function onSubmit(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     setErrores({});
+    setErroresServicios(sinErroresServicios);
     setError(null);
     setEnviando(true);
     try {
@@ -87,10 +94,9 @@ export function RegistroRestaurantePage() {
           nombre: sucursalNombre,
           direccion,
           barrio: barrio as Barrio,
-          horarioApertura: apertura,
-          horarioCierre: cierre,
           toleranciaNoShowMin: aNumero(tolerancia),
-          horariosServicio: servicioAEnviar(servicio),
+          franjas: serviciosAEnviar(servicios),
+          diasCierre,
         },
         administrador: { nombreCompleto, email, password },
       });
@@ -103,7 +109,14 @@ export function RegistroRestaurantePage() {
         marcar({ [campo === 'cuit' ? 'restaurante.cuit' : 'administrador.email']: e.message });
       } else if (e.status === 400) {
         const porCampo = erroresDeValidacion(e.detalles);
-        marcar(porCampo, Object.keys(porCampo).length ? null : e.message);
+        const delServicio = erroresDeServicios(
+          e.detalles,
+          ['sucursal'],
+          servicios.map((x) => x.clave),
+        );
+        setErroresServicios(delServicio);
+        const hay = Object.keys(porCampo).length > 0 || hayErroresServicios(delServicio);
+        marcar(porCampo, hay ? null : e.message);
       } else {
         marcar({}, e.message);
       }
@@ -189,34 +202,8 @@ export function RegistroRestaurantePage() {
               ))}
             </select>
           </Campo>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Campo etiqueta="Apertura" error={errores['sucursal.horarioApertura']}>
-              <input
-                ref={ref('sucursal.horarioApertura')}
-                type="time"
-                required
-                value={apertura}
-                onChange={(e) => setApertura(e.target.value)}
-                className={claseInput}
-              />
-            </Campo>
-            <Campo
-              etiqueta="Cierre"
-              ayuda="00:00 es medianoche"
-              error={errores['sucursal.horarioCierre']}
-            >
-              <input
-                ref={ref('sucursal.horarioCierre')}
-                type="time"
-                required
-                value={cierre}
-                onChange={(e) => setCierre(e.target.value)}
-                className={claseInput}
-              />
-            </Campo>
-          </div>
           <Campo
-            etiqueta="Tolerancia de llegada (minutos)"
+            etiqueta="Tolerancia para inasistencias (minutos)"
             ayuda="Pasado ese tiempo sin que llegue el cliente, se puede marcar la inasistencia"
             error={errores['sucursal.toleranciaNoShowMin']}
           >
@@ -232,8 +219,13 @@ export function RegistroRestaurantePage() {
               className={claseInput}
             />
           </Campo>
-          <HorariosServicioEditor servicio={servicio} onChange={setServicio} />
-          <Aviso>{errores['sucursal.horariosServicio']}</Aviso>
+          <ServiciosEditor
+            servicios={servicios}
+            onChange={setServicios}
+            diasCierre={diasCierre}
+            onChangeDiasCierre={setDiasCierre}
+            errores={erroresServicios}
+          />
         </Bloque>
 
         <Bloque titulo="Tu cuenta">

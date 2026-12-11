@@ -1,12 +1,15 @@
 import {
   ESTADOS_RESERVA,
   type BloqueoCierre,
+  type DiaSemana,
   type EstadoReserva,
+  type FranjaServicio,
   type Mesa,
   type ModoAsignacion,
   type PaginaReservasPanel,
 } from '@pgim/shared';
 import type { Prisma } from '../generated/prisma/client';
+import { AppError } from '../lib/errors';
 import { aHora } from '../lib/hora';
 import { prisma } from '../lib/prisma';
 import { MARGEN_VENCIMIENTO_MIN, PAGO_VENCE_MIN } from '../domain/pago/pago';
@@ -18,9 +21,10 @@ export interface SucursalReservable {
   id: string;
   nombre: string;
   restauranteId: string;
-  horarioApertura: string;
-  horarioCierre: string;
   toleranciaNoShowMin: number;
+  // Servicios activos, por orden, y días de la semana en que no abre.
+  franjas: FranjaServicio[];
+  diasCierre: DiaSemana[];
 }
 
 export interface FilaReserva {
@@ -36,6 +40,8 @@ export interface FilaReserva {
   cantidadPersonas: number;
   modoAsignacion: ModoAsignacion;
   estado: EstadoReserva;
+  // Solo la cancelación por cierre de la sucursal (o de un servicio) lo guarda.
+  motivoCancelacion: string | null;
   toleranciaNoShowMin: number;
 }
 
@@ -67,17 +73,36 @@ export interface ReservaRepository {
   // Reserva vigente del comensal a esa hora, en cualquier sucursal.
   comensalTieneReservaEn(comensalId: string, inicio: Date): Promise<boolean>;
   // null si, mientras tanto, entró otra reserva vigente del comensal a esa hora.
-  // Si la mesa ya está tomada, la base rechaza el alta con P2002.
-  crear(datos: DatosReserva): Promise<FilaReserva | null>;
+  // Si la mesa ya está tomada, la base rechaza el alta con P2002. Dentro de la
+  // transacción toma el lock de la sucursal (FOR SHARE, que espera a un guardado
+  // de la sucursal en curso), la relee y corre `validar` antes del alta; así una
+  // reserva no entra en un día que se cierra al mismo tiempo. `validar` lanza si
+  // el inicio ya no es válido con los datos recién leídos.
+  crear(
+    datos: DatosReserva,
+    validar: (sucursal: SucursalReservable) => void | Promise<void>,
+  ): Promise<FilaReserva | null>;
   buscarDelComensal(comensalId: string, id: string): Promise<FilaReserva | null>;
   listarDelComensal(comensalId: string): Promise<FilaReserva[]>;
   // Cambia el estado solo si sigue en `desde`; false si otra operación lo cambió antes.
+  // `motivoCancelacion` solo se guarda si viene (la baja del cierre); con `db`
+  // corre dentro de la transacción del llamador.
   cambiarEstado(
     alcance: AlcanceReserva,
     id: string,
     desde: EstadoReserva,
     hacia: EstadoReserva,
+    motivoCancelacion?: string,
+    db?: Prisma.TransactionClient,
   ): Promise<boolean>;
+  // PENDIENTE con inicio desde `desde` en adelante, por inicio: las que se
+  // cancelan al cerrar un día o cambiar un servicio. Con `db`, en la transacción del llamador.
+  pendientesFuturas(
+    restauranteId: string,
+    sucursalId: string,
+    desde: Date,
+    db?: Prisma.TransactionClient,
+  ): Promise<FilaReservaPanel[]>;
   // Panel (CU-12): acotadas por restaurante y sucursal de trabajo.
   // Reservas en [desde, hasta), en cualquier estado o solo en `estado`. Los
   // conteos por estado no dependen del filtro de estado ni de la página.
@@ -156,6 +181,7 @@ export const seleccionReserva = {
   cantidadPersonas: true,
   modoAsignacion: true,
   estado: true,
+  motivoCancelacion: true,
   sucursal: {
     select: {
       nombre: true,
@@ -212,26 +238,42 @@ export function filtroDeAlcance(alcance: AlcanceReserva): Prisma.ReservaWhereInp
   return {};
 }
 
-export const reservaRepository: ReservaRepository = {
-  async buscarSucursalReservable(sucursalId) {
-    const fila = await prisma.sucursal.findFirst({
+async function leerSucursalReservable(
+  db: Prisma.TransactionClient | typeof prisma,
+  sucursalId: string,
+): Promise<SucursalReservable | null> {
+  {
+    const fila = await db.sucursal.findFirst({
       where: { id: sucursalId, activa: true },
       select: {
         id: true,
         nombre: true,
         restauranteId: true,
-        horarioApertura: true,
-        horarioCierre: true,
         toleranciaNoShowMin: true,
+        diasCierre: true,
+        franjasServicio: {
+          where: { activa: true },
+          select: { id: true, nombre: true, horaInicio: true, horaFin: true, orden: true },
+          orderBy: { orden: 'asc' },
+        },
       },
     });
     return (
       fila && {
         ...fila,
-        horarioApertura: aHora(fila.horarioApertura),
-        horarioCierre: aHora(fila.horarioCierre),
+        franjas: fila.franjasServicio.map((f) => ({
+          ...f,
+          horaInicio: aHora(f.horaInicio),
+          horaFin: aHora(f.horaFin),
+        })),
       }
     );
+  }
+}
+
+export const reservaRepository: ReservaRepository = {
+  buscarSucursalReservable(sucursalId) {
+    return leerSucursalReservable(prisma, sucursalId);
   },
 
   async listarMesasActivas(sucursalId) {
@@ -264,8 +306,17 @@ export const reservaRepository: ReservaRepository = {
     );
   },
 
-  crear(datos) {
+  crear(datos, validar) {
     return prisma.$transaction(async (tx) => {
+      // La alta de reservas es del comensal, sin tenant: se acota por la sucursal
+      // de la reserva. FOR SHARE alcanza: las altas no se bloquean entre sí y el
+      // FOR NO KEY UPDATE del guardado de la sucursal sí espera a las que están en curso
+      // (y las ve al cancelar). Va antes de releer los servicios y los días de
+      // cierre, que se leen en una consulta aparte para ver lo que confirmó el guardado.
+      await tx.$queryRaw`SELECT id FROM sucursal WHERE id = ${datos.sucursalId}::uuid FOR SHARE`;
+      const sucursal = await leerSucursalReservable(tx, datos.sucursalId);
+      if (!sucursal) throw new AppError(404, 'La sucursal no existe');
+      await validar(sucursal);
       // Serializa las altas del mismo comensal a la misma hora: sin el lock,
       // dos pedidos simultáneos a mesas distintas pasarían los dos el control.
       const clave = `${datos.comensalId}|${datos.inicio.toISOString()}`;
@@ -309,12 +360,29 @@ export const reservaRepository: ReservaRepository = {
       .map(aFilaReserva);
   },
 
-  async cambiarEstado(alcance, id, desde, hacia) {
-    const { count } = await prisma.reserva.updateMany({
+  async cambiarEstado(alcance, id, desde, hacia, motivoCancelacion, db = prisma) {
+    const { count } = await db.reserva.updateMany({
       where: { id, estado: desde, ...filtroDeAlcance(alcance) },
-      data: { estado: hacia },
+      data: {
+        estado: hacia,
+        ...(hacia === 'CANCELADA' && { canceladaEn: new Date() }),
+        ...(motivoCancelacion !== undefined && { motivoCancelacion }),
+      },
     });
     return count === 1;
+  },
+
+  async pendientesFuturas(restauranteId, sucursalId, desde, db = prisma) {
+    const filas = await db.reserva.findMany({
+      where: {
+        ...deLaSucursal(restauranteId, sucursalId),
+        estado: 'PENDIENTE',
+        inicio: { gte: desde },
+      },
+      select: seleccionPanel,
+      orderBy: [{ inicio: 'asc' }, { id: 'asc' }],
+    });
+    return filas.map(aFilaReservaPanel);
   },
 
   async listarPanel(restauranteId, sucursalId, { desde, hasta, pagina, estado }) {

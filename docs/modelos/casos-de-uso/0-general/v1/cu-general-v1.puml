@@ -48,7 +48,7 @@ rectangle "PGIM" {
     usecase "CU-15 Gestionar\npersonal" as CU15
   }
   rectangle "Salón y reservas" {
-    usecase "CU-13 Gestionar sucursales\ny horarios de servicio" as CU13
+    usecase "CU-13 Gestionar sucursales,\nservicios y días de cierre" as CU13
     usecase "CU-14 Configurar\nmapa del salón" as CU14
     usecase "CU-03 Reservar mesa" as CU03
     usecase "Asignar mesa\nautomáticamente" as AUTO

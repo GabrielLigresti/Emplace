@@ -9,7 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { TriangleAlert, CircleCheck, Info, X, type LucideIcon } from 'lucide-react';
+import { TriangleAlert, CircleCheck, Info, Loader2, X, type LucideIcon } from 'lucide-react';
 import { infoEstado, type EntidadConEstado, type Publico, type Tono } from '../lib/estados';
 
 // Piezas visuales comunes. Los colores salen de los tokens de index.css.
@@ -50,6 +50,10 @@ const ALTURAS: Record<Densidad, string> = {
   tactil: 'min-h-12 px-4 text-base font-semibold',
 };
 
+// Clases de un botón, para un enlace que se ve como botón.
+export const claseBoton = (variante: Variante, densidad: Densidad = 'compacta') =>
+  `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTES[variante]} ${ALTURAS[densidad]}`;
+
 // Un solo botón principal por pantalla; las acciones repetidas en filas o tarjetas van en tonal.
 export function Boton({
   variante = 'principal',
@@ -58,11 +62,7 @@ export function Boton({
   ...props
 }: ComponentProps<'button'> & { variante?: Variante; densidad?: Densidad }) {
   return (
-    <button
-      type="button"
-      {...props}
-      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTES[variante]} ${ALTURAS[densidad]} ${className}`}
-    />
+    <button type="button" {...props} className={`${claseBoton(variante, densidad)} ${className}`} />
   );
 }
 
@@ -143,6 +143,7 @@ export function Casilla({
 const CLASES_AVISO = {
   ok: { clase: 'border-ok/30 bg-ok-soft text-ok', icono: CircleCheck },
   bad: { clase: 'border-bad/30 bg-bad-soft text-bad', icono: TriangleAlert },
+  warn: { clase: 'border-warn/30 bg-warn-soft text-warn', icono: TriangleAlert },
   // Nota informativa: no es un error ni una confirmación.
   info: { clase: 'border-line-strong bg-panel text-meta', icono: Info },
 };
@@ -155,7 +156,7 @@ export function Aviso({
   accion,
 }: {
   children: ReactNode;
-  tono?: 'ok' | 'bad' | 'info';
+  tono?: 'ok' | 'bad' | 'warn' | 'info';
   accion?: ReactNode;
 }) {
   if (!children) return null;
@@ -163,9 +164,11 @@ export function Aviso({
   return (
     <div
       role={tono === 'bad' ? 'alert' : 'status'}
-      className={`flex items-start gap-2 rounded-panel border px-3 py-2 text-sm ${accion ? 'flex-wrap' : ''} ${clase}`}
+      className={`flex gap-2 rounded-panel border px-3 py-2 text-sm ${
+        accion ? 'flex-wrap items-center' : 'items-start'
+      } ${clase}`}
     >
-      <Icono aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <Icono aria-hidden className={`size-4 shrink-0 ${accion ? '' : 'mt-0.5'}`} />
       <span className={accion ? 'min-w-0 flex-1 basis-48' : ''}>{children}</span>
       {accion && <span className="ml-auto">{accion}</span>}
     </div>
@@ -220,17 +223,34 @@ export function EncabezadoPagina({
   titulo,
   descripcion,
   accion,
+  estado,
 }: {
   titulo: string;
   descripcion?: string;
   accion?: ReactNode;
+  // Aviso breve junto al título (por ejemplo "Actualizando…"); la región se mantiene montada
+  // para que los lectores de pantalla lo anuncien al aparecer.
+  estado?: string;
 }) {
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
-          {titulo}
-        </h1>
+        <div className="flex items-baseline gap-2">
+          <h1 className="min-w-0 text-xl font-semibold tracking-tight text-ink [overflow-wrap:anywhere]">
+            {titulo}
+          </h1>
+          {/* Solo en las páginas que pasan `estado`: la región queda montada (vacía) para
+              que el lector de pantalla anuncie el texto cuando aparece. */}
+          {estado !== undefined && (
+            <span
+              role="status"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-accent"
+            >
+              {estado && <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />}
+              {estado}
+            </span>
+          )}
+        </div>
         {descripcion && <p className="text-sm text-meta">{descripcion}</p>}
       </div>
       {accion}
@@ -321,6 +341,7 @@ export function Segmentado<T extends string>({
   etiqueta,
   descritoPor,
   completo = false,
+  alta = false,
 }: {
   // Una opción deshabilitada se ve pero no se elige, ni con las flechas.
   opciones: { valor: T; texto: string; deshabilitada?: boolean }[];
@@ -331,6 +352,8 @@ export function Segmentado<T extends string>({
   descritoPor?: string;
   // Ocupa todo el ancho, con las opciones repartidas en partes iguales.
   completo?: boolean;
+  // Opciones de 44 px en el celular (zona de toque), para filtros que se usan con el dedo.
+  alta?: boolean;
 }) {
   function alPresionar(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -365,7 +388,7 @@ export function Segmentado<T extends string>({
             data-valor={o.valor}
             disabled={o.deshabilitada && !activa}
             onClick={() => onCambiar(o.valor)}
-            className={`min-h-9 rounded-control px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8 ${
+            className={`${alta ? 'min-h-11' : 'min-h-9'} rounded-control px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-8 ${
               activa
                 ? 'bg-accent-soft font-semibold text-accent-ink'
                 : 'text-meta enabled:hover:text-text'
@@ -598,8 +621,27 @@ export function Modal({
   );
 }
 
-export function EstadoCarga({ cargando, error }: { cargando: boolean; error: string | null }) {
-  if (error) return <Aviso>{error}</Aviso>;
+export function EstadoCarga({
+  cargando,
+  error,
+  onReintentar,
+}: {
+  cargando: boolean;
+  error: string | null;
+  onReintentar?: () => void;
+}) {
+  if (error) {
+    return (
+      <div className="grid justify-items-start gap-3">
+        <Aviso>{error}</Aviso>
+        {onReintentar && (
+          <Boton variante="tonal" onClick={onReintentar}>
+            Reintentar
+          </Boton>
+        )}
+      </div>
+    );
+  }
   if (cargando) return <p className="text-sm text-meta">Cargando…</p>;
   return null;
 }

@@ -45,7 +45,7 @@ Dos diferenciales:
 
 ## Brand Commitments
 
-- El producto se llama **Emplace**; "PGIM" es solo el código interno del proyecto y no aparece en la interfaz.
+- El producto se llama **Emplace**; "PGIM" fue el nombre provisorio: queda solo en identificadores técnicos y no aparece en la interfaz.
 - La marca Emplace (logo en `apps/web/public/marca/`) va donde el usuario todavía no está dentro de un restaurante: la landing pública (`/`, el buscador entre restaurantes), el login, el encabezado del comensal sin sesión, la pestaña del navegador y la vista previa de los links. La landing tiene su propia dirección visual, clásica y editorial: papel, una serif para los títulos y dorado (registro Clásico de `DESIGN.md`).
 - Desde que el comensal entra a una sucursal (carta, plato, reserva, mesa), manda la marca del restaurante: su nombre y la sucursal.
 - El panel no lleva marca: ni Emplace ni la del restaurante.
@@ -77,3 +77,6 @@ Dos diferenciales:
 Fuera del alcance actual; quedan registradas para una versión posterior.
 
 - **Marca propia del restaurante:** que cada restaurante cargue su logo y su color. El logo aparecería en la barra lateral del panel y en las pantallas del comensal dentro de la sucursal; el color reemplazaría al Dorado Hondo como acento en esas mismas superficies. Requiere sumar los campos al modelo de `Restaurante`.
+- **Días de cierre por sucursal:** que cada sucursal indique qué días no abre (por día de la semana o por fecha, como feriados). Métricas distinguiría un día cerrado de un día abierto sin ventas, y el promedio por día de la semana dejaría afuera los cierres. Hoy `HorarioServicio` no tiene día de la semana: cada sucursal abre todos los días y un día sin pagos se muestra como "sin ventas registradas". Requiere cambiar el DER 1 y `HorarioServicio`.
+- **Francos del personal:** que cada empleado pida un día libre y el gerente lo apruebe, para que el asistente de apertura no le asigne turnos ese día.
+- **Cambios en turnos publicados:** quitar o cambiar un turno de una semana ya confirmada, con aviso al empleado. Hoy solo se pueden sumar turnos.

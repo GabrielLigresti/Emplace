@@ -1,4 +1,4 @@
-import type { Franja } from '@pgim/shared';
+import { abreEl, type DiaSemana } from '@pgim/shared';
 import {
   elegirMesa,
   iniciosDelDia,
@@ -7,6 +7,7 @@ import {
   type MesaCandidata,
 } from '../domain/franjas/franjas';
 import { crearPrng } from './prng';
+import { semillasDeAnticipacion, sortearAnticipacion } from '../seed-produccion/anticipacion';
 
 // Generador puro del historial de ventas del seed: mismas reservas para la misma
 // semilla y el mismo `hoy`. No toca la base; el seed le pone ids, comensales,
@@ -19,12 +20,14 @@ export interface EntradaHistorial {
   hoy: Date;
   semanas: number;
   mesas: MesaCandidata[];
-  horarios: { franja: Franja; horaInicio: string; horaFin: string }[];
+  horarios: { nombre: string; horaInicio: string; horaFin: string }[];
+  diasCierre?: DiaSemana[]; // días en que la sucursal no abre: no tienen reservas
   platos: { id: string; precio: number }[];
 }
 
 export interface ReservaGenerada {
   inicio: Date;
+  creadaEn: Date; // anterior a `inicio`: cuándo se tomó la reserva
   cantidadPersonas: number;
   mesaId: string;
   lineas: { itemMenuId: string; cantidad: number; precioUnitario: number }[];
@@ -33,7 +36,9 @@ export interface ReservaGenerada {
 // Ocupación objetivo sobre la capacidad de la franja: más demanda el viernes y
 // el sábado, menos el lunes (índice = día de la semana, 0 = domingo).
 const FACTOR_DIA = [0.75, 0.45, 0.5, 0.55, 0.65, 0.9, 1];
-const FACTOR_FRANJA: Record<Franja, number> = { ALMUERZO: 0.8, CENA: 1 };
+// Por nombre de servicio; los que no figuran (desayuno, merienda…) usan el valor por defecto.
+const FACTOR_FRANJA: Record<string, number> = { Almuerzo: 0.8, Cena: 1 };
+const FACTOR_FRANJA_DEFECTO = 0.7;
 const OCUPACION_PICO = 0.6;
 const TENDENCIA_TOTAL = 0.15; // crecimiento a lo largo de todo el historial
 const RUIDO = 0.1; // ±10 %
@@ -45,6 +50,8 @@ const diaSemana = (fecha: string) => new Date(`${fecha}T00:00:00Z`).getUTCDay();
 export function generarReservasHistorial(entrada: EntradaHistorial): ReservaGenerada[] {
   const { hoy, semanas, mesas, horarios, platos } = entrada;
   const azar = crearPrng(entrada.semilla);
+  // Azar propio para la anticipación: no corre el resto de los datos.
+  const azarAnticipacion = crearPrng(semillasDeAnticipacion(entrada.semilla).historial);
   const entre = (n: number) => Math.floor(azar() * n);
   const dias = semanas * 7;
   const ultimo = sumarDias(fechaDe(hoy), -1);
@@ -65,6 +72,7 @@ export function generarReservasHistorial(entrada: EntradaHistorial): ReservaGene
   const reservas: ReservaGenerada[] = [];
   for (let d = 0; d < dias; d++) {
     const fecha = sumarDias(primero, d);
+    if (!abreEl(entrada.diasCierre ?? [], fecha)) continue;
     const tendencia = 1 + TENDENCIA_TOTAL * (d / dias);
     for (const h of horarios) {
       const inicios = iniciosDelDia(fecha, h.horaInicio, h.horaFin);
@@ -76,7 +84,7 @@ export function generarReservasHistorial(entrada: EntradaHistorial): ReservaGene
           inicios.length *
           OCUPACION_PICO *
           FACTOR_DIA[diaSemana(fecha)]! *
-          FACTOR_FRANJA[h.franja] *
+          (FACTOR_FRANJA[h.nombre] ?? FACTOR_FRANJA_DEFECTO) *
           tendencia *
           ruido,
       );
@@ -104,6 +112,9 @@ export function generarReservasHistorial(entrada: EntradaHistorial): ReservaGene
         }
         reservas.push({
           inicio: inicios[asignada.hora]!,
+          creadaEn: new Date(
+            inicios[asignada.hora]!.getTime() - sortearAnticipacion(azarAnticipacion) * 86_400_000,
+          ),
           cantidadPersonas: personas,
           mesaId: asignada.mesaId,
           lineas: [...porPlato].map(([itemMenuId, v]) => ({

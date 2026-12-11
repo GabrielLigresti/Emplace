@@ -5,6 +5,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly detalles?: unknown,
+    // Cuerpo completo de la respuesta (el 409 de sucursal trae reservasAfectadas fuera de detalles).
+    readonly cuerpo?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -56,7 +58,7 @@ async function leerRespuesta<T>(res: Response): Promise<T> {
         : 'No se pudo conectar con el servidor';
     const detalles =
       datos && typeof datos === 'object' && 'detalles' in datos ? datos.detalles : undefined;
-    throw new ApiError(res.status, mensaje, detalles);
+    throw new ApiError(res.status, mensaje, detalles, datos);
   }
   return datos as T;
 }

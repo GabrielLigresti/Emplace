@@ -11,10 +11,9 @@ const sucursal = {
   nombre: 'Centro',
   direccion: 'Calle 123',
   barrio: 'SAN_NICOLAS',
-  horarioApertura: '11:00',
-  horarioCierre: '23:30',
   toleranciaNoShowMin: 15,
-  horariosServicio: [{ franja: 'CENA', horaInicio: '20:00', horaFin: '23:00' }],
+  franjas: [{ nombre: 'Cena', horaInicio: '20:00', horaFin: '23:00' }],
+  diasCierre: [],
 };
 const registro = {
   restaurante: { nombre: 'Resto', cuit: '30-12345678-9' },
@@ -29,17 +28,8 @@ describe('esquemas de apertura', () => {
     );
   });
 
-  it('rechaza semanas fuera de 5-52 y coeficientes no positivos o enormes', () => {
+  it('rechaza coeficientes no positivos o enormes', () => {
     const base = { ...CONFIGURACION_APERTURA_POR_DEFECTO };
-    expect(
-      configuracionAperturaSchema.safeParse({ ...base, semanasHistoricoMinimo: 4 }).success,
-    ).toBe(false);
-    expect(
-      configuracionAperturaSchema.safeParse({ ...base, semanasHistoricoMinimo: 53 }).success,
-    ).toBe(false);
-    expect(
-      configuracionAperturaSchema.safeParse({ ...base, semanasHistoricoMinimo: 6.5 }).success,
-    ).toBe(false);
     expect(configuracionAperturaSchema.safeParse({ ...base, cubiertosPorMozo: 0 }).success).toBe(
       false,
     );
@@ -77,10 +67,13 @@ describe('esquemas de apertura', () => {
     expect(r.success).toBe(false);
   });
 
-  it('aplica las reglas de horario de la sucursal', () => {
+  it('aplica las reglas de los servicios de la sucursal', () => {
     const r = registroRestauranteSchema.safeParse({
       ...registro,
-      sucursal: { ...sucursal, horarioCierre: '10:00' },
+      sucursal: {
+        ...sucursal,
+        franjas: [{ nombre: 'Cena', horaInicio: '20:00', horaFin: '20:30' }],
+      },
     });
     expect(r.success).toBe(false);
   });

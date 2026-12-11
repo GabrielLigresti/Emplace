@@ -20,8 +20,8 @@ const NOMBRES = {
 };
 
 const HORARIOS: EstructuraSucursal['horarios'] = [
-  { franja: 'ALMUERZO', horaInicio: '12:00', horaFin: '16:00' },
-  { franja: 'CENA', horaInicio: '20:00', horaFin: '00:00' },
+  { id: 'f-almuerzo', nombre: 'Almuerzo', orden: 0, horaInicio: '12:00', horaFin: '16:00' },
+  { id: 'f-cena', nombre: 'Cena', orden: 1, horaInicio: '20:00', horaFin: '00:00' },
 ];
 
 const CATEGORIAS = ['Entradas', 'Principales', 'Postres', 'Bebidas'] as const;
@@ -171,8 +171,8 @@ describe('generarOperativa', () => {
       E.sucursales.flatMap((s) => s.mesas.map((m) => [m.id, m.numero] as const)),
     );
     const nombre = new Map(E.comensales.map((c) => [c.id, c.nombre]));
-    const franjaDe = (inicio: Date): 'ALMUERZO' | 'CENA' =>
-      inicio.getTime() < instanteBA(fechaBA(inicio), '18:00').getTime() ? 'ALMUERZO' : 'CENA';
+    const franjaDe = (inicio: Date): string =>
+      inicio.getTime() < instanteBA(fechaBA(inicio), '18:00').getTime() ? 'f-almuerzo' : 'f-cena';
     const usadas = new Set<unknown>();
     for (const r of vencidas) {
       const hora = new Intl.DateTimeFormat('es-AR', {
@@ -189,7 +189,7 @@ describe('generarOperativa', () => {
       usadas.add(a);
       expect(a!.tipo).toBe('INASISTENCIA');
       expect(a!.severidad).toBe('INFO');
-      expect(a!.franja).toBe(franjaDe(r.inicio as Date));
+      expect(a!.franjaId).toBe(franjaDe(r.inicio as Date));
       expect(ms(a!.fechaServicio)).toBe(Date.parse(`${fechaBA(r.inicio)}T00:00:00Z`));
       // Creada al vencer la tolerancia de 15 minutos, antes de la medianoche.
       expect(ms(a!.creadaEn)).toBeGreaterThanOrEqual(ms(r.inicio) + 15 * MIN);
@@ -485,5 +485,111 @@ describe('generarOperativa', () => {
 
   it('con otra semilla, la salida cambia', () => {
     expect(escenario(SEMILLA + 1).filas.reserva).not.toEqual(F.reserva);
+  });
+});
+
+describe('generarOperativa con días de cierre y tres servicios', () => {
+  const escalones: Escalon[] = [{ fecha: sumarDias(HOY, -20), factor: 1.05 }];
+  const azar = crearAzar(77);
+  const base = sucursalDePrueba(
+    azar,
+    'Fuego de Quebracho',
+    [2, 2, 4, 4, 4, 6, 6, 8],
+    true,
+    escalones,
+  );
+  const s: EstructuraSucursal = {
+    ...base,
+    horarios: [
+      HORARIOS[0]!,
+      { id: 'f-merienda', nombre: 'Merienda', orden: 1, horaInicio: '16:30', horaFin: '19:30' },
+      { ...HORARIOS[1]!, orden: 2 },
+    ],
+    diasCierre: ['LUNES'],
+  };
+  const comensales = comensalesDePrueba(azar, ['Fuego de Quebracho']);
+  const { filas } = generarOperativa(azar, [s], comensales, DIAS);
+  const horaBA = (d: unknown): number => new Date(ms(d) - 3 * 3_600_000).getUTCHours();
+
+  it('no genera reservas los lunes', () => {
+    const lunes = filas.reserva.filter(
+      (r) => new Date(fechaBA(r.inicio) + 'T00:00:00Z').getUTCDay() === 1,
+    );
+    expect(lunes).toHaveLength(0);
+    expect(filas.reserva.length).toBeGreaterThan(0);
+  });
+
+  it('reparte reservas en la merienda, a las 17 y a las 18', () => {
+    const horas = new Set(filas.reserva.map((r) => horaBA(r.inicio)));
+    expect(horas.has(17)).toBe(true);
+    expect(horas.has(18)).toBe(true);
+    // 16 es del almuerzo (termina a las 16:00) y 19 queda fuera de la merienda.
+    expect(horas.has(16)).toBe(false);
+    expect(horas.has(19)).toBe(false);
+  });
+});
+
+describe('generarOperativa: anticipación de las reservas', () => {
+  const sinAnticipacion = (reservas: typeof F.reserva) =>
+    reservas.map(({ creadaEn: _c, canceladaEn: _x, ...resto }) => resto);
+
+  it('toda reserva tiene creadaEn anterior a su inicio', () => {
+    for (const r of F.reserva) expect(ms(r.creadaEn)).toBeLessThan(ms(r.inicio));
+  });
+
+  it('toda CANCELADA tiene creadaEn < canceladaEn < inicio, y las demás no tienen canceladaEn', () => {
+    const canceladas = F.reserva.filter((r) => r.estado === 'CANCELADA');
+    expect(canceladas.length).toBeGreaterThan(0);
+    for (const r of F.reserva) {
+      if (r.estado === 'CANCELADA') {
+        expect(ms(r.canceladaEn)).toBeGreaterThan(ms(r.creadaEn));
+        expect(ms(r.canceladaEn)).toBeLessThan(ms(r.inicio));
+        expect(ms(r.canceladaEn)).toBeLessThan(INICIO_HOY);
+      } else {
+        expect(r.canceladaEn).toBeNull();
+      }
+    }
+  });
+
+  it('con otra curva cambian solo creadaEn y canceladaEn: el resto del historial sale igual', () => {
+    const generar = (curva?: [number, number][]) => {
+      const azar = crearAzar(SEMILLA);
+      const sucursales = E.sucursales;
+      return generarOperativa(azar, sucursales, E.comensales, DIAS, { curva });
+    };
+    // Los ids de la reserva salen del azar principal, así que se regenera con la misma semilla.
+    const base = generar();
+    const corta = generar([
+      [0, 1],
+      [0.5, 0.5],
+      [3, 0],
+    ]);
+    expect(base.filas.reserva.map((r) => r.creadaEn)).not.toEqual(
+      corta.filas.reserva.map((r) => r.creadaEn),
+    );
+    expect(sinAnticipacion(corta.filas.reserva)).toEqual(sinAnticipacion(base.filas.reserva));
+    expect({ ...corta.filas, reserva: [] }).toEqual({ ...base.filas, reserva: [] });
+    expect(corta.cuentasCerradas).toEqual(base.cuentasCerradas);
+  });
+
+  it('la misma semilla da la misma anticipación', () => {
+    const otra = escenario(SEMILLA);
+    expect(otra.filas.reserva.map((r) => r.creadaEn)).toEqual(F.reserva.map((r) => r.creadaEn));
+  });
+
+  it('tendenciaFinal mantiene la demanda en el nivel del final del historial', () => {
+    const futuros = Array.from({ length: 30 }, (_, i) => sumarDias(HOY, i + 1));
+    let con = 0;
+    let sin = 0;
+    for (let semilla = 1; semilla <= 8; semilla++) {
+      const generar = (tendenciaFinal: boolean) =>
+        generarOperativa(crearAzar(semilla), E.sucursales, E.comensales, futuros, {
+          tendenciaFinal,
+        }).filas.reserva.length;
+      con += generar(true);
+      sin += generar(false);
+    }
+    expect(con / sin).toBeGreaterThan(1.03);
+    expect(con / sin).toBeLessThan(1.12);
   });
 });
