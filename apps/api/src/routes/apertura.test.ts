@@ -29,6 +29,7 @@ jest.mock('../repositories/planificacion.repository', () => ({
     deSemana: jest.fn(),
     turnosPropios: jest.fn(),
     contexto: jest.fn(),
+    pronosticosGuardados: jest.fn(),
     asignarTurno: jest.fn(),
   },
 }));
@@ -69,6 +70,17 @@ describe('/api/apertura', () => {
     repo.contarReservasNuevas.mockResolvedValue(3);
     repo.pronosticosDeSemana.mockResolvedValue([]);
     planRepo.deSemana.mockResolvedValue(null);
+    planRepo.pronosticosGuardados.mockResolvedValue([]);
+    planRepo.contexto.mockResolvedValue({
+      horarios: [],
+      diasCierre: [],
+      recetas: new Map(),
+      existencias: new Map(),
+      conReceta: new Set(),
+      capacidadMesas: [],
+      reservas: [],
+      empleados: [],
+    });
   });
 
   it('sin sesión responde 401', async () => {

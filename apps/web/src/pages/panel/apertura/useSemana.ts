@@ -55,6 +55,16 @@ export function useSemana<T>(ruta: string | null) {
     return () => pedidos.current.invalidar();
   }, [ruta, traer]);
 
+  // Al volver a la pestaña se actualiza sola: el stock o los turnos pudieron cambiar en otra.
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState === 'visible' && rutaActual.current !== null)
+        void traer(rutaActual.current, true);
+    };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => document.removeEventListener('visibilitychange', alVolver);
+  }, [traer]);
+
   const vigente = estado.ruta === ruta;
 
   return {

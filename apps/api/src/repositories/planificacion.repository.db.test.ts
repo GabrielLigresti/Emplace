@@ -696,6 +696,62 @@ describe('planificación de turnos', () => {
     expect(alertas[0]!.descripcion).toContain('Gaseosa');
   });
 
+  it('el asistente deja de marcar el faltante al cargar stock, sin regenerar', async () => {
+    const gaseosa = await prisma.componenteInventario.create({
+      data: {
+        restauranteId: e.restauranteId,
+        tipo: 'INSUMO',
+        nombre: 'Gaseosa',
+        unidadBase: 'UNIDAD',
+      },
+    });
+    const existencia = await prisma.existencia.create({
+      data: { sucursalId: e.sucursalId, componenteId: gaseosa.id, cantidadActual: 5 },
+    });
+    const categoria = await prisma.categoria.findFirstOrThrow({
+      where: { restauranteId: e.restauranteId },
+    });
+    const reventa = await prisma.itemMenu.create({
+      data: {
+        restauranteId: e.restauranteId,
+        categoriaId: categoria.id,
+        nombre: 'Gaseosa 500',
+        precio: 500,
+        insumoId: gaseosa.id,
+      },
+    });
+    const demanda = [{ itemMenuId: reventa.id, cantidad: 8 }];
+    await planificacionRepository.planificar(
+      tenant,
+      SEMANA,
+      fases([fila('2026-11-09', 'CENA', demanda)]),
+    );
+    const servicio = createAperturaService(aperturaRepository, planificacionRepository);
+    await prisma.configuracionApertura.create({
+      data: { sucursalId: e.sucursalId, cubiertosPorMozo: 20, platosPorCocineroHora: 12 },
+    });
+    const faltaStock = async () =>
+      (
+        await servicio.obtenerAsistente(tenant, new Date('2026-11-04T15:00:00Z'))
+      ).planificacion.alertas.some((a) => a.tipo === 'FALTANTE_STOCK_PREVISTO');
+
+    expect(await faltaStock()).toBe(true);
+    await prisma.existencia.update({
+      where: { id: existencia.id },
+      data: { cantidadActual: 100 },
+    });
+    expect(await faltaStock()).toBe(false);
+    await prisma.existencia.update({ where: { id: existencia.id }, data: { cantidadActual: 0 } });
+    expect(await faltaStock()).toBe(true);
+    // Los pronósticos guardados no se ven desde otro restaurante.
+    expect(
+      await planificacionRepository.pronosticosGuardados(
+        { ...tenant, restauranteId: (await crearEscenario()).restauranteId },
+        SEMANA,
+      ),
+    ).toEqual([]);
+  });
+
   // 12 semanas hasta ayer: dos servicios por día, con su cuenta cerrada y un pedido entregado.
   async function cargarHistorial12Semanas() {
     const mesa = await prisma.mesa.findFirstOrThrow({ where: { sucursalId: e.sucursalId } });

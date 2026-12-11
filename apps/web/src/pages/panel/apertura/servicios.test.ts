@@ -111,7 +111,6 @@ function enCurso(servicios: ServicioEnCurso[], over: Partial<SemanaEnCurso> = {}
 }
 
 const alerta = (tipo: AlertaSimulador['tipo'], descripcion: string): AlertaSimulador => ({
-  id: descripcion,
   tipo,
   severidad: 'CRITICA',
   descripcion,
@@ -171,7 +170,7 @@ describe('semana que viene', () => {
     expect(pendientesDeSiguiente(a)).toEqual([]);
   });
 
-  it('marca stock y mesas desde las alertas guardadas', () => {
+  it('marca stock y mesas desde las alertas', () => {
     const a = siguiente({ personal: [] });
     a.planificacion.alertas = [
       alerta('FALTANTE_STOCK_PREVISTO', 'Falta harina'),

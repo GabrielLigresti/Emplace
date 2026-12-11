@@ -1,26 +1,7 @@
-import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CircleAlert, CircleCheck, TriangleAlert } from 'lucide-react';
 import { Aviso, Boton, Panel, claseBoton } from '../../../components/ui';
-import { formatoHora } from '../../../lib/formato';
 import { textoAsignar, type Pendiente } from './servicios';
-
-const diaDelAviso = new Intl.DateTimeFormat('es-AR', {
-  timeZone: 'America/Argentina/Buenos_Aires',
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-});
-
-// Cuándo se verificó el stock de la planificación guardada.
-export function StockVerificado({ generadaEn }: { generadaEn: string }) {
-  const dia = diaDelAviso.format(new Date(generadaEn)).replace(',', '');
-  return (
-    <span className="block text-xs text-meta">
-      Stock verificado el {dia} a las {formatoHora(generadaEn)}
-    </span>
-  );
-}
 
 function Fila({
   pendiente: p,
@@ -68,7 +49,6 @@ export function Pendientes({
   puedeAsignar,
   puedeVerStock,
   onAsignar,
-  pie,
 }: {
   titulo: string;
   pendientes: Pendiente[];
@@ -77,17 +57,9 @@ export function Pendientes({
   puedeAsignar: boolean;
   puedeVerStock: boolean;
   onAsignar(asignar: NonNullable<Pendiente['asignar']>): void;
-  pie?: ReactNode;
 }) {
   if (pendientes.length === 0) {
-    if (!linea) return pie ? <>{pie}</> : null;
-    // Sin pendientes, el pie queda dentro del mismo aviso que la línea.
-    return (
-      <Aviso tono="ok">
-        {linea}
-        {pie && <span className="mt-0.5 block text-meta">{pie}</span>}
-      </Aviso>
-    );
+    return linea ? <Aviso tono="ok">{linea}</Aviso> : null;
   }
   return (
     <Panel titulo={titulo}>
@@ -102,16 +74,11 @@ export function Pendientes({
           />
         ))}
       </ul>
-      {(linea || pie) && (
-        <div className="mt-3 grid gap-2 border-t border-line pt-3">
-          {linea && (
-            <p className="flex items-start gap-2 text-sm text-ok">
-              <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {linea}
-            </p>
-          )}
-          {pie}
-        </div>
+      {linea && (
+        <p className="mt-3 flex items-start gap-2 border-t border-line pt-3 text-sm text-ok">
+          <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {linea}
+        </p>
       )}
     </Panel>
   );
