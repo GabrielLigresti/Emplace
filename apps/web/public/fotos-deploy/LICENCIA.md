@@ -31,7 +31,7 @@ Las doce fotos de la carta de Doble Medallón se generaron el 13/12/2026 con Gem
 
 ### Nonna Ermelinda, Fuego de Quebracho, Hoshi Sushi Bar, Horno de Barrio y El Bodegón de Don Anselmo
 
-Las fotos de las cartas de estos cinco restaurantes y la del agua mineral se generaron el 13/12/2026 con Gemini (Nano Banana), con el mismo estilo: foto de producto realista, plato centrado sobre fondo blanco liso. Los PNG originales son de 2048 × 2048; se reescalaron a 1000 × 1000 y se convirtieron a WebP sobre fondo blanco. `parrilla/copa-de-vino-tinto.webp` y `bebidas/agua-mineral.webp` también las usan otros restaurantes.
+Las fotos de las cartas de estos cinco restaurantes y la del agua mineral se generaron el 13/12/2026 con Gemini (Nano Banana), con el mismo estilo: foto de producto realista, plato centrado sobre fondo blanco liso. Los PNG originales, de 2048 × 2048, están en `fotos-gemini/<restaurante>/` (el agua, en `fotos-gemini/bebidas/`), en la raíz del repo. Se reescalaron a 1000 × 1000 y se convirtieron a WebP sobre fondo blanco. `parrilla/copa-de-vino-tinto.webp` y `bebidas/agua-mineral.webp` también las usan otros restaurantes.
 
 `pastas/`: `caprese.webp`, `spaghetti-bolognesa.webp`, `ravioles-salvia.webp`, `noquis-mozzarella.webp`, `penne-salsa-rosa.webp`, `pasta-limon-pimienta.webp`, `pasta-vegetales-albahaca.webp`, `pasta-camarones.webp`, `cannoli.webp` y `semifreddo-cannoli.webp`.
 
