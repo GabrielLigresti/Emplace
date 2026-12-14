@@ -183,10 +183,13 @@ describe('generarReservasFuturas', () => {
     });
 
     it('respeta la anticipación mínima al adelantar la hora de toma', () => {
+      // Corte 2 minutos antes de la cena: el recorte de la hora de toma (corte − 1 min) no puede
+      // dejar las de las 20:00 a menos de 5 minutos, porque solo adelanta la toma.
       const completa = generarReservasFuturas(77, sucursales, gente, HOY, undefined, {
-        corte,
+        corte: instanteBA(HOY, '19:58').getTime(),
         semanaCompleta: new Set(['Restaurante A']),
       });
+      expect(completa.some((f) => ms(f.inicio) === instanteBA(HOY, '20:00').getTime())).toBe(true);
       for (const f of completa) {
         expect(ms(f.inicio) - ms(f.creadaEn)).toBeGreaterThanOrEqual(5 * 60_000);
       }
