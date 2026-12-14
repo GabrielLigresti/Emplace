@@ -2,9 +2,10 @@
 // después de la seed anterior en una sucursal, que es lo que se perdería. Solo lee.
 //
 // La seed genera ids UUID v4; lo que crea la app usa el default uuid(7), que lleva la hora de
-// creación en los primeros 48 bits. El primer uuid v7 de la base es el del final de la seed
-// (pronósticos y planificación que arma después de insertar), así que todo v7 posterior a esa
-// hora más un margen es carga manual o de la operación real.
+// creación en los primeros 48 bits. Las primeras filas v7 de la base son las que la seed crea
+// por servicios después de insertar (los modelos RA y las planificaciones en borrador), así que
+// todo v7 posterior a esa hora más un margen es carga manual o de la operación real. Los
+// pronósticos no sirven de ancla: se guardan con ids v4.
 //
 //   npm run db:perdidas-seed -w @pgim/api -- [--restaurante="Doble Medallón"] [--sucursal=Almagro]
 //     [--desde=AAAA-MM-DDTHH:MM]
@@ -44,14 +45,34 @@ function seccion(titulo: string, filas: string[], total = filas.length): void {
   if (filas.length > 15) console.log(`  · … y ${filas.length - 15} más`);
 }
 
-async function inicioDeLaSeed(): Promise<number> {
-  const pronosticos = await prisma.pronostico.findMany({ select: { id: true } });
-  const planificaciones = await prisma.planificacionTurnos.findMany({ select: { id: true } });
-  const horas = [...pronosticos, ...planificaciones]
-    .map((p) => horaV7(p.id))
-    .filter((h): h is number => h !== null);
-  if (horas.length === 0) throw new Error('No hay pronósticos v7: pasá --desde a mano.');
-  return Math.min(...horas);
+// La fila v7 más vieja entre las que crea la seed al final, con su origen para verificarla.
+async function inicioDeLaSeed(): Promise<{ hora: number; origen: string }> {
+  const modelos = await prisma.modeloRA.findMany({
+    select: { id: true, itemMenu: { select: { nombre: true } } },
+  });
+  const planificaciones = await prisma.planificacionTurnos.findMany({
+    select: {
+      id: true,
+      semanaDesde: true,
+      sucursal: { select: { nombre: true, restaurante: { select: { nombre: true } } } },
+    },
+  });
+  const candidatas = [
+    ...modelos.map((m) => ({ id: m.id, origen: `modelo RA de «${m.itemMenu.nombre}»` })),
+    ...planificaciones.map((p) => ({
+      id: p.id,
+      origen:
+        `planificación de ${p.sucursal.restaurante.nombre} ${p.sucursal.nombre}, ` +
+        `semana del ${p.semanaDesde.toISOString().slice(0, 10)}`,
+    })),
+  ]
+    .map((c) => ({ hora: horaV7(c.id), origen: c.origen }))
+    .filter((c): c is { hora: number; origen: string } => c.hora !== null)
+    .sort((a, b) => a.hora - b.hora);
+  if (candidatas.length === 0) {
+    throw new Error('No hay modelos RA ni planificaciones con id v7: pasá --desde a mano.');
+  }
+  return candidatas[0]!;
 }
 
 async function main(): Promise<void> {
@@ -74,8 +95,11 @@ async function main(): Promise<void> {
     console.log(`Cuenta desde ${fechaBA(desde)} (indicado a mano).`);
   } else {
     const inicio = await inicioDeLaSeed();
-    desde = inicio + MARGEN_SEED_MS;
-    console.log(`La seed anterior terminó cerca de ${fechaBA(inicio)} (hora de Buenos Aires).`);
+    desde = inicio.hora + MARGEN_SEED_MS;
+    console.log(
+      `La seed anterior terminó cerca de ${fechaBA(inicio.hora)} (hora de Buenos Aires), ` +
+        `según el ${inicio.origen}.`,
+    );
     console.log(`Cuenta lo creado después de ${fechaBA(desde)}.`);
   }
   console.log(`Sucursal: ${nombreRestaurante} ${nombreSucursal}`);
@@ -155,20 +179,19 @@ async function main(): Promise<void> {
 
   // ── Stock y producción ──
   const movimientos = await prisma.movimientoStock.findMany({
-    where: { existencia: { sucursalId: S } },
+    where: { existencia: { sucursalId: S }, lineaPedidoId: null },
     select: {
       id: true,
       cantidad: true,
       motivoMerma: true,
       tandaId: true,
-      lineaPedidoId: true,
       existencia: { select: { componente: { select: { nombre: true } } } },
     },
   });
   seccion(
-    'Movimientos de stock (ingresos, mermas, conteos, consumos)',
+    'Movimientos de stock manuales (ingresos, mermas, conteos y tandas)',
     movimientos
-      .filter((m) => nuevo(m.id) && m.lineaPedidoId === null)
+      .filter((m) => nuevo(m.id))
       .map(
         (m) =>
           `${cuando(m.id)} · ${m.existencia.componente.nombre} · ${m.cantidad.toString()}${m.motivoMerma ? ' · merma ' + m.motivoMerma : ''}${m.tandaId ? ' · tanda' : ''}`,
@@ -269,6 +292,45 @@ async function main(): Promise<void> {
       .map((e) => `${fechaBA(e.actualizadoEn.getTime())} · ${e.itemMenu.nombre} · ${e.estado}`),
   );
 
+  const modelosRa = await prisma.modeloRA.findMany({
+    where: { itemMenu: { restauranteId: R } },
+    select: { id: true, urlModelo: true, itemMenu: { select: { nombre: true } } },
+  });
+  seccion(
+    'Modelos RA cargados por la app (la seed solo recrea los suyos)',
+    modelosRa
+      .filter((m) => nuevo(m.id))
+      .map((m) => `${cuando(m.id)} · ${m.itemMenu.nombre} · ${m.urlModelo}`),
+  );
+  const menus = await prisma.menu.findMany({
+    where: { restauranteId: R },
+    select: { id: true, nombre: true },
+  });
+  seccion(
+    'Menús creados',
+    menus.filter((m) => nuevo(m.id)).map((m) => `${cuando(m.id)} · ${m.nombre}`),
+  );
+
+  // ── Configuración de la sucursal ──
+  const franjas = await prisma.franjaServicio.findMany({
+    where: { sucursalId: S },
+    select: { id: true, nombre: true, activa: true },
+  });
+  seccion(
+    'Franjas de servicio creadas',
+    franjas
+      .filter((f) => nuevo(f.id))
+      .map((f) => `${cuando(f.id)} · ${f.nombre}${f.activa ? '' : ' · dada de baja'}`),
+  );
+  const roles = await prisma.rol.findMany({
+    where: { restauranteId: R },
+    select: { id: true, nombre: true },
+  });
+  seccion(
+    'Roles creados (del restaurante)',
+    roles.filter((r) => nuevo(r.id)).map((r) => `${cuando(r.id)} · ${r.nombre}`),
+  );
+
   // ── Fidelización (del restaurante) ──
   const visitas = await prisma.visita.findMany({
     where: { cuentaFidelidad: { restauranteId: R } },
@@ -282,6 +344,20 @@ async function main(): Promise<void> {
     where: { restauranteId: R },
     select: { id: true },
   });
+  const grupos = await prisma.grupoBeneficios.findMany({
+    where: { restauranteId: R },
+    select: { id: true, nombre: true },
+  });
+  const beneficios = await prisma.beneficio.findMany({
+    where: { restauranteId: R },
+    select: { id: true, nombre: true, activo: true },
+  });
+  seccion('Beneficios y grupos de beneficios creados', [
+    ...grupos.filter((g) => nuevo(g.id)).map((g) => `${cuando(g.id)} · grupo ${g.nombre}`),
+    ...beneficios
+      .filter((b) => nuevo(b.id))
+      .map((b) => `${cuando(b.id)} · ${b.nombre}${b.activo ? '' : ' · inactivo'}`),
+  ]);
   console.log(
     `\nFidelización: ${visitas.filter((v) => nuevo(v.id)).length} visitas, ` +
       `${puntos.filter((p) => nuevo(p.id)).length} movimientos de puntos y ` +
@@ -297,6 +373,23 @@ async function main(): Promise<void> {
     usuarios
       .filter((u) => nuevo(u.id))
       .map((u) => `${cuando(u.id)} · ${u.email} · ${u.tipo}${u.googleId ? ' · Google' : ''}`),
+  );
+
+  const sucursalesNuevas = await prisma.sucursal.findMany({
+    select: { id: true, nombre: true, restaurante: { select: { id: true, nombre: true } } },
+  });
+  seccion(
+    'Restaurantes o sucursales dados de alta desde la app (toda la base)',
+    sucursalesNuevas
+      .filter((x) => nuevo(x.id) || nuevo(x.restaurante.id))
+      .map((x) => `${x.restaurante.nombre} ${x.nombre}`),
+  );
+  const medios = await prisma.medioPagoGuardado.findMany({
+    select: { id: true, ultimos4: true },
+  });
+  seccion(
+    'Medios de pago guardados (toda la base)',
+    medios.filter((m) => nuevo(m.id)).map((m) => `${cuando(m.id)} · terminada en ${m.ultimos4}`),
   );
 
   // ── Salón ──
@@ -315,8 +408,10 @@ async function main(): Promise<void> {
 
   console.log(`\nSin nada creado después de la seed: ${sinCambios.join('; ')}.`);
   console.log(
-    '\nNo se detectan: ediciones sobre filas de la seed sin fecha propia (precios, mesas ' +
-      'movidas, datos de empleados) ni cambios de estado de reservas o pedidos de la seed.',
+    '\nNo se detectan, y también se pierden: ediciones sobre filas de la seed (precios, ' +
+      'platos dados de baja, mesas movidas, datos de empleados, modelos RA reemplazados), ' +
+      'cambios de estado de reservas o pedidos de la seed, empleados de la seed asignados a ' +
+      'otra sucursal, permisos de roles y platos agregados a un menú de la seed.',
   );
 }
 
