@@ -814,6 +814,8 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
     carpeta: 'hamburgueseria',
     dominio: 'doblemedallon.com.ar',
     ajustePrecio: ajustePrecioDe('Doble Medallón'),
+    // Sucursal de la demo grabada (Almagro): la semana en curso sale llena de reservas.
+    semanaCompleta: true,
     sucursales: [
       {
         nombre: 'Colegiales',

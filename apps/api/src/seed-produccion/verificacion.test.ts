@@ -226,6 +226,24 @@ describe('sinFechasFuturas', () => {
   });
 });
 
+describe('sinFechasFuturas con corte', () => {
+  it('deja pasar las PENDIENTES de hoy después del corte y no las de antes', () => {
+    const corte = t(HOY, '15:30').getTime();
+    const errores = sinFechasFuturas(
+      [
+        { tabla: 'reserva', id: 'r1', estado: 'PENDIENTE', instante: t(HOY, '21:00') },
+        { tabla: 'reserva', id: 'r2', estado: 'PENDIENTE', instante: t(HOY, '13:00') },
+        { tabla: 'pago', id: 'p1', instante: t(HOY, '12:00') },
+      ],
+      HOY,
+      corte,
+    );
+    expect(errores).toHaveLength(2);
+    expect(errores.some((e) => e.includes('r2'))).toBe(true);
+    expect(errores.some((e) => e.includes('p1'))).toBe(true);
+  });
+});
+
 describe('reservasConCreacionCoherente', () => {
   const reserva = (id: string, estado: string, inicio: Date, creadaEn?: Date | null) => ({
     id,

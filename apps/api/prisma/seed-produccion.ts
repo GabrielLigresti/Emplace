@@ -1,10 +1,13 @@
 // Seed final de producción: 6 restaurantes de 2 sucursales, su personal, 1.000 comensales y
 // 6 meses de operativa coherente (reservas, pedidos, pagos, stock, fidelización, turnos y alertas),
-// más las reservas pendientes de los próximos 30 días. Todo sale de una semilla fija: con la misma
-// `hoy`, los datos generados quedan idénticos (misma huella).
+// más las reservas pendientes desde el momento de la corrida hasta dentro de 30 días. Todo sale de
+// una semilla fija: con la misma `hoy` y `hora`, los datos generados quedan idénticos (misma huella).
 //
-//   npm run db:seed:produccion -w @pgim/api -- [--hoy=AAAA-MM-DD] [--semilla=N] [--anticipacion=F]
-//     [--vaciar --confirmar]
+//   npm run db:seed:produccion -w @pgim/api -- [--hoy=AAAA-MM-DD [--hora=HH:MM]] [--semilla=N]
+//     [--anticipacion=F] [--vaciar --confirmar]
+//
+// Sin --hoy, el corte de las reservas futuras es la hora real de la corrida. Con --hoy, el de
+// --hora; sin --hora, la medianoche de hoy, y las futuras arrancan mañana.
 //
 // --semilla cambia la semilla de los datos y --anticipacion multiplica los días de la curva con
 // que se toman las reservas (0.5 = la mitad de anticipación, 2 = el doble); sirven para medir.
@@ -145,6 +148,8 @@ function fechaDeHoyBA(): string {
 
 function leerArgumentos(): {
   hoy: string;
+  // Instante de la corrida para las reservas futuras, en ms.
+  corte: number | undefined;
   semilla: number;
   anticipacion: number;
   vaciar: boolean;
@@ -156,6 +161,10 @@ function leerArgumentos(): {
   const hoyArg = valorDe('hoy');
   if (hoyArg !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(hoyArg)) {
     throw new Error(`--hoy tiene que ser AAAA-MM-DD (llegó "${hoyArg}")`);
+  }
+  const horaArg = valorDe('hora');
+  if (horaArg !== undefined && (hoyArg === undefined || !/^\d{2}:\d{2}$/.test(horaArg))) {
+    throw new Error(`--hora tiene que ser HH:MM y va con --hoy (llegó "${horaArg}")`);
   }
   const semillaArg = valorDe('semilla');
   if (semillaArg !== undefined && !/^\d{1,10}$/.test(semillaArg)) {
@@ -172,6 +181,12 @@ function leerArgumentos(): {
   }
   return {
     hoy: hoyArg ?? fechaDeHoyBA(),
+    corte:
+      hoyArg === undefined
+        ? Date.now()
+        : horaArg === undefined
+          ? undefined
+          : instanteBA(hoyArg, horaArg).getTime(),
     semilla: semillaArg === undefined ? SEMILLA_POR_DEFECTO : Number(semillaArg),
     anticipacion: anticipacionArg === undefined ? 1 : Number(anticipacionArg),
     vaciar: args.includes('--vaciar'),
@@ -449,6 +464,7 @@ function generar(
   dias: string[],
   semilla: number,
   curva: CurvaTabulada,
+  corte: number | undefined,
 ): Generado {
   const sucursales = restaurantes.flatMap((r) => r.sucursales);
   const { filas, cuentasCerradas } = generarOperativa(
@@ -643,6 +659,12 @@ function generar(
     comensales,
     hoy,
     curva,
+    {
+      corte,
+      semanaCompleta: new Set(
+        restaurantes.filter((r) => r.seed.semanaCompleta).map((r) => r.seed.nombre),
+      ),
+    },
   );
 
   return { filas, futuras, stock, costoVigente, fidelizacion, turnos };
@@ -1085,7 +1107,7 @@ async function pronosticarSemanaEnCurso(
 }
 
 async function main(): Promise<void> {
-  const { hoy, semilla, anticipacion, vaciar, confirmar } = leerArgumentos();
+  const { hoy, corte, semilla, anticipacion, vaciar, confirmar } = leerArgumentos();
   const hayDatos = (await prisma.usuario.count()) > 0 || (await prisma.restaurante.count()) > 0;
   if (hayDatos && !(vaciar && confirmar)) {
     console.error(
@@ -1098,6 +1120,11 @@ async function main(): Promise<void> {
 
   console.log(
     `Seed de producción (hoy = ${hoy}, semilla ${semilla}, anticipación x${anticipacion})`,
+  );
+  console.log(
+    corte === undefined
+      ? '  reservas futuras desde mañana'
+      : `  reservas futuras desde ${new Date(corte - 3 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')} (hora de Buenos Aires)`,
   );
   const inicioGeneracion = Date.now();
   const azar = crearAzar(semilla);
@@ -1119,7 +1146,7 @@ async function main(): Promise<void> {
   const restaurantes = RESTAURANTES.map((r, i) => armarRestaurante(azar, r, plantel[i]!, hoy));
 
   const curva = escalarCurva(CURVA_GENERICA, anticipacion);
-  const g = generar(azar, restaurantes, comensales, hoy, dias, semilla, curva);
+  const g = generar(azar, restaurantes, comensales, hoy, dias, semilla, curva, corte);
   const tiempoGeneracion = segundos(inicioGeneracion);
   console.log(
     `  stock: ${g.stock.movimientos.length} movimientos, ${g.stock.tandas.length} tandas; ` +
@@ -1135,7 +1162,7 @@ async function main(): Promise<void> {
   const fuera = perfilesFueraDeRango(comensales, reservasPorComensal);
 
   // Verificación en memoria: si falla, no se toca la base.
-  const errores = verificarFilas(filasVerificables(restaurantes, comensales, g), hoy);
+  const errores = verificarFilas(filasVerificables(restaurantes, comensales, g), hoy, corte);
   if (errores.length > 0) {
     console.error(`La verificación encontró ${errores.length} errores. No se escribió nada:`);
     for (const e of errores) console.error(`  - ${e}`);
@@ -1173,7 +1200,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
   }
 
-  const erroresBase = await verificar(prisma, hoy);
+  const erroresBase = await verificar(prisma, hoy, corte);
   console.log(`Inserción lista en ${tiempoInsercion}.`);
   if (erroresBase.length > 0) {
     console.error(`El control contra la base encontró ${erroresBase.length} errores:`);

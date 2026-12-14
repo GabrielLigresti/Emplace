@@ -52,6 +52,8 @@ export interface RestauranteSeed {
   intermedios: IntermedioSeed[];
   platos: PlatoSeed[];
   modelosRa?: readonly ModeloRaSeed[];
+  // La semana en curso con todas sus reservas ya tomadas, para grabar la demo con movimiento.
+  semanaCompleta?: true;
   // Precio de hoy del plato, sobre el de la carta base.
   ajustePrecio: (plato: PlatoSeed) => number;
 }

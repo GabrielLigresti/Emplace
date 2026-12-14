@@ -135,4 +135,48 @@ describe('generarReservasFuturas', () => {
     };
     expect(una()).toEqual(una());
   });
+
+  describe('con corte en el momento de la corrida', () => {
+    // HOY es viernes: la semana en curso termina el domingo 29.
+    const corte = instanteBA(HOY, '15:30').getTime();
+    const finDeSemana = instanteBA(sumarDias(HOY, 3), '00:00').getTime();
+    const conCorte = generarReservasFuturas(77, sucursales, gente, HOY, undefined, { corte });
+
+    it('arrancan en el corte, incluido el resto de hoy, y se tomaron antes de él', () => {
+      expect(conCorte.some((f) => diaBA(f.inicio) === HOY)).toBe(true);
+      for (const f of conCorte) {
+        expect(ms(f.inicio)).toBeGreaterThanOrEqual(corte);
+        expect(ms(f.inicio)).toBeLessThan(instanteBA(sumarDias(HOY, 31), '00:00').getTime());
+        expect(ms(f.creadaEn)).toBeLessThan(corte);
+      }
+    });
+
+    it('la semana completa llena la semana en curso solo del restaurante elegido', () => {
+      const completa = generarReservasFuturas(77, sucursales, gente, HOY, undefined, {
+        corte,
+        semanaCompleta: new Set(['Restaurante A']),
+      });
+      const deA = new Set(
+        sucursales.filter((s) => s.restaurante === 'Restaurante A').map((s) => s.id),
+      );
+      const enSemana = (filas: typeof completa, deRestauranteA: boolean) =>
+        filas.filter((f) => deA.has(f.sucursalId) === deRestauranteA && ms(f.inicio) < finDeSemana)
+          .length;
+      expect(enSemana(completa, true)).toBeGreaterThan(enSemana(conCorte, true) * 1.5);
+      expect(enSemana(completa, false)).toBeLessThanOrEqual(enSemana(conCorte, false));
+      for (const f of completa) {
+        expect(f.estado).toBe('PENDIENTE');
+        expect(ms(f.inicio)).toBeGreaterThanOrEqual(corte);
+        expect(ms(f.creadaEn)).toBeLessThan(corte);
+      }
+      const verificables = completa.map((f) => ({
+        id: f.id!,
+        mesaId: f.mesaId,
+        comensalId: f.comensalId,
+        inicio: f.inicio as Date,
+        estado: f.estado as string,
+      }));
+      expect(sinReservasSuperpuestas(verificables)).toEqual([]);
+    });
+  });
 });
