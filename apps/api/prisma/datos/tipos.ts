@@ -52,6 +52,9 @@ export interface RestauranteSeed {
   intermedios: IntermedioSeed[];
   platos: PlatoSeed[];
   modelosRa?: readonly ModeloRaSeed[];
+  // La semana en curso con todas sus reservas ya tomadas, como en una operación real con la
+  // semana reservada: sin esto, la curva de anticipación deja los próximos días casi vacíos.
+  semanaCompleta?: true;
   // Precio de hoy del plato, sobre el de la carta base.
   ajustePrecio: (plato: PlatoSeed) => number;
 }

@@ -3,10 +3,7 @@
 import {
   abreEl,
   PERMISOS,
-  buscarLugarLibre,
-  rectanguloMesa,
   type CodigoPermiso,
-  type RectanguloMesa,
   type RolPredeterminado,
   type UnidadBase,
   type UnidadMedida,
@@ -27,6 +24,7 @@ import {
   type Componente,
 } from '../src/domain/receta/receta';
 import { iniciosDelDia, sumarDias } from '../src/domain/franjas/franjas';
+import { distribuirSalon } from '../src/seed-produccion/salon';
 import { semanaSiguiente } from '../src/domain/pronostico/pronostico';
 import { produccionService } from '../src/services/produccion/produccion.service';
 import { recetaRepository } from '../src/repositories/receta.repository';
@@ -36,7 +34,7 @@ import { stockRepository } from '../src/repositories/stock.repository';
 export type NombreSucursal = string;
 
 // Salón de cada sucursal (CU-14): capacidades en orden de número de mesa,
-// ubicadas en el primer lugar libre del lienzo de 100 × 60, todas horizontales.
+// repartidas en filas por el lienzo de 100 × 60 (distribuirSalon), todas horizontales.
 export interface SalonSeed {
   capacidades: number[];
 }
@@ -132,15 +130,10 @@ export async function seedSalon(
   sucursalId: string,
   { capacidades }: SalonSeed,
 ): Promise<void> {
-  const ocupadas: RectanguloMesa[] = [];
+  const lugares = distribuirSalon(capacidades);
   for (const [i, capacidad] of capacidades.entries()) {
     const numero = i + 1;
-    const lugar = buscarLugarLibre(capacidad, false, ocupadas);
-    if (!lugar) {
-      throw new Error(`No hay lugar en el salón para la mesa ${numero} (${capacidad} personas).`);
-    }
-    ocupadas.push(rectanguloMesa({ capacidad, vertical: false, ...lugar }));
-    const posicion = { capacidad, vertical: false, ...lugar, activa: true };
+    const posicion = { capacidad, vertical: false, ...lugares[i]!, activa: true };
     await tx.mesa.upsert({
       where: { sucursalId_numero: { sucursalId, numero } },
       update: posicion,
