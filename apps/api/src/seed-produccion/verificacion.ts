@@ -207,12 +207,17 @@ export interface InstanteVerificable {
   soloFecha?: boolean;
 }
 
-// Nada puede caer en hoy ni después, salvo las reservas PENDIENTES, que van de hoy + 1 a hoy + 30,
-// y los turnos y alertas de servicio de la semana en curso (de hoy al domingo), que son válidos
-// por diseño: la planificación de esa semana ya está confirmada.
-export function sinFechasFuturas(filas: InstanteVerificable[], hoy: string): string[] {
+// Nada puede caer en hoy ni después, salvo las reservas PENDIENTES, que van de hoy + 1 a hoy + 30
+// (con `corte`, del corte a hoy + 30), y los turnos y alertas de servicio de la semana en curso
+// (de hoy al domingo), que son válidos por diseño: la planificación de esa semana ya está
+// confirmada.
+export function sinFechasFuturas(
+  filas: InstanteVerificable[],
+  hoy: string,
+  corte?: number,
+): string[] {
   const limite = instanteBA(hoy, '00:00').getTime();
-  const desdeFuturo = instanteBA(sumarDias(hoy, 1), '00:00').getTime();
+  const desdeFuturo = corte ?? instanteBA(sumarDias(hoy, 1), '00:00').getTime();
   const hastaFuturo = instanteBA(sumarDias(hoy, 31), '00:00').getTime();
   const errores: string[] = [];
   const diaDeHoy = new Date(fechaAMs(hoy)).getUTCDay();
@@ -231,7 +236,7 @@ export function sinFechasFuturas(filas: InstanteVerificable[], hoy: string): str
       }
     } else if (f.tabla === 'reserva' && f.estado === 'PENDIENTE') {
       if (t < desdeFuturo || t >= hastaFuturo) {
-        errores.push(`${nombre}: la reserva pendiente cae fuera de hoy + 1 a hoy + 30`);
+        errores.push(`${nombre}: la reserva pendiente cae fuera del corte a hoy + 30`);
       }
     } else if (t >= limite) {
       errores.push(`${nombre}: cae en hoy o después (${new Date(t).toISOString()})`);
@@ -240,12 +245,14 @@ export function sinFechasFuturas(filas: InstanteVerificable[], hoy: string): str
   return acotar(errores);
 }
 
-// Toda reserva se tomó antes de su turno, y las pendientes ya estaban tomadas antes de hoy.
+// Toda reserva se tomó antes de su turno, y las pendientes ya estaban tomadas antes de hoy (con
+// `corte`, antes del corte).
 export function reservasConCreacionCoherente(
   reservas: ReservaVerificable[],
   hoy: string,
+  corte?: number,
 ): string[] {
-  const limite = instanteBA(hoy, '00:00').getTime();
+  const limite = corte ?? instanteBA(hoy, '00:00').getTime();
   const errores: string[] = [];
   for (const r of reservas) {
     if (r.creadaEn === undefined || r.creadaEn === null) {
@@ -256,7 +263,7 @@ export function reservasConCreacionCoherente(
     if (creada >= ms(r.inicio)) {
       errores.push(`reserva ${r.id}: se tomó en o después de su inicio`);
     } else if (r.estado === 'PENDIENTE' && creada >= limite) {
-      errores.push(`reserva ${r.id}: la pendiente se tomó en hoy o después`);
+      errores.push(`reserva ${r.id}: la pendiente se tomó en el corte o después`);
     }
   }
   return acotar(errores);
@@ -319,7 +326,7 @@ export interface FilasVerificables {
   totales: Map<string, number>;
 }
 
-export function verificarFilas(f: FilasVerificables, hoy: string): string[] {
+export function verificarFilas(f: FilasVerificables, hoy: string, corte?: number): string[] {
   const instantes: InstanteVerificable[] = [
     ...f.reservas.map((r) => ({
       tabla: 'reserva',
@@ -384,14 +391,14 @@ export function verificarFilas(f: FilasVerificables, hoy: string): string[] {
     ),
     ...puntosCoinciden(f.cuentasFidelidad, f.movimientosPuntos),
     ...sinReservasSuperpuestas(f.reservas),
-    ...reservasConCreacionCoherente(f.reservas, hoy),
+    ...reservasConCreacionCoherente(f.reservas, hoy, corte),
     ...pagosCubrenCuentas(
       f.cuentas.map((c) => ({ id: c.id })),
       f.pagos,
       f.aplicados,
       f.totales,
     ),
-    ...sinFechasFuturas(instantes, hoy),
+    ...sinFechasFuturas(instantes, hoy, corte),
   ];
 }
 
@@ -405,7 +412,7 @@ export function semanaDePronostico(hoy: string): string {
 // Acepta de forma explícita lo que la app crea para la semana siguiente (pronósticos y la
 // planificación en BORRADOR con sus turnos y alertas): son futuras por diseño, y sus fechas de
 // creación salen del reloj real.
-export async function verificar(db: PrismaClient, hoy: string): Promise<string[]> {
+export async function verificar(db: PrismaClient, hoy: string, corte?: number): Promise<string[]> {
   const lunesProximo = semanaDePronostico(hoy);
   const proximaSemana = new Date(`${lunesProximo}T00:00:00Z`);
   const borradores = await db.planificacionTurnos.findMany({
@@ -509,6 +516,7 @@ export async function verificar(db: PrismaClient, hoy: string): Promise<string[]
       totales: totalesPorCuenta(pedidos, lineas),
     },
     hoy,
+    corte,
   );
   return [
     ...errores,

@@ -226,6 +226,24 @@ describe('sinFechasFuturas', () => {
   });
 });
 
+describe('sinFechasFuturas con corte', () => {
+  it('deja pasar las PENDIENTES de hoy después del corte y no las de antes', () => {
+    const corte = t(HOY, '15:30').getTime();
+    const errores = sinFechasFuturas(
+      [
+        { tabla: 'reserva', id: 'r1', estado: 'PENDIENTE', instante: t(HOY, '21:00') },
+        { tabla: 'reserva', id: 'r2', estado: 'PENDIENTE', instante: t(HOY, '13:00') },
+        { tabla: 'pago', id: 'p1', instante: t(HOY, '12:00') },
+      ],
+      HOY,
+      corte,
+    );
+    expect(errores).toHaveLength(2);
+    expect(errores.some((e) => e.includes('r2'))).toBe(true);
+    expect(errores.some((e) => e.includes('p1'))).toBe(true);
+  });
+});
+
 describe('reservasConCreacionCoherente', () => {
   const reserva = (id: string, estado: string, inicio: Date, creadaEn?: Date | null) => ({
     id,
@@ -368,5 +386,26 @@ describe('totalesPorCuenta', () => {
     );
     expect(totales.get('k1')).toBe(3001);
     expect(totales.get('k2')).toBe(800);
+  });
+});
+
+describe('reservasConCreacionCoherente con corte', () => {
+  it('rechaza una PENDIENTE tomada en el corte o después, y acepta las anteriores', () => {
+    const corte = t(HOY, '15:30').getTime();
+    const reserva = (id: string, creadaEn: Date) => ({
+      id,
+      mesaId: 'm',
+      comensalId: 'c',
+      inicio: t(HOY, '21:00'),
+      estado: 'PENDIENTE',
+      creadaEn,
+    });
+    const errores = reservasConCreacionCoherente(
+      [reserva('a', t(HOY, '15:00')), reserva('b', t(HOY, '15:30'))],
+      HOY,
+      corte,
+    );
+    expect(errores).toHaveLength(1);
+    expect(errores[0]).toContain('reserva b');
   });
 });

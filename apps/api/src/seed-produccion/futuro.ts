@@ -1,13 +1,18 @@
 // Reservas pendientes a futuro de la seed de producción: salen del mismo generador que el
 // historial, entre mañana y dentro de 30 días, y quedan las que ya estarían tomadas y vigentes
 // hoy. Nadie las activa, así que la tarea periódica las vence después.
+//
+// Con `corte` (el instante de la corrida) arrancan en ese momento, incluido el resto de hoy, y
+// quedan las tomadas antes del corte. Los restaurantes de `semanaCompleta` tienen además la
+// semana en curso con todo el volumen del generador, como si ya estuviera reservada: sin eso,
+// los próximos días quedarían casi vacíos.
 import { DURACION_FRANJA_MIN } from '../domain/reserva/reserva';
 import type { Prisma } from '../generated/prisma/client';
 import { semillasDeAnticipacion, type CurvaTabulada } from './anticipacion';
 import { crearAzar } from './azar';
 import type { ComensalGenerado } from './personas';
 import { generarOperativa } from './operativa';
-import { instanteBA, sumarDias } from './reloj';
+import { fechaAMs, instanteBA, sumarDias } from './reloj';
 import type { EstructuraSucursal } from './tipos';
 
 export const DIAS_FUTUROS = 30;
@@ -41,29 +46,58 @@ function sinChoques(reservas: Prisma.ReservaCreateManyInput[]): Prisma.ReservaCr
   return reservas.filter((r) => aceptadas.has(r));
 }
 
+export interface OpcionesFuturas {
+  // Instante de la corrida, en ms. Sin él, el corte es la medianoche de hoy y hoy queda afuera.
+  corte?: number;
+  // Restaurantes con la semana en curso completa.
+  semanaCompleta?: ReadonlySet<string>;
+}
+
+// Un minuto antes del corte: la hora de toma de las reservas de la semana completa que el
+// generador ubicaría después. Solo adelanta la hora de toma, así que la anticipación mínima que
+// garantiza el generador se mantiene.
+const MARGEN_TOMA_MS = 60_000;
+
 export function generarReservasFuturas(
   semilla: number,
   sucursales: EstructuraSucursal[],
   comensales: ComensalGenerado[],
   hoy: string,
   curva?: CurvaTabulada,
+  opciones: OpcionesFuturas = {},
 ): Prisma.ReservaCreateManyInput[] {
   const semillas = semillasDeAnticipacion(semilla);
-  const dias = Array.from({ length: DIAS_FUTUROS }, (_, i) => sumarDias(hoy, i + 1));
+  const conCorte = opciones.corte !== undefined;
+  const dias = Array.from({ length: DIAS_FUTUROS + (conCorte ? 1 : 0) }, (_, i) =>
+    sumarDias(hoy, conCorte ? i : i + 1),
+  );
   // De la salida solo se usan las reservas: ni cuentas, ni pedidos, ni pagos, ni alertas.
   const { filas } = generarOperativa(crearAzar(semillas.futuras), sucursales, comensales, dias, {
     curva,
     azarAnticipacion: crearAzar((semillas.futuras ^ 0x9e3779b9) >>> 0),
     tendenciaFinal: true,
   });
-  const hoyMs = instanteBA(hoy, '00:00').getTime();
+  const corte = opciones.corte ?? instanteBA(hoy, '00:00').getTime();
+  const diaDeHoy = new Date(fechaAMs(hoy)).getUTCDay();
+  const finDeSemana = instanteBA(sumarDias(hoy, 7 - ((diaDeHoy + 6) % 7)), '00:00').getTime();
+  const restauranteDe = new Map(sucursales.map((s) => [s.id, s.restaurante]));
+  const completa = (r: Prisma.ReservaCreateManyInput): boolean =>
+    (opciones.semanaCompleta?.has(restauranteDe.get(r.sucursalId) ?? '') ?? false) &&
+    (r.inicio as Date).getTime() < finDeSemana;
   const vigentes = filas.reserva
-    // Ya estarían tomadas hoy, y las canceladas, no antes de hoy.
+    // Empiezan después del corte; no se cancelaron antes de él; ya estaban tomadas, salvo en
+    // la semana completa.
     .filter(
       (r) =>
-        (r.creadaEn as Date).getTime() < hoyMs &&
-        (r.canceladaEn == null || (r.canceladaEn as Date).getTime() >= hoyMs),
+        (r.inicio as Date).getTime() >= corte &&
+        (r.canceladaEn == null || (r.canceladaEn as Date).getTime() >= corte) &&
+        ((r.creadaEn as Date).getTime() < corte || completa(r)),
     )
-    .map((r) => ({ ...r, estado: 'PENDIENTE' as const, canceladaEn: null }));
+    .map((r) => ({
+      ...r,
+      estado: 'PENDIENTE' as const,
+      canceladaEn: null,
+      creadaEn: new Date(Math.min((r.creadaEn as Date).getTime(), corte - MARGEN_TOMA_MS)),
+    }));
   return sinChoques(vigentes);
 }
