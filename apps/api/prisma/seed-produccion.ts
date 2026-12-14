@@ -11,12 +11,7 @@
 
 // Sobre una base con datos aborta sin escribir; con --vaciar --confirmar la vacía primero.
 import { createHash } from 'node:crypto';
-import {
-  CONFIGURACION_APERTURA_POR_DEFECTO,
-  buscarLugarLibre,
-  rectanguloMesa,
-  type RectanguloMesa,
-} from '@pgim/shared';
+import { CONFIGURACION_APERTURA_POR_DEFECTO } from '@pgim/shared';
 import { prisma } from '../src/lib/prisma';
 import { aperturaRepository } from '../src/repositories/apertura.repository';
 import { guardarPronosticos } from '../src/repositories/planificacion.repository';
@@ -46,6 +41,7 @@ import type { ComensalGenerado, EmpleadoGenerado } from '../src/seed-produccion/
 import { crearEscalonesCarta, type Escalon } from '../src/seed-produccion/precios';
 import { diasDelHistorial, fechaAMs, instanteBA, sumarDias } from '../src/seed-produccion/reloj';
 import { generarReservasFuturas } from '../src/seed-produccion/futuro';
+import { distribuirSalon } from '../src/seed-produccion/salon';
 import {
   escalarCurva,
   semillasDeAnticipacion,
@@ -873,24 +869,21 @@ async function cargar(
   await tx.configuracionApertura.createMany({
     data: todas.map((s) => ({ sucursalId: s.id, ...CONFIGURACION_APERTURA_POR_DEFECTO })),
   });
-  // Las mesas van en el primer lugar libre del lienzo, como en el salón del panel.
+  // Las mesas van repartidas en filas por el lienzo, no amontonadas en la esquina.
   const mesas: Prisma.MesaCreateManyInput[] = [];
   for (const s of todas) {
-    const ocupadas: RectanguloMesa[] = [];
-    for (const m of s.estructura.mesas) {
-      const lugar = buscarLugarLibre(m.capacidad, false, ocupadas);
-      if (!lugar) throw new Error(`No hay lugar en el salón para la mesa ${m.numero}`);
-      ocupadas.push(rectanguloMesa({ capacidad: m.capacidad, vertical: false, ...lugar }));
+    const lugares = distribuirSalon(s.estructura.mesas.map((m) => m.capacidad));
+    s.estructura.mesas.forEach((m, i) => {
       mesas.push({
         id: m.id,
         sucursalId: s.id,
         numero: m.numero,
         capacidad: m.capacidad,
         vertical: false,
-        ...lugar,
+        ...lugares[i]!,
         activa: true,
       });
-    }
+    });
   }
   await tx.mesa.createMany({ data: mesas });
 
