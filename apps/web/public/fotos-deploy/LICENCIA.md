@@ -1,25 +1,6 @@
 # Fotos de los restaurantes de la demo
 
-Las usa la seed de producción (`apps/api/prisma/datos/restaurantes.ts`) como `fotoUrl` de los platos y las sucursales de los seis restaurantes (Vite las sirve en `/fotos-deploy/<carpeta>/<archivo>`). Las fotos de las cartas se generaron con IA (ver la última sección). Las fachadas vienen de Unsplash, bajo la [licencia de Unsplash](https://unsplash.com/license): uso libre, incluso comercial, sin atribución obligatoria; ninguna es de Unsplash+. Los autores se listan por cortesía.
-
-## Fachadas de las sucursales
-
-Las usa la seed de deploy como `fotoUrl` de cada sucursal. Vienen de Unsplash, bajo la misma licencia; los locales fotografiados no tienen relación con los restaurantes ficticios. Todas están recortadas a 16:9 y reducidas a 1200 × 675 en WebP.
-
-| Archivo | Sucursal | Autor | Fuente |
-|---|---|---|---|
-| `sucursales/fuego-de-quebracho-palermo.webp` | Fuego de Quebracho, Palermo | Sang Kwak | [https://unsplash.com/photos/W3SF_qjw9GE](https://unsplash.com/photos/W3SF_qjw9GE) |
-| `sucursales/fuego-de-quebracho-san-telmo.webp` | Fuego de Quebracho, San Telmo | Haberdoedas | [https://unsplash.com/photos/asXwcet1cpM](https://unsplash.com/photos/asXwcet1cpM) |
-| `sucursales/nonna-ermelinda-caballito.webp` | Nonna Ermelinda, Caballito | Laszlo Oveges | [https://unsplash.com/photos/aeG-iqoph5M](https://unsplash.com/photos/aeG-iqoph5M) |
-| `sucursales/nonna-ermelinda-villa-urquiza.webp` | Nonna Ermelinda, Villa Urquiza | Pavel Smirnov | [https://unsplash.com/photos/7pIbsT1j1Zo](https://unsplash.com/photos/7pIbsT1j1Zo) |
-| `sucursales/hoshi-sushi-bar-belgrano.webp` | Hoshi Sushi Bar, Belgrano | Margo Evardson | [https://unsplash.com/photos/5XtyOgisDOk](https://unsplash.com/photos/5XtyOgisDOk) |
-| `sucursales/hoshi-sushi-bar-puerto-madero.webp` | Hoshi Sushi Bar, Puerto Madero | Stefan Szankowski | [https://unsplash.com/photos/Sl_-jJga2_w](https://unsplash.com/photos/Sl_-jJga2_w) |
-| `sucursales/doble-medallon-colegiales.webp` | Doble Medallón, Colegiales | Austin | [https://unsplash.com/photos/BTjOcbCEq0k](https://unsplash.com/photos/BTjOcbCEq0k) |
-| `sucursales/doble-medallon-almagro.webp` | Doble Medallón, Almagro | Ricky Singh | [https://unsplash.com/photos/YBfbVXvUsog](https://unsplash.com/photos/YBfbVXvUsog) |
-| `sucursales/horno-de-barrio-villa-crespo.webp` | Horno de Barrio, Villa Crespo | atelierbyvineeth | [https://unsplash.com/photos/oRJyxIlvZbo](https://unsplash.com/photos/oRJyxIlvZbo) |
-| `sucursales/horno-de-barrio-boedo.webp` | Horno de Barrio, Boedo | Jay Alexander | [https://unsplash.com/photos/cjtqrcEJLmM](https://unsplash.com/photos/cjtqrcEJLmM) |
-| `sucursales/el-bodegon-de-don-anselmo-barracas.webp` | El Bodegón de Don Anselmo, Barracas | Natalia Bazyl | [https://unsplash.com/photos/hot3MenxwTI](https://unsplash.com/photos/hot3MenxwTI) |
-| `sucursales/el-bodegon-de-don-anselmo-flores.webp` | El Bodegón de Don Anselmo, Flores | Alex Lion | [https://unsplash.com/photos/t1-x9i8c10Y](https://unsplash.com/photos/t1-x9i8c10Y) |
+Las usa la seed de producción (`apps/api/prisma/datos/restaurantes.ts`) como `fotoUrl` de los platos y las sucursales de los seis restaurantes (Vite las sirve en `/fotos-deploy/<carpeta>/<archivo>`). Todas se generaron con IA; los restaurantes y sus locales son ficticios.
 
 ## Fotos generadas con IA
 
@@ -44,3 +25,7 @@ Las fotos de las cartas de estos cinco restaurantes y la del agua mineral se gen
 `bodegon/`: `empanadas-de-carne.webp`, `omelette-de-queso.webp`, `tortilla-de-papas.webp`, `milanesa-con-papas-fritas.webp`, `pollo-a-la-crema-con-pure.webp`, `ravioles-con-estofado.webp`, `guiso-de-porotos.webp`, `flan-casero.webp`, `panqueques-con-dulce-de-leche.webp` y `queso-y-dulce.webp`.
 
 `bebidas/`: `agua-mineral.webp`.
+
+### Fachadas de las sucursales
+
+Las doce fachadas de `sucursales/` se generaron el 13/12/2026 con Gemini (Nano Banana): fotos realistas de cada local con la temática de su restaurante, ambientadas en su barrio de Buenos Aires. Los PNG originales, de 2720 × 1530, están en `fotos-gemini/sucursales/`, en la raíz del repo. Se recortaron a 16:9 y se redujeron a 1200 × 675 en WebP.
