@@ -388,3 +388,24 @@ describe('totalesPorCuenta', () => {
     expect(totales.get('k2')).toBe(800);
   });
 });
+
+describe('reservasConCreacionCoherente con corte', () => {
+  it('rechaza una PENDIENTE tomada en el corte o después, y acepta las anteriores', () => {
+    const corte = t(HOY, '15:30').getTime();
+    const reserva = (id: string, creadaEn: Date) => ({
+      id,
+      mesaId: 'm',
+      comensalId: 'c',
+      inicio: t(HOY, '21:00'),
+      estado: 'PENDIENTE',
+      creadaEn,
+    });
+    const errores = reservasConCreacionCoherente(
+      [reserva('a', t(HOY, '15:00')), reserva('b', t(HOY, '15:30'))],
+      HOY,
+      corte,
+    );
+    expect(errores).toHaveLength(1);
+    expect(errores[0]).toContain('reserva b');
+  });
+});

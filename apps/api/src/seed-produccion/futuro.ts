@@ -8,7 +8,7 @@
 // grabar la demo con movimiento en esos días.
 import { DURACION_FRANJA_MIN } from '../domain/reserva/reserva';
 import type { Prisma } from '../generated/prisma/client';
-import { semillasDeAnticipacion, type CurvaTabulada } from './anticipacion';
+import { ANTICIPACION_MINIMA_MS, semillasDeAnticipacion, type CurvaTabulada } from './anticipacion';
 import { crearAzar } from './azar';
 import type { ComensalGenerado } from './personas';
 import { generarOperativa } from './operativa';
@@ -54,7 +54,7 @@ export interface OpcionesFuturas {
 }
 
 // Un minuto antes del corte: la hora de toma de las reservas de la semana completa que el
-// generador ubicaría después.
+// generador ubicaría después. Nunca a menos de la anticipación mínima de su inicio.
 const MARGEN_TOMA_MS = 60_000;
 
 export function generarReservasFuturas(
@@ -96,7 +96,13 @@ export function generarReservasFuturas(
       ...r,
       estado: 'PENDIENTE' as const,
       canceladaEn: null,
-      creadaEn: new Date(Math.min((r.creadaEn as Date).getTime(), corte - MARGEN_TOMA_MS)),
+      creadaEn: new Date(
+        Math.min(
+          (r.creadaEn as Date).getTime(),
+          corte - MARGEN_TOMA_MS,
+          (r.inicio as Date).getTime() - ANTICIPACION_MINIMA_MS,
+        ),
+      ),
     }));
   return sinChoques(vigentes);
 }

@@ -6,8 +6,10 @@
 //   npm run db:seed:produccion -w @pgim/api -- [--hoy=AAAA-MM-DD [--hora=HH:MM]] [--semilla=N]
 //     [--anticipacion=F] [--vaciar --confirmar]
 //
-// Sin --hoy, el corte de las reservas futuras es la hora real de la corrida. Con --hoy, el de
-// --hora; sin --hora, la medianoche de hoy, y las futuras arrancan mañana.
+// Sin --hoy, el corte de las reservas futuras es la hora real de la corrida más 30 minutos,
+// redondeado al minuto y sin pasar de las 23:59 de hoy. Con --hoy, el corte es --hora; sin
+// --hora, la medianoche de hoy, y las futuras arrancan mañana. El asistente de apertura mira la
+// semana desde el corte (o desde hoy a las 12:00, si no hay).
 //
 // --semilla cambia la semilla de los datos y --anticipacion multiplica los días de la curva con
 // que se toman las reservas (0.5 = la mitad de anticipación, 2 = el doble); sirven para medir.
@@ -95,8 +97,13 @@ const INSUMOS_DE_MAR = new Set(['Salmón', 'Langostino', 'Kanikama']);
 const FACTOR_COBRADO = 0.985;
 const DIAS_PESO_FINAL = 28;
 
-// Semilla fija: con la misma `hoy`, todas las corridas generan los mismos datos.
+// Semilla fija: con la misma `hoy` y el mismo corte (`--hora`), todas las corridas generan los
+// mismos datos.
 const SEMILLA_POR_DEFECTO = 20261127;
+// Sin --hoy, el corte de las reservas futuras va este margen después de la hora real: las de los
+// primeros minutos ya estarían pasadas (y la tarea periódica de la API las vencería) antes de que
+// termine la corrida y se controle la base.
+const MARGEN_CORTE_MS = 30 * 60_000;
 const PASSWORD = 'demo1234';
 const COMENSALES = 1000;
 const SEMANAS_DE_TURNOS = 26;
@@ -146,6 +153,14 @@ function fechaDeHoyBA(): string {
   return new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 }
 
+// Hora real más el margen, truncada al minuto (para que --hoy y --hora la reproduzcan) y sin
+// pasar de hoy: el asistente de apertura tiene que planificar la semana siguiente a hoy.
+function corteDeLaCorrida(): number {
+  const hoy = fechaDeHoyBA();
+  const conMargen = Math.floor((Date.now() + MARGEN_CORTE_MS) / 60_000) * 60_000;
+  return Math.min(conMargen, instanteBA(hoy, '23:59').getTime());
+}
+
 function leerArgumentos(): {
   hoy: string;
   // Instante de la corrida para las reservas futuras, en ms.
@@ -183,7 +198,7 @@ function leerArgumentos(): {
     hoy: hoyArg ?? fechaDeHoyBA(),
     corte:
       hoyArg === undefined
-        ? Date.now()
+        ? corteDeLaCorrida()
         : horaArg === undefined
           ? undefined
           : instanteBA(hoyArg, horaArg).getTime(),
@@ -1183,7 +1198,7 @@ async function main(): Promise<void> {
   }
   // Pronósticos y planificación en borrador de la semana siguiente, como los crea la app al abrir
   // el asistente de apertura. Va fuera de la transacción: el servicio abre las suyas.
-  const ahora = instanteBA(hoy, '12:00');
+  const ahora = corte === undefined ? instanteBA(hoy, '12:00') : new Date(corte);
   let sinPronostico = 0;
   for (const r of restaurantes) {
     for (const s of r.sucursales) {

@@ -163,7 +163,10 @@ describe('generarReservasFuturas', () => {
         filas.filter((f) => deA.has(f.sucursalId) === deRestauranteA && ms(f.inicio) < finDeSemana)
           .length;
       expect(enSemana(completa, true)).toBeGreaterThan(enSemana(conCorte, true) * 1.5);
-      expect(enSemana(completa, false)).toBeLessThanOrEqual(enSemana(conCorte, false));
+      // Fuera de la semana del restaurante elegido, todo queda igual.
+      const fuera = (filas: typeof completa) =>
+        filas.filter((f) => !deA.has(f.sucursalId) || ms(f.inicio) >= finDeSemana).map((f) => f.id);
+      expect(fuera(completa)).toEqual(fuera(conCorte));
       for (const f of completa) {
         expect(f.estado).toBe('PENDIENTE');
         expect(ms(f.inicio)).toBeGreaterThanOrEqual(corte);
@@ -177,6 +180,40 @@ describe('generarReservasFuturas', () => {
         estado: f.estado as string,
       }));
       expect(sinReservasSuperpuestas(verificables)).toEqual([]);
+    });
+
+    it('respeta la anticipación mínima al adelantar la hora de toma', () => {
+      const completa = generarReservasFuturas(77, sucursales, gente, HOY, undefined, {
+        corte,
+        semanaCompleta: new Set(['Restaurante A']),
+      });
+      for (const f of completa) {
+        expect(ms(f.inicio) - ms(f.creadaEn)).toBeGreaterThanOrEqual(5 * 60_000);
+      }
+    });
+
+    it.each([
+      // Lunes: la semana completa llega hasta el domingo 6 inclusive.
+      ['2026-11-30', '2026-12-07'],
+      // Domingo: solo el resto del día.
+      ['2026-11-29', '2026-11-30'],
+    ])('con hoy %s la semana completa termina antes del %s', (hoy, lunesSiguiente) => {
+      const corteDia = instanteBA(hoy, '10:00').getTime();
+      const opciones = { corte: corteDia, semanaCompleta: new Set(['Restaurante A']) };
+      const completa = generarReservasFuturas(77, sucursales, gente, hoy, undefined, opciones);
+      const normal = generarReservasFuturas(77, sucursales, gente, hoy, undefined, {
+        corte: corteDia,
+      });
+      const fin = instanteBA(lunesSiguiente, '00:00').getTime();
+      const deA = new Set(
+        sucursales.filter((s) => s.restaurante === 'Restaurante A').map((s) => s.id),
+      );
+      const enSemana = (filas: typeof completa) =>
+        filas.filter((f) => deA.has(f.sucursalId) && ms(f.inicio) < fin).length;
+      const despues = (filas: typeof completa) =>
+        filas.filter((f) => ms(f.inicio) >= fin).map((f) => f.id);
+      expect(enSemana(completa)).toBeGreaterThan(enSemana(normal));
+      expect(despues(completa)).toEqual(despues(normal));
     });
   });
 });
