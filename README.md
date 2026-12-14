@@ -1,15 +1,80 @@
 # Emplace
 
-Plataforma web de gestión de restaurantes multi-sucursal: reservas, pedidos, pagos con Mercado Pago, fidelización, stock por recetas, menú con realidad aumentada y simulador de apertura.
+**Plataforma web de gestión para restaurantes con varias sucursales.** Reúne en un solo lugar lo que hoy suele estar repartido en planillas, cuadernos y sistemas sueltos: reservas, salón, pedidos con cola de cocina, stock descontado por receta, pagos, fidelización y un asistente que prepara cada servicio antes de abrir.
 
-## Stack
+Cada rol trabaja en la superficie pensada para su dispositivo: el gerente en el escritorio, la cocina y el salón en una tablet durante el servicio, y el comensal en su celular, sin instalar nada.
 
-TypeScript en todo el monorepo (npm workspaces):
+> Trabajo final de Ingeniería Informática (UCEMA). Todos los restaurantes, personas y datos de la demo son ficticios.
 
-- `apps/web`: React, Vite y Tailwind CSS.
-- `apps/api`: Node.js, Express, Prisma (PostgreSQL) y Socket.IO.
-- `packages/shared`: tipos, esquemas zod y constantes compartidos.
-- `docs/modelos`: diagramas UML y DER versionados.
+## Qué la distingue
+
+- **Simulador de apertura.** Convierte el historial de ventas y las reservas tomadas en decisiones previas al servicio: pronóstico de cubiertos e ingresos por franja, verificación de stock y de mesas para la demanda de la semana, planificación automática de turnos y alertas de lo que falta (insumos, personal, inasistencias), con la opción de asignar turnos para cubrir los faltantes.
+- **Ver en mi mesa.** El comensal ve el plato a tamaño real sobre su mesa, con realidad aumentada en el navegador, antes de pedirlo. El restaurante genera el modelo 3D desde el panel: saca 4 fotos del plato, recibe un informe de calidad de cada una y revisa el borrador sobre la mesa antes de publicarlo.
+
+## Qué hace cada rol
+
+### Comensal (celular)
+
+- Encuentra el restaurante desde la portada, filtrando por barrio, o entra directo por el QR de la sucursal.
+- Recorre la carta por categorías; cada plato muestra foto, precio, descripción, la espera promedio (cuando hay datos suficientes) y "Ver en mi mesa" si tiene modelo 3D.
+- Reserva mesa por franja de servicio y sigue sus reservas.
+- Al llegar, el salón activa su mesa: el titular pide desde el celular, ve el estado de cada pedido en tiempo real y paga la cuenta con Mercado Pago.
+- Suma puntos y canjea beneficios del programa de fidelización.
+- Se registra con email o con su cuenta de Google.
+
+### Salón y cocina (tablet)
+
+- **Salón en vivo:** el plano de la sucursal con el estado de cada mesa en tiempo real.
+- **Reservas del día:** llegadas, activación de mesas (también antes de hora, con confirmación), inasistencias y reubicaciones.
+- **Cola de cocina:** pedidos por columna (Confirmado → En preparación → Listo → Entregado), con reloj de espera y avisos en tiempo real.
+- **Pagos del día** y **Mis turnos** para cada empleado.
+
+### Gerente o dueño (escritorio)
+
+- **Organización:** sucursales con su plano de salón y sus franjas de servicio, días de cierre, personal, y roles con permisos a medida.
+- **Carta:** menús, categorías y platos (con foto, diámetro y modelo 3D); cada sucursal elige su menú activo y tiene su QR.
+- **Recetas y stock:** recetas con insumos e intermedios, mermas y unidades; el stock se descuenta solo con cada pedido. Ingresos, ajustes, mermas con motivo y producción de intermedios por tandas con su desvío de rendimiento.
+- **Fidelización:** programa de puntos, promociones y recompensas con vigencia y stock.
+- **Apertura, alertas y métricas:** el asistente de apertura, el centro de alertas y las métricas de ventas por sucursal: evolución del período, cuándo se vende, rendimiento de cada plato y la semana que viene.
+
+Los restaurantes nuevos se dan de alta solos desde `/registrar-restaurante`.
+
+## Cómo está construida
+
+| Capa | Tecnología |
+|---|---|
+| Frontend | React, Vite y Tailwind CSS; web responsive, sin apps nativas |
+| Backend | Node.js y Express, API REST |
+| Datos | PostgreSQL con Prisma |
+| Tiempo real | Socket.IO, con canales por sucursal y por comensal |
+| Pagos | Mercado Pago (Checkout Pro, credenciales de prueba) con webhook firmado |
+| Realidad aumentada | `<model-viewer>` en el navegador, modelos `.glb`; generación 3D con Tripo o un proveedor simulado |
+| Tests | Jest y Supertest; prueba integral con Playwright |
+
+Todo el código es TypeScript, organizado como monorepo con npm workspaces:
+
+```
+apps/web/         React + Vite + Tailwind (@pgim/web)
+apps/api/         Express + Prisma + Socket.IO (@pgim/api)
+apps/e2e/         prueba integral con Playwright (@pgim/e2e)
+packages/shared/  tipos, esquemas zod y constantes que comparten web y api (@pgim/shared)
+docs/modelos/     diagramas UML y DER versionados
+```
+
+### Decisiones de arquitectura
+
+- **Multi-tenant con esquema compartido:** cada restaurante ve solo sus datos. El aislamiento se resuelve en la capa de datos, con repositorios que filtran siempre por restaurante (y por sucursal en las tablas operativas).
+- **Capas:** rutas → servicios → repositorios, con una cadena de middleware de autenticación → tenant → permiso → validación.
+- **Operaciones críticas en una sola transacción:** stock, puntos y pagos se resuelven juntos (Unit of Work).
+- **Eventos de dominio** (Observer) solo para efectos secundarios, publicados después del commit: notificaciones en tiempo real, alertas y registro de visitas.
+- **Patrón State** en reservas, pedidos, pagos y escaneos; **Strategy** en el pronóstico, la asignación de turnos y los criterios de calidad de las fotos; **Adapter** para los proveedores de pago y de generación 3D.
+- **Baja lógica** en las entidades que referencia el historial.
+
+### Modelos
+
+`docs/modelos/` es la fuente de verdad del diseño: casos de uso, diagramas de clases, de secuencia, de actividad y de estado, y los tres DER (organización, salón y consumo; menú, recetas e inventario; fidelización, simulador y alertas). Las versiones vigentes y su historial están en [`docs/modelos/HISTORIAL.md`](docs/modelos/HISTORIAL.md). El `schema.prisma` deriva del DER vigente.
+
+`PRODUCT.md` describe el producto y sus usuarios, y `DESIGN.md` el sistema visual.
 
 ## Requisitos
 
@@ -30,7 +95,9 @@ npm run db:seed -w @pgim/api
 npm run dev
 ```
 
-La web queda en http://localhost:5173 y la API en http://localhost:3000. El seed carga datos ficticios: se puede ingresar con `admin@demo.pgim.test` y la contraseña `demo1234`.
+La web queda en http://localhost:5173 y la API en http://localhost:3000. El seed carga datos ficticios: se puede ingresar al panel con `admin@demo.pgim.test` y como comensal con `comensal@demo.pgim.test`, ambos con la contraseña `demo1234`.
+
+Sin credenciales de Mercado Pago, los pagos se aprueban al instante con un pago de prueba; sin clave de Tripo, el escaneo de platos usa un proveedor simulado que devuelve un modelo de demostración. Las variables opcionales están explicadas en `apps/api/.env.example` y `apps/web/.env.example`.
 
 ### Ingreso con Google (opcional)
 
@@ -38,7 +105,11 @@ Para activar "Continuar con Google" en el login y el registro del comensal, cre�
 
 ### HTTPS con un túnel
 
-La cámara (realidad aumentada) solo funciona con HTTPS. Con `npm run dev` corriendo, `npm run tunnel` abre un quick tunnel de Cloudflare hacia la web y muestra una URL `https://*.trycloudflare.com`, distinta en cada arranque. Mientras está abierto, cualquiera con esa URL entra al entorno de desarrollo: levantarlo solo cuando se usa.
+La cámara ("Ver en mi mesa" y el escaneo de platos) solo funciona con HTTPS. Con `npm run dev` corriendo, `npm run tunnel` abre un quick tunnel de Cloudflare hacia la web y muestra una URL `https://*.trycloudflare.com`, distinta en cada arranque. Mientras está abierto, cualquiera con esa URL entra al entorno de desarrollo: levantarlo solo cuando se usa.
+
+## Ramas y entornos
+
+`staging` integra el desarrollo y se despliega en el entorno de staging de Railway; `main` es producción. Las ramas nuevas salen de `staging` y sus PRs van contra `staging`; a `main` solo llega `staging` por PR, y cada merge publica en producción.
 
 ## Despliegue en Railway
 
