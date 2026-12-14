@@ -4,8 +4,8 @@
 //
 // Con `corte` (el instante de la corrida) arrancan en ese momento, incluido el resto de hoy, y
 // quedan las tomadas antes del corte. Los restaurantes de `semanaCompleta` tienen además la
-// semana en curso con todo el volumen del generador, como si ya estuviera reservada: es para
-// grabar la demo con movimiento en esos días.
+// semana en curso con todo el volumen del generador, como si ya estuviera reservada: sin eso,
+// los próximos días quedarían casi vacíos.
 import { DURACION_FRANJA_MIN } from '../domain/reserva/reserva';
 import type { Prisma } from '../generated/prisma/client';
 import { semillasDeAnticipacion, type CurvaTabulada } from './anticipacion';

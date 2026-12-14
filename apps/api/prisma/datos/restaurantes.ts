@@ -194,6 +194,7 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
     carpeta: 'pastas',
     dominio: 'nonnaermelinda.com.ar',
     ajustePrecio: ajustePrecioDe('Nonna Ermelinda'),
+    semanaCompleta: true,
     sucursales: [
       {
         nombre: 'Caballito',
@@ -439,6 +440,7 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
     carpeta: 'parrilla',
     dominio: 'fuegoquebracho.com.ar',
     ajustePrecio: ajustePrecioDe('Fuego de Quebracho'),
+    semanaCompleta: true,
     sucursales: [
       {
         nombre: 'Palermo',
@@ -627,6 +629,7 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
     carpeta: 'sushi',
     dominio: 'hoshi.com.ar',
     ajustePrecio: ajustePrecioDe('Hoshi Sushi Bar'),
+    semanaCompleta: true,
     sucursales: [
       {
         nombre: 'Belgrano',
@@ -814,8 +817,6 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
     carpeta: 'hamburgueseria',
     dominio: 'doblemedallon.com.ar',
     ajustePrecio: ajustePrecioDe('Doble Medallón'),
-    // Restaurante de la demo grabada (en Almagro): la semana en curso de sus dos sucursales sale
-    // llena de reservas.
     semanaCompleta: true,
     sucursales: [
       {
@@ -1025,6 +1026,7 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
     carpeta: 'pizzeria',
     dominio: 'hornobarrio.com.ar',
     ajustePrecio: ajustePrecioDe('Horno de Barrio'),
+    semanaCompleta: true,
     sucursales: [
       {
         nombre: 'Villa Crespo',
@@ -1213,6 +1215,7 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
     carpeta: 'bodegon',
     dominio: 'donanselmo.com.ar',
     ajustePrecio: ajustePrecioDe('El Bodegón de Don Anselmo'),
+    semanaCompleta: true,
     sucursales: [
       {
         nombre: 'Barracas',
