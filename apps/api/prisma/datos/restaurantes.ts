@@ -191,7 +191,7 @@ const ajustePrecioDe = (restaurante: string) => (plato: PlatoSeed) =>
 const FRANJAS_DOBLE_MEDALLON = [
   { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
   { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
-  { nombre: 'Trasnoche', horaInicio: '01:00', horaFin: '02:00', demandaExtra: 0.25 },
+  { nombre: 'Trasnoche', horaInicio: '01:00', horaFin: '02:00', demandaExtra: 0.12 },
 ];
 
 export const RESTAURANTES: readonly RestauranteSeed[] = [
