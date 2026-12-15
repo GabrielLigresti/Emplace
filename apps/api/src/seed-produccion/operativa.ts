@@ -163,8 +163,13 @@ function armarTurnos(
   sucursales.forEach((s, suc) => {
     const horasPorFranja = new Map<string, number[]>(s.horarios.map((h) => [h.id, horasDe(h)]));
     // La demanda se reparte entre la cena y los otros servicios (almuerzo, merienda…).
-    const cena = s.horarios.find((h) => h.nombre === 'Cena') ?? s.horarios[s.horarios.length - 1]!;
-    const otros = s.horarios.filter((h) => h !== cena);
+    // Los servicios con demanda extra (la trasnoche) suman reservas aparte: no entran en el reparto.
+    const extra = s.demandaExtra ?? {};
+    const habituales = s.horarios.filter((h) => extra[h.id] === undefined);
+    const extras = s.horarios.filter((h) => extra[h.id] !== undefined);
+    const sumaExtra = extras.reduce((suma, h) => suma + extra[h.id]!, 0);
+    const cena = habituales.find((h) => h.nombre === 'Cena') ?? habituales[habituales.length - 1]!;
+    const otros = habituales.filter((h) => h !== cena);
     const almuerzo = otros[0] ?? cena;
     const capacidadMaxima = Math.max(...s.mesas.map((m) => m.capacidad));
     const base = s.grande ? BASE_GRANDE : BASE_CHICA;
@@ -179,9 +184,9 @@ function armarTurnos(
         tendenciaFija ?? 0.93 + 0.14 * (dias.length > 1 ? i / (dias.length - 1) : 0.5);
       const feriado = FERIADOS_2026.has(fecha) ? 1.25 : 1;
       const lluvia = azar() < 0.05 ? 0.75 : 1;
-      const esperado = base * FACTOR_DIA[dia]! * tendencia * feriado * lluvia;
+      const esperado = base * FACTOR_DIA[dia]! * tendencia * feriado * lluvia * (1 + sumaExtra);
       const total = Math.min(
-        MAX_POR_DIA,
+        Math.round(MAX_POR_DIA * (1 + sumaExtra)),
         Math.max(MIN_POR_DIA, Math.round(azar.normal(esperado, esperado * 0.15))),
       );
       const pCena = Math.min(0.9, pCenaBase + (dia === 5 || dia === 6 ? 0.1 : 0));
@@ -191,7 +196,12 @@ function armarTurnos(
         const personas = Math.min(azar.ponderado(PERSONAS), capacidadMaxima);
         for (let intento = 0; intento < 15; intento++) {
           let franja: Franja;
-          if (s.horarios.length === 1) franja = s.horarios[0]!;
+          if (extras.length > 0 && azar() < sumaExtra / (1 + sumaExtra)) {
+            franja =
+              extras.length === 1
+                ? extras[0]!
+                : azar.ponderado<Franja>(extras.map((h) => [h, extra[h.id]!]));
+          } else if (habituales.length === 1) franja = habituales[0]!;
           else if (otros.length === 1) franja = azar() < pCena ? cena : almuerzo;
           else {
             // Tres o más servicios: la cena pesa pCena y el resto se reparte en partes iguales.

@@ -36,8 +36,9 @@ export interface SucursalSeed {
   // Archivo dentro de apps/web/public/fotos-deploy/sucursales.
   foto: string;
   salon: SalonSeed;
-  // Servicios propios de la sucursal; sin esto usa almuerzo y cena.
-  franjas?: { nombre: string; horaInicio: string; horaFin: string }[];
+  // Servicios propios de la sucursal; sin esto usa almuerzo y cena. `demandaExtra` suma reservas
+  // al día sin quitárselas a los demás servicios: es la fracción de la demanda habitual que lleva.
+  franjas?: { nombre: string; horaInicio: string; horaFin: string; demandaExtra?: number }[];
   diasCierre?: DiaSemana[];
 }
 

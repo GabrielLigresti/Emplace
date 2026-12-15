@@ -35,7 +35,7 @@ import {
 } from '../src/domain/receta/receta';
 import { CATALOGO, RESTAURANTES } from './datos/restaurantes';
 import { NOMBRES_ARGENTINOS } from './datos/nombres';
-import type { PlatoSeed, RestauranteSeed } from './datos/tipos';
+import type { PlatoSeed, RestauranteSeed, SucursalSeed } from './datos/tipos';
 import { ROLES_STAFF, hora, insertarPorLotes, seedModelosRa, seedPermisos } from './seed-comun';
 import { costoInsumoHoy } from '../src/seed-produccion/ajuste-precios';
 import { crearAzar, uuidDesde, type Azar } from '../src/seed-produccion/azar';
@@ -114,6 +114,7 @@ const FRANJAS = [
   { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
   { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
 ] as const;
+type FranjaDeSeed = NonNullable<SucursalSeed['franjas']>[number];
 const CARTA = { nombre: 'Carta principal', descripcion: 'La carta de todo el año.' };
 
 type ComponenteArmado = ComponenteConCosto;
@@ -353,6 +354,7 @@ function armarRestaurante(
     const existenciaIds = new Map(
       componentes.filter(tieneStock).map((c) => [c.id, uuidDesde(azar)]),
     );
+    const franjas: readonly FranjaDeSeed[] = s.franjas ?? FRANJAS;
     const estructura: EstructuraSucursal = {
       id: sucursalId,
       restaurante: seed.nombre,
@@ -362,7 +364,13 @@ function armarRestaurante(
         numero: i + 1,
         capacidad,
       })),
-      horarios: (s.franjas ?? FRANJAS).map((h, orden) => ({ id: uuidDesde(azar), orden, ...h })),
+      horarios: franjas.map(({ nombre, horaInicio, horaFin }, orden) => ({
+        id: uuidDesde(azar),
+        orden,
+        nombre,
+        horaInicio,
+        horaFin,
+      })),
       diasCierre: s.diasCierre ?? [],
       platos: platos.map((p) => ({
         id: p.id,
@@ -375,6 +383,10 @@ function armarRestaurante(
       escalones,
       empleadosCocina: empleados.filter((e) => e.arquetipo === 'COCINERO').map((e) => e.id),
     };
+    const demandaExtra = franjas.flatMap((f, i) =>
+      f.demandaExtra ? [[estructura.horarios[i]!.id, f.demandaExtra] as const] : [],
+    );
+    if (demandaExtra.length > 0) estructura.demandaExtra = Object.fromEntries(demandaExtra);
     return { id: sucursalId, indice, estructura, existenciaIds, empleados };
   });
 

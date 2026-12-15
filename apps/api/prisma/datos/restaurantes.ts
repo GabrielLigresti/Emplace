@@ -186,6 +186,14 @@ const pizza = (cobertura: LineaSeed[]) =>
 const ajustePrecioDe = (restaurante: string) => (plato: PlatoSeed) =>
   aplicarAjuste(plato.precio, factorPlato(restaurante, plato.categoria));
 
+// La trasnoche de Doble Medallón: después de la cena, con la misma densidad de reservas por hora.
+// Suma demanda propia, así que el almuerzo y la cena quedan como en los demás restaurantes.
+const FRANJAS_DOBLE_MEDALLON = [
+  { nombre: 'Almuerzo', horaInicio: '12:00', horaFin: '16:00' },
+  { nombre: 'Cena', horaInicio: '20:00', horaFin: '00:00' },
+  { nombre: 'Trasnoche', horaInicio: '01:00', horaFin: '02:00', demandaExtra: 0.12 },
+];
+
 export const RESTAURANTES: readonly RestauranteSeed[] = [
   // ───────────────────────────── Pastas ─────────────────────────────
   {
@@ -825,6 +833,7 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
         barrio: 'COLEGIALES',
         foto: 'doble-medallon-colegiales.webp',
         salon: SALON_GRANDE,
+        franjas: FRANJAS_DOBLE_MEDALLON,
       },
       {
         nombre: 'Almagro',
@@ -832,6 +841,7 @@ export const RESTAURANTES: readonly RestauranteSeed[] = [
         barrio: 'ALMAGRO',
         foto: 'doble-medallon-almagro.webp',
         salon: SALON_CHICO,
+        franjas: FRANJAS_DOBLE_MEDALLON,
       },
     ],
     categorias: [
