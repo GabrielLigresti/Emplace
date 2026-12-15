@@ -46,7 +46,7 @@ Dos diferenciales:
 ## Brand Commitments
 
 - El producto se llama **Emplace**; "PGIM" fue el nombre provisorio: queda solo en identificadores técnicos y no aparece en la interfaz.
-- La marca Emplace (logo en `apps/web/public/marca/`) va donde el usuario todavía no está dentro de un restaurante: la landing pública (`/`, el buscador entre restaurantes), el login, el encabezado del comensal sin sesión, la pestaña del navegador y la vista previa de los links. La landing tiene su propia dirección visual, clásica y editorial: papel, una serif para los títulos y dorado (registro Clásico de `DESIGN.md`).
+- La marca Emplace (logo en `apps/web/public/marca/`) va donde el usuario todavía no está dentro de un restaurante: la landing pública (`/`, el buscador entre restaurantes), el login, el encabezado del comensal sin sesión, la pestaña del navegador y la vista previa de los links. Toda la app usa el registro Clásico de `DESIGN.md` (papel, tinta y dorado); la landing es su versión editorial, con una serif en los títulos.
 - Desde que el comensal entra a una sucursal (carta, plato, reserva, mesa), manda la marca del restaurante: su nombre y la sucursal.
 - El panel no lleva marca: ni Emplace ni la del restaurante.
 - Voz: clara, directa y amable, como un buen mozo; sin tecnicismos. En la landing, la promesa es "Una mesa te espera": encontrar el restaurante, ver los platos y reservar en un minuto.
@@ -54,7 +54,7 @@ Dos diferenciales:
 
 ## Evidence on Hand
 
-- Restaurantes ficticios de demostración: "La Parrilla Demo" en la seed de desarrollo; en la de deploy, además, "El Bodegón de Don Anselmo" y una hamburguesería, con fotos de platos y de sucursal (`apps/web/public/fotos-demo/` y `apps/web/public/fotos-deploy/`, con su fuente y licencia registradas).
+- Restaurantes ficticios de demostración: "La Parrilla Demo" en la seed de desarrollo; en la de producción, seis restaurantes de dos sucursales cada uno (Nonna Ermelinda, Fuego de Quebracho, Hoshi Sushi Bar, Doble Medallón, Horno de Barrio y El Bodegón de Don Anselmo), con fotos de platos y de sucursal (`apps/web/public/fotos-demo/` y `apps/web/public/fotos-deploy/`, con su fuente y licencia registradas).
 - Las fotos de la landing son de stock en dominio público (portada en `apps/web/public/fotos-portada/`, con su `LICENCIA.md`). Los modelos 3D de muestra de la landing (hamburguesa, pizza y cheesecake) son CC BY 4.0, con créditos en `apps/web/public/modelos/CREDITOS.md` y en el pie de la landing.
 - No hay testimonios, clientes, calificaciones de platos ni favoritos: no se inventan ni se muestran. Los datos que se muestran salen del uso real (como la espera promedio) y solo aparecen cuando hay suficientes.
 
@@ -77,6 +77,6 @@ Dos diferenciales:
 Fuera del alcance actual; quedan registradas para una versión posterior.
 
 - **Marca propia del restaurante:** que cada restaurante cargue su logo y su color. El logo aparecería en la barra lateral del panel y en las pantallas del comensal dentro de la sucursal; el color reemplazaría al Dorado Hondo como acento en esas mismas superficies. Requiere sumar los campos al modelo de `Restaurante`.
-- **Días de cierre por sucursal:** que cada sucursal indique qué días no abre (por día de la semana o por fecha, como feriados). Métricas distinguiría un día cerrado de un día abierto sin ventas, y el promedio por día de la semana dejaría afuera los cierres. Hoy `HorarioServicio` no tiene día de la semana: cada sucursal abre todos los días y un día sin pagos se muestra como "sin ventas registradas". Requiere cambiar el DER 1 y `HorarioServicio`.
+- **Cierres por fecha:** que cada sucursal marque fechas puntuales sin servicio, como feriados o vacaciones. Hoy los días de cierre son solo por día de la semana (`Sucursal.diasCierre`), y una fecha cerrada fuera de ellos se ve en Métricas como un día sin ventas. Requiere una tabla nueva en el DER 1.
 - **Francos del personal:** que cada empleado pida un día libre y el gerente lo apruebe, para que el asistente de apertura no le asigne turnos ese día.
 - **Cambios en turnos publicados:** quitar o cambiar un turno de una semana ya confirmada, con aviso al empleado. Hoy solo se pueden sumar turnos.
