@@ -38,7 +38,7 @@ EMP <|-- GER
 EMP <|-- JEF
 EMP <|-- STF
 
-rectangle "PGIM" {
+rectangle "Emplace" {
   rectangle "Personal y acceso" {
     usecase "CU-01 Iniciar sesión" as CU01
     usecase "Ingresar\ncon Google" as GOO

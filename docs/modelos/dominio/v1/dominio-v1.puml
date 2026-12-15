@@ -36,7 +36,7 @@ EMP <|-- GER
 EMP <|-- JEF
 EMP <|-- STF
 
-rectangle "PGIM" {
+rectangle "Emplace" {
   usecase "CU-02 Gestionar\nroles y permisos" as CU02
   usecase "CU-09 Consultar asistente\nde apertura" as CU09
   usecase "CU-07 Configurar receta" as CU07
